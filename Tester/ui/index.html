@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru" class="dark"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; script-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'">
+<title>ByteBridge Hardware Tester</title>
+<link rel="icon" href="favicon.svg"><link rel="stylesheet" href="style.css">
+<script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="brand"><img src="wordmark.svg" height="27" alt=""><b>ByteBridge</b><span class="software">Hardware Tester</span></div>
+<div class="tools"><span id="mode">Подключение…</span><button id="watch" class="icon" title="Интерактивная презентация" aria-label="Интерактивная презентация" disabled></button><button id="theme" class="icon" aria-label="Сменить тему"></button><button class="icon" aria-label="О программе" id="help"></button></div></header>
+<main>
+<nav id="tabs" aria-label="Комплектующие"></nav>
+<section class="head"><h1 id="heading">Проверка видеокарты</h1><div id="options"></div></section>
+<div class="grid">
+<section class="scene">
+ <div class="scenehead"><div><div class="eyebrow" id="chipLabel"></div><h2 id="model"></h2></div><div class="scene-tools"><button id="reset" class="icon" title="Исходный ракурс" aria-label="Исходный ракурс"></button><button id="zoom" class="icon" title="Приблизить или отдалить" aria-label="Приблизить или отдалить"></button><button id="motion" class="icon" aria-label="Приостановить анимацию"></button></div></div>
+ <div id="picture"></div><img id="dxLive" hidden alt="Проверенный кадр Direct3D 11">
+ <aside id="gpuHud" hidden><button id="gpuToggle"></button><div id="gpuReadings"></div></aside>
+ <div class="scenebottom"><span id="sceneStatus"></span><span class="orbit">↔ &nbsp; Вращайте мышью</span><span id="sceneInfo"></span></div>
+</section>
+<section class="control card">
+ <div class="line"><h2 id="stepTitle">Этапы проверки</h2><strong id="percent">0%</strong></div>
+ <div class="track" role="progressbar" aria-label="Проверка" aria-valuemin="0" aria-valuemax="100"><div id="bar"></div></div>
+ <div id="steps"></div>
+ <div id="status" role="status"></div>
+ <button class="primary" id="action" disabled>Подготовка…</button>
+</section>
+</div>
+<section class="monitor"><div class="line"><h2>Показатели</h2><button id="more" class="link">Подробнее</button></div>
+ <div class="metrics" id="metrics"></div>
+</section>
+<div class="foot">
+ <div id="safety"></div>
+ <div class="utilities">
+  <button class="link" id="memoryDiagnostic" hidden>Диагностика памяти Windows</button>
+  <button class="link" id="logs" hidden>Журналы</button>
+  <button class="link" id="manual" hidden>Инструкция</button>
+  <span>v0.8.5</span>
+ </div>
+</div>
+</main>
+<dialog id="tour" aria-labelledby="tourTitle" tabindex="-1">
+ <div class="sky" aria-hidden="true"></div>
+ <div class="tour-head">
+  <div class="brand"><img src="wordmark.svg" height="27" alt=""><b>ByteBridge</b></div>
+  <button id="skip"><span>Пропустить</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+ </div>
+ <div id="tourStage" aria-hidden="true"></div>
+ <div id="tourCopy" aria-live="polite" aria-atomic="true">
+  <div id="tourTag"><span id="tourNum"></span><span id="tourLabel"></span></div>
+  <h2 id="tourTitle"></h2>
+  <p id="tourBody"></p><p id="tourDetail"></p>
+ </div>
+ <div class="tour-foot">
+  <button id="tourNext"><span><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v17m-7-7 7 7 7-7"/></svg></span><b>Листайте вниз</b></button>
+  <div id="tourTabs" role="group" aria-label="Сцены презентации"></div>
+ </div>
+</dialog>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div class="line"><h2 id="dialogTitle"></h2><button id="close" class="icon" aria-label="Закрыть"></button></div>
+<div id="content"></div><div id="dialogActions"></div></dialog>
+</body></html>

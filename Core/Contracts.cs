@@ -1,0 +1,131 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace ByteBridge;
+public record Plan(string Kind, int Seconds, bool Write = false, bool Extended = false) {
+    public static readonly Dictionary<string,int[]> Options = new() {
+        ["gpu"]=[900,120,300,600], ["cpu"]=[900,120,300,600], ["ram"]=[900,300,600],
+        ["ssd"]=[60], ["hdd"]=[120], ["mb"]=[0]
+    };
+    public bool Valid() => Kind != null && Options.TryGetValue(Kind,out var list) &&
+        (Extended ? (Kind is "ssd" or "hdd") && Seconds==3600 && !Write : list.Contains(Seconds) && (!Write || Kind=="ssd"));
+}
+public record Launch(string? Ticket, string? Local, PagesJob? Pages=null) {
+    public static Launch Parse(string[] args) {
+        if(args.Length==0) return new(null,null);
+        if(args.Length!=1) throw new ArgumentException();
+        if(args[0].Length>240)throw new ArgumentException();
+        if(PagesJob.Parse(args[0]) is { } pages)return new(null,pages.Kind,pages);
+        var m=Regex.Match(args[0],@"\A(?:bytebridge://(?:test/([0-9a-f]{48})|local/([a-z]{2,3}))/?|ByteBridge-([0-9a-f]{48}|[a-z]{2,3})(?: \(\d{1,3}\))?\.exe)\z",RegexOptions.CultureInvariant);
+        if(!m.Success) throw new ArgumentException();
+        string value=m.Groups.Cast<Group>().Skip(1).First(g=>g.Success).Value;
+        return value.Length==48 ? new(value,null) : Plan.Options.ContainsKey(value) ? new(null,value) : throw new ArgumentException();
+    }
+}
+public class Stop(string text, bool fault=false) : Exception(text) {
+    public bool Fault { get; }=fault;
+}
+public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspot=null, double? MemoryC=null,
+    double? Mhz=null, double? MemoryMhz=null, double? Watts=null, double? Rpm=null, double? Load=null, double? Rate=null);
+public class Report(Plan plan) {
+    public const string CurrentVersion="0.8.0";
+    public string Version {get;}=CurrentVersion;
+    public Plan Plan {get;}=plan;
+    public DateTimeOffset Started {get;set;}=DateTimeOffset.UtcNow;
+    public DateTimeOffset? Finished {get;set;}
+    public string State {get;set;}="incomplete";
+    public string Reason {get;set;}="";
+    public string Model {get;set;}="";
+    public string Vendor {get;set;}="";
+    public string? UnitHash {get;set;}
+    public string? DeviceId {get;set;}
+    public string? Configuration {get;set;}
+    public string? Snapshot {get;set;}
+    public Dictionary<string,string> Facts {get;}=new();
+    public Dictionary<string,double> Results {get;}=new();
+    public List<string> Missing {get;}=[];
+    public List<Sample> Samples {get;}=[];
+    public long Errors {get;set;}
+    public long Passes {get;set;}
+    public double Elapsed {get;set;}
+    public void Field(string name, object? value) {
+        var label=value?.ToString()?.Trim();
+        if(string.IsNullOrEmpty(label)) Miss(name);
+        else Facts[name]=label.Length>512?label[..512]:label;
+    }
+    public void Miss(string name) { if(!Missing.Contains(name)) Missing.Add(name); }
+    public void AssertCorrect(long errors,string operation="") {
+        Errors+=errors;
+        if(Errors!=0) throw new Stop(operation+"Найдены несовпадения данных. Нагрузка снята. Сохраните JSON и не повторяйте нагрузку до выяснения причины.",true);
+    }
+    public void Finish(string state,string reason) {
+        Finished=DateTimeOffset.UtcNow;
+        if(!string.IsNullOrWhiteSpace(Vendor))Field("Производитель",Vendor);
+        if(Plan.Kind is "gpu" or "cpu") {
+            if(!Samples.Any(s=>s.Temp.HasValue)) Miss("Температура");
+            if(!Samples.Any(s=>s.Mhz.HasValue)) Miss("Частота ядра");
+            if(!Samples.Any(s=>s.Load.HasValue)) Miss("Загрузка");
+            if(!Samples.Any(s=>s.Watts.HasValue)) Miss("Энергопотребление");
+            if(!Samples.Any(s=>s.Phase=="bench")) Miss("Бенчмарк");
+            if(Plan.Kind=="gpu") {
+                if(!Samples.Any(s=>s.Hotspot.HasValue)) Miss("Hotspot");
+                if(!Samples.Any(s=>s.Rpm.HasValue)) Miss("Обороты вентиляторов");
+                if(!Samples.Any(s=>s.MemoryC.HasValue)) Miss("Температура видеопамяти");
+                if(!Samples.Any(s=>s.MemoryMhz.HasValue)) Miss("Частота видеопамяти");
+                if(Results.GetValueOrDefault("vramInitialRounds")<12) Miss("Сверка двенадцати шаблонов VRAM");
+                if(Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
+                if(Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
+                if(Results.GetValueOrDefault("dxFrames")<(Plan.Seconds==900?60:1)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0)
+                    Miss("Графическая нагрузка Direct3D 11 со сверкой кадров");
+                Miss("3DMark Time Spy и графические артефакты в играх");
+                Miss("Часы работы и процент деградации GPU");
+            }
+        }
+        if(Plan.Kind=="cpu" && Results.GetValueOrDefault("cpuIntegerChecks")==0) Miss("Целочисленная сверка CPU");
+        if(Plan.Kind=="ram" && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
+        if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
+        if(state!="completed") Miss("Полный цикл выбранного профиля");
+        if(Errors>0) state="fault";
+        State=state; Reason=reason;
+        if(Model!="") {
+            string key=Plan.Kind+"|"+Vendor+"|"+Model;
+            if(UnitHash!=null) DeviceId=Wire.Hash(key+"|"+UnitHash);
+            Configuration=Wire.Hash(key+"|"+Wire.Json(Facts.OrderBy(x=>x.Key,StringComparer.Ordinal)));
+        }
+        Snapshot=Wire.Hash(Wire.Json(new{State,Started,Finished,Samples,Results,Errors,Passes}));
+    }
+}
+public static class Wire {
+    public static readonly JsonSerializerOptions Opt=new(JsonSerializerDefaults.Web);
+    public static string Json<T>(T value)=>JsonSerializer.Serialize(value,Opt);
+    public static string Hash(string s)=>Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
+    public static string? Id(string? id) {
+        if(string.IsNullOrWhiteSpace(id)) return null;
+        string s=id.Trim().ToUpperInvariant();
+        if(s.Length<4 || s.Distinct().Count()<2 || Regex.IsMatch(s,@"^(GPU-)?(0+|F+)(-(0+|F+))*$") || Regex.IsMatch(s,"DEFAULT|UNKNOWN|OEM|O.E.M.|TO BE FILLED|NOT SPECIFIED|SERIAL NUMBER|NONE|12345678|01234567|NOT APPLICABLE|N/A|INVALID|UNDEFINED|SYSTEM SERIAL")) return null;
+        return Hash(s);
+    }
+}
+public static class Guard {
+    public static double Limit(string kind,double? vendor=null) {
+        double max=kind switch {"gpu"=>80,"cpu" or "ram"=>82,"ssd"=>60,"hdd"=>48,_=>throw new ArgumentException()};
+        if(vendor is > 30 and < 130) max=Math.Min(max,vendor.Value-7);
+        return max;
+    }
+    public static void Check(Sample s,double limit,bool idle=false) {
+        if(s.Temp is null || !double.IsFinite(s.Temp.Value) || s.Temp<5 || s.Temp>145)
+            throw new Stop("Нет достоверной температуры. Нагрузка заблокирована.");
+        if((s.Hotspot is double h && (!double.IsFinite(h) || h<5)) ||
+           (s.MemoryC is double m && (!double.IsFinite(m) || m<5)))
+            throw new Stop("Некорректные данные дополнительного датчика. Нагрузка заблокирована.");
+        if(s.Temp>=limit || s.Hotspot>=92 || s.MemoryC>=88)
+            throw new Stop($"Достигнут температурный предел. Дайте устройству остыть. Порог основного датчика {limit:0.#} °C.");
+        if(idle && s.Temp>=limit-8) throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.");
+    }
+    public static double Duty(double sec, double temp, double limit) {
+        var ramp=sec<10?.18:sec<25?.36:sec<45?.55:.78;
+        return Math.Min(ramp,Math.Clamp((limit-temp)*.085,.08,.78));
+    }
+}

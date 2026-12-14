@@ -1,0 +1,146 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace ByteBridge;
+
+// All exports are optional: old GeForce drivers may only have the legacy names.
+// Never pick an adapter by its enumeration index. Do not search the current directory.
+internal sealed class Nvml(Report report) : IDisposable {
+    nint library,gpu;
+    bool started;
+    public bool Ready=>gpu!=0;
+    public long? Memory,Free;
+    public uint? MaxC;
+    public string? Pci,Bios,Uuid,SerialHash;
+    public uint BusWidth;
+    [StructLayout(LayoutKind.Sequential)] struct Mem { public ulong total,free,used; }
+    [StructLayout(LayoutKind.Sequential)] struct Use { public uint gpu,mem; }
+    [StructLayout(LayoutKind.Sequential)] struct Field {
+        public uint id,scope;
+        public long timestamp,latency;
+        public int type,status;
+        public ulong data;
+    }
+    delegate int InitOrShutdown();
+    delegate int GetDevice(string bus,out nint dev);
+    delegate int GetUInt(nint dev,out uint value);
+    delegate int GetIndexedUInt(nint dev,uint index,out uint value);
+    delegate int GetText(nint dev,StringBuilder buf,uint len);
+    delegate int GetPci(nint dev,[Out] byte[] buf);
+    delegate int GetMem(nint dev,out Mem mem);
+    delegate int GetUse(nint dev,out Use use);
+    delegate int GetFlags(nint dev,out ulong flags);
+    delegate int GetFields(nint dev,int count,ref Field field);
+    readonly Dictionary<string,Delegate?> exports=new();
+    T? Api<T>(string name) where T:Delegate {
+        if(library==0)return null;
+        if(!exports.TryGetValue(name,out var entry)) {
+            if(NativeLibrary.TryGetExport(library,name,out var addr))
+                entry=Marshal.GetDelegateForFunctionPointer<T>(addr);
+            exports[name]=entry;
+        }
+        return (T?)entry;
+    }
+    public void Bind(int? bus) {
+        if(!bus.HasValue||bus<0||bus>255)return;
+        foreach(string directory in new[] {
+            Environment.SystemDirectory,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"NVIDIA Corporation","NVSMI")
+        }) {
+            if(Path.IsPathFullyQualified(directory)&&NativeLibrary.TryLoad(Path.Combine(directory,"nvml.dll"),out library))break;
+        }
+        var init=Api<InitOrShutdown>("nvmlInit_v2")??Api<InitOrShutdown>("nvmlInit");
+        var bind=Api<GetDevice>("nvmlDeviceGetHandleByPciBusId_v2")??Api<GetDevice>("nvmlDeviceGetHandleByPciBusId");
+        if(bind==null||init==null||init()!=0)return;
+        started=true;
+        if(bind($"0000:{bus:X2}:00.0",out var dev)!=0||dev==0)return;
+        var pci=Api<GetPci>("nvmlDeviceGetPciInfo_v3")??Api<GetPci>("nvmlDeviceGetPciInfo_v2");
+        byte[] data=new byte[128];
+        if(pci!=null&&pci(dev,data)==0) {
+            uint id=BitConverter.ToUInt32(data,28),sub=BitConverter.ToUInt32(data,32);
+            if((id&65535)!=0x10de||BitConverter.ToUInt32(data,16)!=0||BitConverter.ToUInt32(data,20)!=bus||
+               BitConverter.ToUInt32(data,24)!=0) return;
+            Pci=$"VEN_10DE&DEV_{id>>16:X4}&SUBSYS_{sub:X8}";
+        }
+        gpu=dev;
+        string? ReadText(string name) {
+            var text=new StringBuilder(128);
+            return Api<GetText>(name)?.Invoke(dev,text,128)==0 ? text.ToString() : null;
+        }
+        if(Api<GetUInt>("nvmlDeviceGetMemoryBusWidth") is {} widthApi&&widthApi(dev,out uint width)==0&&width is >0 and <=16384)
+            BusWidth=width;
+        SerialHash=Wire.Id(ReadText("nvmlDeviceGetSerial"));
+        Uuid=ReadText("nvmlDeviceGetUUID");
+        Bios=ReadText("nvmlDeviceGetVbiosVersion");
+        UpdateMemory();
+        if(Api<GetIndexedUInt>("nvmlDeviceGetTemperatureThreshold") is {} threshold) {
+            foreach(uint k in new uint[]{1,3})
+                if(threshold(dev,k,out uint temp)==0 && temp is >40 and <125)
+                    MaxC=Math.Min(MaxC??temp,temp);
+            if(threshold(dev,2,out uint mem)==0 && mem is >40 and <125) {
+                memoryLimit=Math.Min(88,mem-7);
+                report.Field("Порог остановки VRAM, °C",memoryLimit);
+            }
+        }
+    }
+    void UpdateMemory() {
+        if(Api<GetMem>("nvmlDeviceGetMemoryInfo") is {} memory && memory(gpu,out var m)==0 &&
+           m.total>0 && m.free<=m.total && m.used<=m.total) {
+            Memory=(long)(m.total>>20); Free=(long)(m.free>>20);
+        } else if(Free.HasValue) throw ThrottleMonitor.Lost(report,"свободная VRAM NVML");
+    }
+
+    // Field 82 is VRAM temperature. 308 is the direct GPU temperature on recent NVML.
+    // T.Limit fields express headroom and must never be treated as absolute temperatures.
+    double? FieldTemperature(uint id) {
+        var entry=new Field{id=id};
+        if(Api<GetFields>("nvmlDeviceGetFieldValues")?.Invoke(gpu,1,ref entry)!=0||entry.status!=0||entry.id!=id)return null;
+        long age=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-entry.timestamp/1000;
+        if(age is < -1000 or > 5000)return null;
+        double value=entry.type switch {
+            0=>BitConverter.UInt64BitsToDouble(entry.data),
+            1 or 2=>(uint)entry.data,
+            3=>entry.data,
+            4=>(long)entry.data,
+            5=>(int)entry.data,
+            6=>(ushort)entry.data,
+            _=>double.NaN
+        };
+        return value is >=5 and <=145 ? value : null;
+    }
+    public double? Temperature() {
+        if(!Ready)return null;
+        UpdateMemory();
+        if(Api<GetIndexedUInt>("nvmlDeviceGetTemperature") is {} api && api(gpu,0,out uint t)==0 && t is >=5 and <=145)return t;
+        return FieldTemperature(308);
+    }
+    public double? MemoryTemperature()=>Ready?FieldTemperature(82):null;
+    double memoryLimit=88;
+    public void CheckMemory(double? temperature) {
+        if(temperature>=memoryLimit) throw new Stop($"Достигнут предел температуры VRAM {memoryLimit:0} °C.");
+    }
+    public ThrottleFlags? Reasons() {
+        if(!Ready)return null;
+        var current=Api<GetFlags>("nvmlDeviceGetCurrentClocksEventReasons");
+        if(current!=null&&current(gpu,out var value)==0)return ThrottleFlags.Nvidia(value);
+        var legacy=Api<GetFlags>("nvmlDeviceGetCurrentClocksThrottleReasons");
+        return legacy!=null&&legacy(gpu,out var old)==0?ThrottleFlags.Nvidia(old):null;
+    }
+    public double? Clock(uint index)=>Ready&&Api<GetIndexedUInt>("nvmlDeviceGetClockInfo") is {} get&&
+        get(gpu,index,out var v)==0&&v is >0 and <100000?v:null;
+    public double? FanPct(uint index) {
+        if(!Ready)return null;
+        if(Api<GetIndexedUInt>("nvmlDeviceGetFanSpeed_v2") is {} fan&&fan(gpu,index,out uint pct)==0&&pct<=150)return pct;
+        return index==0&&Api<GetUInt>("nvmlDeviceGetFanSpeed") is {} single&&single(gpu,out uint speed)==0&&speed<=150?speed:null;
+    }
+    public double? LimitWatts()=>Ready&&Api<GetUInt>("nvmlDeviceGetEnforcedPowerLimit") is {} cap&&cap(gpu,out uint mw)==0&&mw>0?mw/1000d:null;
+    public double? Watts()=>Ready&&Api<GetUInt>("nvmlDeviceGetPowerUsage") is {} get&&
+        get(gpu,out var mw)==0&&mw is >0 and <3000000?Math.Round(mw/1000d,1):null;
+    public double? Utilization()=>Ready&&Api<GetUse>("nvmlDeviceGetUtilizationRates") is {} get&&
+        get(gpu,out Use v)==0&&v.gpu<=100?v.gpu:null;
+    public void Dispose() {
+        if(started)Api<InitOrShutdown>("nvmlShutdown")?.Invoke();
+        if(library!=0)NativeLibrary.Free(library);
+        started=false; library=gpu=0;
+    }
+}

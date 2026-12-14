@@ -1,0 +1,133 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using LibreHardwareMonitor.Hardware;
+using LibreHardwareMonitor.Hardware.Gpu;
+
+namespace ByteBridge;
+internal sealed partial class Worker {
+    void Gpu() {
+        var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
+        if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
+        var card=cards[Pick(cards.Select(v=>$"{v.Name} · {v.Bytes>>20} МиБ · PCI {v.Bus?.ToString()??"?"}").ToArray())];
+        bool nv=card.Vendor==0x10de;
+        bool amd=card.Vendor==0x1002;
+        r.Vendor=nv?"NVIDIA":amd?"AMD":"Intel"; r.Model=card.Name;
+        r.Field("OpenCL · драйвер",card.Driver);
+        r.Field("PCI Vendor",card.Vendor.ToString("X4"));
+        r.Field("Глобальная память OpenCL, МиБ",card.Bytes>>20);
+        var win=Optional("SELECT Name,PNPDeviceID,VideoMemoryType FROM Win32_VideoController")
+            .Where(x=>x.Get("PNPDeviceID").Contains($"VEN_{card.Vendor:X4}",StringComparison.OrdinalIgnoreCase)).ToArray();
+        bool single=cards.Count(x=>x.Vendor==card.Vendor)==1 && win.Length==1;
+        // LHM constructs its Intel GPU sensor group only with CPU discovery
+        // enabled. This does not start a CPU workload.
+        var comp=new Computer{IsGpuEnabled=true,IsCpuEnabled=card.Vendor==0x8086};
+        using var ml=new Nvml(r);
+        try {
+            comp.Open();
+            var sensors=comp.Hardware.OfType<GenericGpu>().Where(h=>h.HardwareType==(nv?HardwareType.GpuNvidia:amd?HardwareType.GpuAmd:HardwareType.GpuIntel)).ToArray();
+            GenericGpu? gpu=single&&sensors.Length==1?sensors[0]:null;
+            if(amd && card.Bus.HasValue) {
+                var bound=sensors.Where(h=>h.GetType().GetProperty("BusNumber")?.GetValue(h) is int bus&&bus==card.Bus).ToArray();
+                gpu=bound.Length==1?bound[0]:null;
+            }
+            if(nv) ml.Bind(card.Bus);
+            WarmSensors(comp);
+            string? pnp=single?win[0].Get("PNPDeviceID"):gpu?.DeviceId;
+            string? bios=null, memoryType=null;
+            long? mib=(long?)Peak(gpu?.Sensors??[],SensorType.SmallData,"GPU Memory Total");
+            if(ml.Ready) {
+                pnp=ml.Pci??pnp;
+                bios=ml.Bios;r.UnitHash=Wire.Id(ml.Uuid);
+                if(r.UnitHash!=null) r.Field("Источник отпечатка","UUID GPU");
+                if(ml.SerialHash!=null) {
+                    r.Field("Серийный номер платы","Прочитан и скрыт");
+                    if(r.UnitHash==null){r.UnitHash=ml.SerialHash;r.Field("Источник отпечатка","Номер платы");}
+                }
+                if(ml.BusWidth>0)r.Field("Шина памяти, бит",ml.BusWidth);
+                if(ml.MaxC.HasValue)r.Field("Порог драйвера NVML, °C",ml.MaxC);
+                mib=ml.Memory??mib;
+            }
+            if(amd && gpu!=null && int.TryParse(gpu.Identifier.ToString().Split('/').Last(),out int idx)) {
+                (memoryType,bios)=AmdInfo.Read(idx);
+            }
+            if(memoryType==null&&single) {
+                memoryType=win[0].Num("VideoMemoryType") switch {3=>"VRAM (WMI)",4=>"DRAM (WMI)",5=>"SRAM (WMI)",6=>"WRAM (WMI)",8=>"SDRAM (WMI)",_=>null};
+            }
+            var pci=Regex.Match(pnp??"","VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(&SUBSYS_[0-9A-F]{8})?",RegexOptions.IgnoreCase);
+            r.Field("PCI ID",pci.Success?pci.Value:null);
+            r.Field("VRAM, МиБ",!card.Shared&&mib>0?mib:null);
+            if(card.Shared) r.Field("Память GPU","Общая с ОЗУ по данным OpenCL");
+            r.Field("VBIOS",bios);
+            r.Field("Тип видеопамяти",memoryType);
+            if(string.IsNullOrEmpty(memoryType)||memoryType.Contains("WMI")) r.Miss("Точный стандарт GDDR / HBM");
+            r.Miss("Вся физическая VRAM, включая память, занятую Windows");
+            if(r.UnitHash==null) r.Miss("Уникальный идентификатор экземпляра");
+            double limit=Guard.Limit("gpu",ml.MaxC);
+            if(nv&&Specifications.Nvidia(card.Name) is { } spec) {
+                r.Field("Память по справочнику NVIDIA (не замер)",spec.Memory);
+                if(spec.MaxC.HasValue) {
+                    r.Field("Предел NVIDIA, °C",spec.MaxC);
+                    limit=Math.Min(limit,Guard.Limit("gpu",spec.MaxC));
+                }
+            }
+            Identify();Phase("driver");
+            Power();
+            if(!card.Luid.HasValue && !card.Bus.HasValue &&
+                (cards.Count(x=>x.Vendor==card.Vendor)>1||win.Length>1))
+                throw new Stop("Нельзя однозначно связать выбранный GPU с Direct3D и датчиками. Нагрузка запрещена.");
+            var initial=SystemMemory.Read();
+            r.Results["availableRamMiB"]=initial.AvailableMiB;
+            r.Results["availableCommitMiB"]=initial.CommitMiB;
+            GpuMemoryBudget.Check(initial.AvailableMiB,initial.CommitMiB,true);
+            // Create the graphics context first, without drawing. Its LUID
+            // also identifies the adapter for Windows temperature readings.
+            using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid){Present=Preview};
+            var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid);
+            double? Free() {
+                if(card.Shared) return null;
+                // DXGI reports the remaining process budget, not physical free
+                // VRAM. Use the tighter limit from the available sources.
+                double? driver=ml.Free??Peak(gpu?.Sensors??[],SensorType.SmallData,"GPU Memory Free");
+                double? budget=dx.FreeMiB;
+                return driver is double value&&budget is double room?Math.Min(value,room):driver??budget;
+            }
+            void CheckSpace() {
+                if(Free() is <32) throw new Stop("Осталось мало доступной видеопамяти. Закройте графические приложения.");
+            }
+            Sample Read() {
+                var sample=monitor.Read();
+                CheckSpace();
+                return sample;
+            }
+            void DuringAllocation() {
+                Power();
+                var memory=SystemMemory.Read();
+                GpuMemoryBudget.Check(memory.AvailableMiB,memory.CommitMiB);
+                CheckSpace();
+            }
+            Guard.Check(Read(),limit,true);
+            var current=SystemMemory.Read();
+            var free=Free();
+            int cap=Math.Min(GpuMemoryBudget.BufferMiB(initial.AvailableMiB,initial.CommitMiB,free,card.Shared),
+                GpuMemoryBudget.AfterDeviceMiB(current.AvailableMiB,current.CommitMiB,free,card.Shared));
+            using var workload=new OpenCl(card,cap,DuringAllocation);
+            WarmSensors(comp);
+            Engine().Gpu(workload,Read,limit,dx.Step);
+        } finally {comp.Close();}
+    }
+}
+internal static class AmdInfo {
+    [DllImport("atiadlxx.dll")] static extern int ADL_Adapter_MemoryInfo_Get(int index,[Out] byte[] data);
+    [DllImport("atiadlxx.dll")] static extern int ADL_Adapter_VideoBiosInfo_Get(int index,[Out] byte[] data);
+    public static (string?,string?) Read(int idx) {
+        byte[] buffer=new byte[1024];
+        string? ram=null,bios=null;
+        string ReadText(int offset)=>Encoding.ASCII.GetString(buffer,offset,256).Split('\0')[0].Trim();
+        try {
+            if(ADL_Adapter_MemoryInfo_Get(idx,buffer)==0) ram=ReadText(8);
+            if(ADL_Adapter_VideoBiosInfo_Get(idx,buffer)==0) bios=ReadText(256);
+        } catch(Exception e) when(e is DllNotFoundException or EntryPointNotFoundException) {}
+        return (ram,bios);
+    }
+}

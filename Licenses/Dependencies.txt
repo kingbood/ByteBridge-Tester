@@ -1,0 +1,36 @@
+ByteBridge Hardware Tester 0.8.0
+Пакеты NuGet приведены без изменений. Для MPL-2.0 исходники доступны в указанных репозиториях.
+Логотип и Manrope взяты из проекта заказчика github.com/kingbood/ByteBridge.
+
+Oswald · SIL Open Font License 1.1 (Oswald.txt)
+https://github.com/google/fonts/tree/main/ofl/oswald
+
+three.js 0.180.0 · MIT (three.txt)
+https://github.com/mrdoob/three.js/tree/r180
+
+BlackSharp.Core/1.0.7  MPL-2.0
+https://github.com/Blacktempel/BlackSharp/tree/c70b735c6cec123ee8a046ac4a0bc6c606f52cf0
+
+DiskInfoToolkit/1.1.2  MPL-2.0
+https://github.com/Blacktempel/DiskInfoToolkit/tree/25319eae5781e75bcf141e844ceab2afe94d40ea
+
+HidSharp/2.6.4  LICENSE.txt
+https://software.seekye.com/hidsharp
+
+LibreHardwareMonitorLib/0.9.6  MPL-2.0
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/3d331e3370efb858411f19511373eff65a218701
+
+Microsoft.Web.WebView2/1.0.3650.58  LICENSE.txt
+https://aka.ms/webview
+
+Mono.Posix.NETStandard/1.0.0  
+https://go.microsoft.com/fwlink/?linkid=869051
+
+RAMSPDToolkit-NDD/1.4.2  MPL-2.0
+https://github.com/Blacktempel/RAMSPDToolkit/tree/3b47b960e0830fef344624ad5e389675d5f0a1ce
+
+System.IO.Ports/10.0.3  MIT
+https://github.com/dotnet/dotnet/tree/c2435c3e0f46de784341ac3ed62863ce77e117b4
+
+System.Management/10.0.16  MIT
+https://github.com/dotnet/dotnet/tree/70751fcf866e05a69b085a8d9e233b5da81aef80

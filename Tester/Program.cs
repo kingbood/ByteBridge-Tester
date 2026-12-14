@@ -1,0 +1,276 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+[assembly:DefaultDllImportSearchPaths(DllImportSearchPath.System32|DllImportSearchPath.AssemblyDirectory)]
+namespace ByteBridge;
+
+static class Program {
+    [STAThread] static void Main(string[] args) {
+        Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+        if(args is ["--worker"]) {Worker.MainLoop();return;}
+        ApplicationConfiguration.Initialize();
+        try {Application.Run(new MainForm(Launch.Parse(args)));}
+        catch(ArgumentException) {MessageBox.Show("Ссылка не распознана. Откройте проверку заново из объявления.","ByteBridge");}
+    }
+}
+sealed record Assignment(string Job,string Challenge,string Kind,int Seconds,string Listing,bool Live=false,string Purpose="sale");
+sealed class Bridge : IDisposable {
+    readonly HttpClient client;
+    readonly ECDsa key=ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    public string Origin=>client.BaseAddress!.GetLeftPart(UriPartial.Authority);
+    public Bridge() {
+        var value=Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().Single(x=>x.Key=="BridgeOrigin").Value!;
+        var url=new Uri(value,UriKind.Absolute);
+        if((url.Scheme!="https"&&value!="http://127.0.0.1:39141/")||url.UserInfo!=""||url.Query!=""||url.Fragment!=""||!value.EndsWith('/'))
+            throw new InvalidOperationException("Неверный адрес службы");
+        client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){BaseAddress=url,Timeout=TimeSpan.FromSeconds(15),MaxResponseContentBufferSize=65536};
+    }
+    public async Task<Assignment> Claim(string ticket) {
+        using var resp=await client.PostAsJsonAsync("v1/claim",new{ticket,publicKey=Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())});
+        if(resp.StatusCode!=System.Net.HttpStatusCode.OK) throw new Stop("Билет не принят или истёк. Запросите проверку повторно.");
+        var a=await resp.Content.ReadFromJsonAsync<Assignment>();
+        if(a==null||!new Plan(a.Kind,a.Seconds).Valid()||a.Challenge?.Length!=64||a.Job?.Length!=36||string.IsNullOrEmpty(a.Listing)) throw new Stop("Сервер вернул неизвестный профиль.");
+        return a;
+    }
+    internal sealed record Ack(string Nonce);
+    Task<string>? pending;
+    int seq;
+    double next;
+    readonly List<JsonElement> batch=[];
+    async Task<string> Checkpoint(Assignment a,int index,JsonElement[] samples,Task<string>? previous) {
+        try {
+            string nonce=previous==null?a.Challenge:await previous;
+            if(nonce.Length!=64)return "";
+            var bytes=JsonSerializer.SerializeToUtf8Bytes(new{a.Job,seq=index,nonce,samples},Wire.Opt);
+            var signature=key.SignData(bytes,HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            using var response=await client.PostAsJsonAsync("v1/checkpoint",new {payload=Convert.ToBase64String(bytes),signature=Convert.ToBase64String(signature)});
+            if(!response.IsSuccessStatusCode)return "";
+            return (await response.Content.ReadFromJsonAsync<Ack>())?.Nonce??"";
+        } catch {return "";}
+    }
+    // Never block the thermal controller on a network round trip.
+    public void Observe(Assignment a,JsonElement sample) {
+        if(!a.Live)return;
+        batch.Add(sample.Clone());
+        var sec=sample.GetProperty("sec").GetDouble();
+        if(sec<next)return;
+        next=sec+15;
+        pending=Checkpoint(a,seq++,batch.ToArray(),pending);
+        batch.Clear();
+    }
+    public async Task Submit(Assignment a,JsonElement report) {
+        var last=pending==null?a.Challenge:await pending;
+        var data=JsonSerializer.SerializeToUtf8Bytes(new{a.Job,a.Challenge,report,last,seq},Wire.Opt);
+        var signature=key.SignData(data,HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        using var resp=await client.PostAsJsonAsync("v1/reports",new{payload=Convert.ToBase64String(data),signature=Convert.ToBase64String(signature)});
+        if(resp.StatusCode!=System.Net.HttpStatusCode.Created) throw new Stop("Сервер не подтвердил приём отчёта.");
+    }
+    public void Dispose(){client.Dispose();key.Dispose();}
+}
+
+sealed class MainForm : Form {
+    const string Home="https://tester.bytebridge.invalid/index.html";
+    readonly WebView2 web=new(){Dock=DockStyle.Fill};
+    readonly Bridge bridge=new();
+    readonly Launch launch;
+    Assignment? assignment;
+    string? returnLink;
+    JsonElement? saved;
+    Process? worker;
+    bool initialized,busy,waiting,submitted;
+    static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ByteBridge","Hardware Tester");
+    static readonly string Logs=Path.Combine(Root,"Logs");
+    bool LocalOnly=>launch.Ticket==null&&launch.Local==null&&launch.Pages==null;
+    RunJournal? currentLog;
+    public MainForm(Launch param) {
+        launch=param;
+        Text="ByteBridge Hardware Tester";
+        using var iconData=typeof(MainForm).Assembly.GetManifestResourceStream("ByteBridge.BB.ico")!;
+        Icon=new System.Drawing.Icon(iconData);
+        StartPosition=FormStartPosition.CenterScreen;
+        AutoScaleMode=AutoScaleMode.Dpi;
+        ClientSize=new Size(1192,788);
+        MinimumSize=new Size(800,610);
+        Controls.Add(web);
+        Shown+=Setup;
+        FormClosing+=(_,_)=>{StopWorker();currentLog?.Interrupt("window_closed");};
+        FormClosed+=(_,_)=>bridge.Dispose();
+    }
+    async void Setup(object? sender,EventArgs args) {
+        try {
+            var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Root,"WebView"));
+            await web.EnsureCoreWebView2Async(env);
+            var view=web.CoreWebView2;
+            view.Settings.AreDevToolsEnabled=false;
+            view.Settings.AreDefaultContextMenusEnabled=false;
+            view.Settings.AreBrowserAcceleratorKeysEnabled=false;
+            view.Settings.AreHostObjectsAllowed=false;
+            view.Settings.IsStatusBarEnabled=false;
+            view.SetVirtualHostNameToFolderMapping("tester.bytebridge.invalid",Path.Combine(AppContext.BaseDirectory,"ui"),CoreWebView2HostResourceAccessKind.Deny);
+            view.NavigationStarting+=(_,e)=>e.Cancel=e.Uri!=Home||initialized;
+            view.NewWindowRequested+=(_,e)=>e.Handled=true;
+            view.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
+            view.ProcessFailed+=(_,_)=>{StopWorker();currentLog?.Interrupt("webview_failed");Close();};
+            view.WebMessageReceived+=Message;
+            view.Navigate(Home);
+        } catch {MessageBox.Show("Не удалось открыть интерфейс. Установите Microsoft Edge WebView2 Runtime с сайта Microsoft и повторите запуск.","ByteBridge");Close();}
+    }
+    void Send(object msg) {
+        if(!IsDisposed&&web.CoreWebView2!=null) web.CoreWebView2.PostWebMessageAsJson(Wire.Json(msg));
+    }
+    async void Message(object? sender,CoreWebView2WebMessageReceivedEventArgs e) {
+        if(e.Source!=Home) return;
+        try {
+            using var doc=JsonDocument.Parse(e.WebMessageAsJson);
+            var m=doc.RootElement;
+            switch(m.GetProperty("action").GetString()) {
+                case "ready" when !initialized:
+                    initialized=true;
+                    if(launch.Ticket!=null) assignment=await bridge.Claim(launch.Ticket);
+                    Send(new{type="init",kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
+                        buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
+                        origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,
+                        listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,
+                        lowMemory=SystemMemory.Read() is var memory&&(memory.TotalMiB<=4608||memory.AvailableMiB<1536)});
+                    break;
+                case "manual" when initialized&&!busy:
+                    Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"Manual.html")){UseShellExecute=true})?.Dispose();
+                    break;
+                case "logs" when initialized&&!busy:
+                    Directory.CreateDirectory(Logs);
+                    Process.Start(new ProcessStartInfo(Logs){UseShellExecute=true})?.Dispose();
+                    break;
+                case "memoryDiagnostic" when initialized&&!busy&&LocalOnly:
+                    // Open only the interactive Windows dialog. Never request a reboot.
+                    Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mdsched.exe")){UseShellExecute=true})?.Dispose();
+                    break;
+                case "start" when initialized&&!busy&&!submitted:
+                    var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
+                    if(plan==null||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
+                        (plan.Extended&&(!LocalOnly||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
+                        (launch.Local!=null&&plan.Kind!=launch.Local)||
+                        (launch.Pages!=null&&(plan.Seconds!=launch.Pages.Seconds||!m.GetProperty("share").GetBoolean()))||
+                        (launch.Ticket!=null&&(assignment==null||plan.Kind!=assignment.Kind||plan.Seconds!=assignment.Seconds||!m.GetProperty("share").GetBoolean())))
+                        throw new Stop("Параметры задания не совпали.");
+                    busy=true;saved=null;returnLink=null;
+                    try {await Run(plan);} finally {busy=false;}
+                    break;
+                case "choose" when worker!=null&&waiting:
+                    waiting=false;
+                    worker.StandardInput.WriteLine(m.GetProperty("index").GetInt32());
+                    break;
+                case "cancel": StopWorker();currentLog?.Interrupt("cancelled"); break;
+                case "copyReturn" when returnLink!=null:
+                    Clipboard.SetText(returnLink);
+                    Send(new{type="transfer",state="copied"});break;
+                case "send" when saved.HasValue&&(assignment!=null||launch.Pages!=null)&&!busy&&!submitted:
+                    busy=true;try{await Upload();}finally{busy=false;} break;
+                case "save" when saved.HasValue:
+                    using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
+                        if(dialog.ShowDialog(this)==DialogResult.OK)
+                            await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(saved.Value,new JsonSerializerOptions{WriteIndented=true}));
+                    }
+                    break;
+            }
+        } catch(Exception ex) {
+            Send(new{type="problem",fatal=launch.Ticket!=null&&assignment==null,reason=ex is Stop?ex.Message:
+                "Операция недоступна. Проверьте подключение и доступ к файлам. "+ex.GetType().Name});
+        }
+    }
+    async Task Upload() {
+        Send(new{type="transfer",state="sending"});
+        try {
+            if(launch.Pages!=null){
+                returnLink=launch.Pages.ReturnLink(saved!.Value);
+                using var browser=Process.Start(new ProcessStartInfo{FileName=returnLink,UseShellExecute=true});
+                submitted=true;
+                Send(new{type="transfer",state="browser"});
+            } else {
+                await bridge.Submit(assignment!,saved!.Value);submitted=true;Send(new{type="transfer",state="sent"});
+            }
+        }
+        catch {Send(new{type="transfer",state="retry"});}
+    }
+    void StopWorker() {
+        var current=worker;worker=null;
+        if(current==null) return;
+        try{if(!current.HasExited)current.Kill(true);}catch{}
+    }
+    async Task Run(Plan plan) {
+        var psi=new ProcessStartInfo(Environment.ProcessPath!,"--worker") {
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
+            StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8
+        };
+        using var p=new Process{StartInfo=psi};
+        using var job=new Job();
+        using var journal=new RunJournal(Logs,plan);
+        currentLog=journal;
+        bool loading=false;
+        var start=Stopwatch.StartNew();
+        try {
+            if(!p.Start()) throw new Stop("Не удалось открыть процесс диагностики.");
+            worker=p;job.Assign(p);
+            p.StandardInput.WriteLine(Wire.Json(plan));
+            while(true) {
+                string? line;
+                try {line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:loading?5:45));}
+                catch(TimeoutException) {throw new Stop(waiting?"Время выбора устройства истекло.":"Процесс перестал отвечать. Нагрузка остановлена.");}
+                if(worker==null) {Send(new{type="cancelled"});return;}
+                if(line==null||line.Length>3_000_000) throw new Stop("Диагностика прервалась без отчёта.");
+                using var packet=JsonDocument.Parse(line);
+                var message=packet.RootElement;
+                var type=message.GetProperty("type").GetString();
+                journal.Observe(message);
+                if(type=="pick") waiting=true;
+                if(type=="sample") {
+                    loading=true;
+                    if(assignment!=null)bridge.Observe(assignment,message.GetProperty("sample"));
+                }
+                if(start.Elapsed.TotalSeconds>plan.Seconds+300) throw new Stop("Превышено время проверки.");
+                if(type=="done") {
+                    saved=message.GetProperty("report").Clone();
+                    Send(message);
+                    break;
+                }
+                Send(message);
+                if(type=="problem") return;
+            }
+        } catch(Exception error) {
+            int? code=null;
+            try { if(p.HasExited)code=p.ExitCode; }catch(InvalidOperationException){}
+            bool interrupted=worker!=null && loading && !IsDisposed && saved==null;
+            StopWorker();
+            string reason=error is Stop?error.Message:"Сбой процесса диагностики.";
+            var partial=interrupted?journal.Recover(reason,code):null;
+            journal.Interrupt(reason,code);
+            if(partial==null)throw;
+            saved=JsonSerializer.SerializeToElement(partial,Wire.Opt);
+            Send(new{type="done",report=saved});
+        } finally {waiting=false; StopWorker();currentLog=null;}
+        if((assignment!=null||launch.Pages!=null)&&saved.HasValue) await Upload();
+    }
+}
+
+// KILL_ON_JOB_CLOSE shuts down the worker even if the desktop process crashes.
+sealed class Job : IDisposable {
+    [DllImport("kernel32.dll")] static extern nint CreateJobObjectW(nint attrs,nint name);
+    [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(nint job,int cls,byte[] buf,int count);
+    [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(nint job,nint process);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(nint handle);
+    readonly nint handle=CreateJobObjectW(0,0);
+    public void Assign(Process p) {
+        // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, Win64. LimitFlags in BasicLimitInformation.
+        byte[] limits=new byte[144];BitConverter.GetBytes(0x2000u).CopyTo(limits,16);
+        if(handle==0||!SetInformationJobObject(handle,9,limits,limits.Length)||!AssignProcessToJobObject(handle,p.Handle))
+            throw new Stop("Windows не разрешила установить контроль процесса. Запуск нагрузки отменён.");
+    }
+    public void Dispose(){if(handle!=0) CloseHandle(handle);}
+}

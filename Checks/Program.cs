@@ -1,0 +1,262 @@
+using ByteBridge;
+using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
+static byte[] Decode(byte[] plain) {
+    using var gzip=new System.IO.Compression.GZipStream(new MemoryStream(plain),System.IO.Compression.CompressionMode.Decompress);
+    using var decoded=new MemoryStream();
+    gzip.CopyTo(decoded);
+    return decoded.ToArray();
+}
+int count=0;
+void Check(bool v,string label) { if(!v) throw new Exception(label); count++; }
+void Reject(Action f) {
+    try { f(); } catch(Exception e) when(e is Stop or ArgumentException) {count++;return;}
+    throw new Exception("A guard failed");
+}
+foreach(var (ram,commit,video,expected) in new (long,long,double?,int)[]{
+ (512,512,null,32),(600,900,1024,48),(800,4096,1024,96),(4096,600,1024,48),
+ (16384,16384,8192,4000),(65536,65536,32000,8192),(4096,8192,256,128),(4096,8192,null,256)})
+    Check(GpuMemoryBudget.BufferMiB(ram,commit,video)==expected,"adaptive VRAM / host budget");
+foreach(var (ram,commit) in new (long,long)[]{(511,4096),(4096,511),(0,4096),(4096,0)})
+    Reject(()=>GpuMemoryBudget.BufferMiB(ram,commit,1024));
+foreach(double video in new[]{double.NaN,double.PositiveInfinity,-1,0,64})
+    Reject(()=>GpuMemoryBudget.BufferMiB(800,800,video));
+GpuMemoryBudget.Check(256,256);
+Reject(()=>GpuMemoryBudget.Check(255,8192));
+Reject(()=>GpuMemoryBudget.Check(8192,255));
+string id=new string('b',32),secret=new string('c',64);
+Reject(()=>Launch.Parse(["bytebridge://pages/psu/"+id+"/"+secret]));
+Reject(()=>Launch.Parse(["ByteBridge-pages-gpu-"+id+"-"+secret[..42]+".exe"]));
+Reject(()=>Launch.Parse(["bytebridge://pages/ram/"+id+"/"+secret+"?url=http://localhost"]));
+Reject(()=>Launch.Parse(["bytebridge://pages/gpu/"+id+"/"+secret+"/other"]));
+foreach(var kind in Plan.Options.Keys) {
+    var job=Launch.Parse([$"ByteBridge-pages-{kind}-{id}-{secret} (3).exe"]).Pages!;
+    Check(job.Id==id&&job.Kind==kind&&job.Seconds==Plan.Options[kind][0],"Pages profile");
+    var link=Launch.Parse([$"bytebridge://pages/{kind}/{id}/{secret}"]).Pages!;
+    Check(job.Id==link.Id&&job.Kind==link.Kind,"same task after installation");
+    var example=new Report(new Plan(kind,link.Seconds)){Model="Пример",UnitHash="private-serial",Elapsed=link.Seconds};
+    example.Field("VRAM, МиБ",8192);example.Field("SN","private");
+    example.Samples.Add(new(12,"load",57,71,55,1910,8400,137,1235,65,null));
+    example.Samples.Add(new(21,"load",69,70,53,1890,8390,183,1200,89,null));
+    for(int i=0;i<60;i++)example.Miss(new string('ш',100)+i);
+    example.Finish("incomplete",new string('я',200));
+    var packet=JsonSerializer.SerializeToElement(example,Wire.Opt);
+    string url=link.ReturnLink(packet);
+    Check(url.Length<1900&&url.StartsWith(PagesJob.Site+"#bb-result/"+id+".")&&!url.Contains(secret),"bounded fragment");
+    Check(url!=link.ReturnLink(packet),"random IV");
+    string token=url.Split('.').Last().Replace('-','+').Replace('_','/');
+    var bytes=Convert.FromBase64String(token.PadRight((token.Length+3)/4*4,'='));
+    var plain=new byte[bytes.Length-28];
+    using var aes=new AesGcm(Convert.FromHexString(secret),16);
+    aes.Decrypt(bytes.AsSpan(0,12),bytes.AsSpan(12,plain.Length),bytes.AsSpan(12+plain.Length),plain,Encoding.ASCII.GetBytes("bb1/"+id+"/"+kind));
+    plain=Decode(plain);
+    using var parsed=JsonDocument.Parse(plain);
+    Check(parsed.RootElement.GetProperty("peaks").GetProperty("temp").GetDouble()==69&&!Encoding.UTF8.GetString(plain).Contains("private"),"peaks / privacy");
+    foreach(int seconds in Plan.Options[kind]) Check(new Plan(kind,seconds).Valid(),kind);
+    Check(Launch.Parse([$"ByteBridge-{kind}.exe"]).Local==kind,"setup");
+    Check(Launch.Parse([$"bytebridge://local/{kind}"]).Local==kind,"link");
+}
+Reject(()=>Launch.Parse(["bytebridge://local/gpu?seconds=9999"]));
+Reject(()=>Launch.Parse(["bytebridge://test/invalid"]));
+Reject(()=>Launch.Parse(["ByteBridge-cpu.exe","--worker"]));
+Check(Launch.Parse(["ByteBridge-"+new string('a',48)+" (2).exe"]).Ticket?.Length==48,"ticket");
+Check(!new Plan("gpu",601).Valid()&&!new Plan("ssd",-1).Valid()&&!new Plan("hdd",120,true).Valid(),"plan");
+Check(Guard.Limit("gpu",82)==75,"vendor");
+foreach(double? temp in new double?[]{null,double.NaN,0,80,100,190}) Reject(()=>Guard.Check(new(0,"gpu",temp),80));
+Reject(()=>Guard.Check(new(0,"gpu",72),80,true));
+Reject(()=>Guard.Check(new(0,"gpu",70,92),80));
+Reject(()=>Guard.Check(new(0,"gpu",70,null,88),80));
+Check(Guard.Duty(0,40,80)<Guard.Duty(60,40,80)&&Guard.Duty(60,79,80)<.1,"ramp");
+Check(new Plan("ssd",3600,false,true).Valid()&&new Plan("hdd",3600,false,true).Valid(),"long reads");
+foreach(var p in new[]{new Plan("cpu",3600,false,true),new Plan("ssd",60,false,true),new Plan("ssd",3600,true,true),new Plan("hdd",3600)}) Check(!p.Valid(),"no unsafe extension");
+Reject(()=>Guard.Check(new(1,"stress",51,Hotspot:double.NaN),80));
+Reject(()=>Guard.Check(new(1,"stress",51,MemoryC:double.NegativeInfinity),80));
+foreach(ulong a in new ulong[]{0,1,uint.MaxValue,1ul<<32,ulong.MaxValue,0x8515f700a426781c}) {
+    foreach(ulong b in new ulong[]{0,1,uint.MaxValue,ulong.MaxValue,0x123456789abcedf0}) {
+        var (hi,lo)=CpuIntegers.Reference(a,b);
+        Check((((UInt128)hi<<64)|lo)==(UInt128)a*b,"independent product reference");
+    }
+}
+Check(Enumerable.Range(0,20000).All(i=>CpuIntegers.Verify((ulong)i)),"integer arithmetic");
+var dr=new Report(new Plan("gpu",900));
+var monitor=new ThrottleMonitor(dr);
+monitor.Observe("test",ThrottleFlags.Nvidia(4));
+Check(dr.Results["powerFlags"]==1&&dr.Results["thermalFlags"]==0,"power isn't heat");
+Reject(()=>monitor.Observe("test",null));
+Reject(()=>monitor.Observe("test",ThrottleFlags.Nvidia(0x20)));
+Reject(()=>monitor.Observe("test",ThrottleFlags.Nvidia(0x80)));
+Check(ThrottleFlags.IntelPackage(0)==null&&ThrottleFlags.IntelPackage(0x80000002)?.Thermal==false,"Intel valid bit and sticky status");
+Reject(()=>monitor.Observe("test",ThrottleFlags.IntelGpu(8)));
+var folder=Directory.CreateTempSubdirectory("bb-log-test-");
+try {
+    for(int i=0;i<21;i++){
+        using var log=new RunJournal(folder.FullName,new("gpu",900));
+        log.Observe(JsonSerializer.SerializeToElement(new{type="identified",model="test",vendor="test",facts=new{test="sensitive"}},Wire.Opt));
+        log.Observe(JsonSerializer.SerializeToElement(new{type="sample",sample=new Sample(500,"render",61),counters=new{dxFrames=20},passes=24,ticket="private"},Wire.Opt));
+        var lost=log.Recover("timeout",-1);
+        Check(lost?.State=="incomplete"&&lost.Elapsed==500&&lost.Results["dxFrames"]==20&&lost.Passes==24&&lost.Reason.Contains("FFFFFFFF"),"worker failure recovery");
+        log.Interrupt("timeout");
+    }
+    var files=folder.GetFiles("*.jsonl");
+    Check(files.Length==20,"journal retention");
+    var content=File.ReadAllText(files[0].FullName);
+    Check(content.Contains("timeout")&&content.Contains("render")&&!content.Contains("private")&&!content.Contains("sensitive"),"parent failure journal and privacy");
+} finally {folder.Delete(true);}
+var data=new uint[21333];
+for(uint i=0;i<12;i++) {
+    Patterns.Fill(data,79137,i); Check(Patterns.Verify(data,79137,i)==0,"memory");
+    data[137]^=1;Check(Patterns.Verify(data,79137,i)==1,"bit flip");
+}
+var r=new Report(new("ram",600)){Model="DDR4"};
+Reject(()=>r.AssertCorrect(1)); r.Finish("completed",""); Check(r.State=="fault"&&r.DeviceId==null,"no false pass");
+Check(Wire.Id("0000000")==null&&Wire.Id("0123-345end")?.Length==64,"ids");
+Console.WriteLine($"{count} checks passed");
+if(args.Contains("--opencl")) {
+    var card=OpenCl.Devices(2).First();
+    Console.WriteLine(card);
+    using var gpu=new OpenCl(card,32);
+    for(int i=0;i<48;i++) Check(gpu.MemoryStep()==0,"VRAM");
+    Check(gpu.Rounds==12,"rounds");
+    Check(gpu.IntegerStep(0)==0&&gpu.IntegerStep(uint.MaxValue)==0,"host-verified integer lanes");
+    gpu.MemoryStep();gpu.BeginMemoryCycle();
+    for(int i=0;i<48;i++) Check(gpu.MemoryStep()==0,"VRAM after warmup");
+    Check(gpu.Rounds==24,"second set of twelve");
+    foreach(uint salt in new uint[]{0,129,255,12345}) Check(gpu.ComputeStep(salt,2)==0,"FMA");
+    gpu.MemoryStep();gpu.MemoryStep();gpu.CorruptFirstWord();
+    Check(gpu.MemoryStep()==1,"detect corruption");
+    Console.WriteLine($"{count} checks with OpenCL including injected error");
+}
+Check(Specifications.Nvidia("NVIDIA GeForce GTX 780")?.Memory=="GDDR5","legacy GPU");
+Check(Specifications.Nvidia("NVIDIA GeForce RTX 5090")?.Memory=="GDDR7","new GPU");
+Check(Specifications.Nvidia("GeForce RTX 5090 Laptop GPU")==null,"avoid desktop data on mobile");
+Check(Specifications.Nvidia("GeForce RTX 4070")?.Memory.Contains("или")==true,"ambiguous memory");
+int writes=0,reads=0;
+var probe=new Report(new("cpu",120));
+var eng=new Engine(probe,_=>{},()=>{});
+Reject(()=>eng.Run(()=>new(0,"",++reads==1?50:null),80,_=>"load",_=>{writes++;return null;}));
+Check(writes==0,"no work after lost sensor");
+Reject(()=>eng.Run(()=>new(0,"",79),80,_=>"load",_=>{writes++;return null;}));
+Check(writes==0,"no hot start");
+var power=new Engine(probe,_=>{},()=>throw new Stop("power"));
+Reject(()=>power.Run(()=>new(0,"",50),80,_=>"load",_=>{writes++;return null;}));
+Check(writes==0,"no work on battery");
+int stepCount=0;
+double? Increment(double t){stepCount++;return 1;}
+var completed=new Report(new Plan("cpu",1));
+new Engine(completed,_=>{},()=>{}).Run(()=>new(0,"",45),80,_=>"load",Increment);
+Check(stepCount>0&&completed.Samples.Count>=3&&completed.Elapsed>=1,"sensor cycle");
+Console.WriteLine($"Total {count} checks passed");
+
+int memoryChecks=0,memorySteps=0;
+var lowRamRun=new Report(new Plan("gpu",2));
+var lowRamEngine=new Engine(lowRamRun,_=>{},()=>GpuMemoryBudget.Check(++memoryChecks>2?255:600,4096));
+Reject(()=>lowRamEngine.Run(()=>new(0,"",50),80,_=>"stress",_=>{memorySteps++;return 1;}));
+Check(memoryChecks==3&&memorySteps>0,"stop running GPU workload when RAM falls below reserve");
+Console.WriteLine($"Total {count} checks passed including GPU memory pressure");
+
+// Reconstruct a legacy split multiply/add without depending on CPU FMA support.
+static float Sim(float v,bool split) {
+    for(int j=0;j<256;j++) {
+        double product=(double)v*1.0009765625;
+        v=(float)((split?(float)product:product)+0.0009765625);
+    }
+    return v;
+}
+var broken=Enumerable.Range(0,256).Select(i=>Sim(1+i/256f,false)!=Sim(1+i/256f,true)).ToArray();
+int vectorErrors=Enumerable.Range(0,65536).Count(i=>new[]{0,71,143,199}.Any(j=>broken[(i+j)&255]));
+Check(broken.Count(v=>v)==11&&vectorErrors==10496,"legacy rounding regression");
+var reference=Patterns.Reference(0);
+Check(BitConverter.SingleToUInt32Bits(reference[0])==1070115738&&
+      BitConverter.SingleToUInt32Bits(reference[42])==1070557475&&
+      BitConverter.SingleToUInt32Bits(reference[255])==1072797687,"binary32 known answers");
+for(int i=0;i<256;i++) Check(reference[i]==Sim(1+i/1024f,true)&&reference[i]==Sim(1+i/1024f,false)&&reference[i]<2,"exact across CPU and legacy OpenCL");
+Check(Engine.RamBuffer(516,3680,true)==64&&Engine.RamBuffer(516,3680,false)==64,"4 GB laptop");
+Check(Engine.RamBuffer(8192,516,false)==64&&Engine.RamBuffer(8192,8192,true)==128,"commit / gentle cap");
+Check(Engine.RamBuffer(32768,32768,false)==4096,"maximum RAM");
+Reject(()=>Engine.RamBuffer(511,999,false));
+Reject(()=>Engine.RamBuffer(8192,0,true));
+var ramRun=new Report(new Plan("ram",300));
+int budgetReads=0;
+Reject(()=>new Engine(ramRun,_=>{},()=>{}).Ram(()=>new(0,"",null),()=>(++budgetReads==1?516:255,3680),true));
+Check(budgetReads==2&&ramRun.Passes==0&&ramRun.Results["bufferMiB"]==64,"RAM pressure at runtime");
+Console.WriteLine($"{count} checks passed including 10496 legacy rounding regression and low-memory RAM profile");
+
+foreach (var kind in Plan.Options.Keys) {
+    var sale=Launch.Parse([$"ByteBridge-pages-{kind}-{id}-{secret}.exe"]).Pages!;
+    var buy=Launch.Parse([$"ByteBridge-order-{kind}-{id}-{secret} (2).exe"]).Pages!;
+    Check(!sale.Buyer&&buy.Buyer&&Launch.Parse([$"bytebridge://order/{kind}/{id}/{secret}"]).Pages!.Buyer,"order binding");
+    var report=new Report(new Plan(kind,buy.Seconds)){Model="Fixture",UnitHash=Wire.Id("AA03B12345")};
+    report.Finish("incomplete","Unavailable");
+    var url=buy.ReturnLink(JsonSerializer.SerializeToElement(report,Wire.Opt));
+    var part=url.Split('.').Last().Replace('-','+').Replace('_','/');
+    var enc=Convert.FromBase64String(part.PadRight((part.Length+3)/4*4,'='));
+    var dataOut=new byte[enc.Length-28];
+    using var aes=new AesGcm(Convert.FromHexString(secret),16);
+    aes.Decrypt(enc.AsSpan(0,12),enc.AsSpan(12,dataOut.Length),enc.AsSpan(12+dataOut.Length),dataOut,Encoding.ASCII.GetBytes("bb-order1/"+id+"/"+kind));
+    using var packet=JsonDocument.Parse(Decode(dataOut));
+    Check(packet.RootElement.GetProperty("unit").GetString()==report.UnitHash&&packet.RootElement.GetProperty("buyer").GetBoolean()&&!url.Contains(report.UnitHash!),"private buyer return");
+}
+Check(Wire.Id("GPU-00000000-0000-0000-0000-000000000000")==null,"reject empty hardware UUID");
+Console.WriteLine($"{count} checks passed with buyer jobs");
+
+var thermal=new Report(new("gpu",900)){Elapsed=900};
+thermal.Results["stopC"]=80;
+thermal.Samples.Add(new(0,"idle",40));
+for(int i=0;i<900;i++)thermal.Samples.Add(new(i,i<180?"vram":i<450?"stress":i<675?"render":i<765?"warmVram":"bench",i<600?55:70,Rate:i<400?100:75));
+thermal.Finish("completed","");
+Check(thermal.Results["idleC"]==40&&thermal.Results["marginC"]==10&&thermal.Results["minute15"]==70&&thermal.Results["rateChangePct"]==-25,"measured trend");
+foreach(string k in new[]{"gpu","cpu","ram"})Check(Plan.Options[k][0]==900,"15 minute default");
+if(args.Contains("--profile")) {
+    // PoCL on a CPU, with simulated sensor input. Never identify this as an actual GPU report.
+    int duration=args.Contains("--long")?900:90;
+    var test=new Report(new("gpu",duration)){Model="PoCL CPU simulation"};
+    using var card=new OpenCl(OpenCl.Devices(2).First(),32);
+    var log="";
+    new Engine(test,s=>{if(s.Phase!=log)Console.WriteLine($"{s.Sec}s {log=s.Phase}");},()=>{}).Gpu(card,()=>new(0,"",55),80,()=>{
+        // Only the scheduler and the OpenCL kernels are exercised here, not DirectX.
+        var pairs=test.Results["dxFrames"]=test.Results.GetValueOrDefault("dxFrames")+1;
+        test.Results["dxPixels"]=pairs*230400;
+        test.Results["dxErrors"]=0;
+        Thread.Sleep(3);
+        return 333;
+    });
+    test.Finish("completed","Simulated input");
+    Console.WriteLine(Wire.Json(test.Results));
+    Check(test.Passes>0&&test.Results["vramWarmRounds"]>=12&&test.Results["computeErrors"]==0&&test.Results["integerRuns"]>0,"full profile");
+}
+Console.WriteLine($"{count} checks passed");
+
+var cpuReport=new Report(new Plan("cpu",2));
+new Engine(cpuReport,_=>{},()=>{}).Cpu(()=>new(0,"",44),82);
+Check(cpuReport.Results["shaErrors"]==0&&cpuReport.Results["cpuFloatErrors"]==0&&cpuReport.Results["cpuFloatChecks"]>0,"CPU FP32 reference");
+Console.WriteLine($"{count} checks passed with CPU");
+
+Check(cpuReport.Results["cpuIntegerChecks"]==cpuReport.Passes*16 && cpuReport.Results["cpuIntegerErrors"]==0,"CPU integer reference");
+Console.WriteLine($"{count} checks passed with CPU integer reference");
+foreach(var sector in new[]{512,4096})foreach(bool ssd in new[]{true,false}){
+    const long m=DiskReadProfile.BlockBytes;
+    foreach(bool full in new[]{true,false}) {
+        var p=new DiskReadProfile(1024*m+sector,sector,ssd,full);
+        long prev=-1;
+        while(!p.Complete){
+            var (off,n)=p.Next();
+            Check(off>prev&&off%sector==0&&n>0&&off+n<=p.Size&&(full?off==p.Bytes:off>=m),"read only schedule");
+            prev=off;
+            p.Advance(p.Completed==1?250:10);
+        }
+        var stats=new Dictionary<string,double>();
+        p.Publish(stats);
+        Check(stats["readErrors"]==0&&stats["readMaxMs"]==250&&stats["slowReads"]==1&&
+            (full?stats["extendedComplete"]==1&&stats["readCoveragePct"]==100:stats["sampleMiB"]==(ssd?128:256)),"disk coverage and latency");
+    }
+}
+var health=new Dictionary<string,double>{{"criticalWarning",0},{"mediaErrors",0},{"percentageUsed",99},{"availableSpare",90},{"spareThreshold",10}};
+DiskHealth.Check(health,true,true,true,0);
+foreach(var (key,value) in new (string,double)[]{("criticalWarning",1),("mediaErrors",1),("percentageUsed",100),("availableSpare",10),("spareThreshold",101)}) {
+    var bad=new Dictionary<string,double>(health){[key]=value};
+    Reject(()=>DiskHealth.Check(bad,true,true,true,0));
+    bad.Remove(key);
+    Reject(()=>DiskHealth.Check(bad,true,true,true,0));
+}
+Console.WriteLine($"{count} checks passed with simulated disk addresses and SMART");

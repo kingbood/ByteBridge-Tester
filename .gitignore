@@ -1,0 +1,9 @@
+bin/
+obj/
+out/
+data/
+*.db*
+*.pem
+*.pfx
+.env
+node_modules/

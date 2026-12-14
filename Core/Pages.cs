@@ -1,0 +1,104 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace ByteBridge;
+
+// A Pages job only names an existing local draft or order. Neither the command line nor
+// a remote page may select an arbitrary callback, shell command or workload.
+public sealed class PagesJob {
+    public const string Site="https://kingbood.github.io/ByteBridge/";
+    public string Id {get;}
+    public bool Buyer {get;}
+    public string Kind {get;}
+    public int Seconds=>Plan.Options[Kind][0];
+    readonly byte[] key;
+    PagesJob(string id,string kind,string secret,bool buyer) {
+        Buyer=buyer;
+        Id=id;Kind=kind;key=Convert.FromHexString(secret);
+    }
+    public static PagesJob? Parse(string arg) {
+        const string fields=@"(?<kind>gpu|cpu|ram|ssd|hdd|mb){S}(?<id>[a-f0-9]{32}){S}(?<key>[a-f0-9]{64})";
+        var m=Regex.Match(arg,@"\A(?:bytebridge://(?<mode>pages|order)/"+fields.Replace("{S}","/")+@"/?|ByteBridge-(?<mode>pages|order)-"+fields.Replace("{S}","-")+@"(?: \(\d{1,3}\))?\.exe)\z",RegexOptions.CultureInvariant);
+        return m.Success ? new(m.Groups["id"].Value,m.Groups["kind"].Value,m.Groups["key"].Value,m.Groups["mode"].Value=="order") : null;
+    }
+    static string Trim(string? text,int max) {
+        string clean=(text??"").Trim();
+        return clean.Length<=max?clean:clean[..(max-1)]+"…";
+    }
+    static readonly HashSet<string> Fields=["PCI ID","Прошивка","VRAM, МиБ","Тип видеопамяти","VBIOS","OpenCL · драйвер","Глобальная память OpenCL, МиБ","Ядра","Потоки","Сокет","Модулей","Настроено 1, MT/s","Ёмкость, байт","Интерфейс","SMART","Ревизия","BIOS","Установленный процессор","Слоты RAM по SMBIOS","Установлено модулей",
+        "Шина памяти, бит","Порог драйвера NVML, °C","Предел NVIDIA, °C","Память по справочнику NVIDIA (не замер)",
+        "Производитель","Источник отпечатка","Серийный номер платы","Частота WMI, МГц","Кэш L2, КиБ","Кэш L3, КиБ",
+        "ОЗУ, МиБ","Опрошено устройств PnP","PCI Vendor","HealthStatus Windows","Датчик температуры","Контроль троттлинга","Direct3D","Direct3D · первое расхождение","VRAM · место расхождения","Память GPU","PawnIO","Термодатчики DIMM"];
+    static readonly string[] Groups=["Устройства PCI / PCIe","Контроллеры SATA","USB","Сеть","Аудио"];
+    static bool PublicField(string k)=>Fields.Contains(k)||Groups.Any(g=>k==g||k==g+" · устройств")
+        ||Regex.IsMatch(k,@"\A(Модуль [0-9]+|(Настроено|Паспортная скорость) [0-9]+, MT/s|SPD [0-9]+ · [^, ]{1,24}, нс)\z");
+    static byte[] Pack(byte[] bytes) {
+        using var buffer=new MemoryStream();
+        using(var gzip=new GZipStream(buffer,CompressionLevel.Optimal,true))gzip.Write(bytes);
+        return buffer.ToArray();
+    }
+    // 0.8 wire dictionary shared with tester-pages.js. Append only. Unknown metrics
+    // are sent by literal key, preserving the complete public report schema.
+    static readonly string[] Metrics="activeSec stopC tempSamples idleC meanC marginC stressLoad stressMhz stressWatts earlyRate lateRate rateChangePct clockChangePct thermalFlags throttleReads slowdownFlags powerFlags sensorLosses minTjMarginC wheaEvents displayResets diskEvents availableRamMiB availableCommitMiB gpuPreflightErrors vramBufferMiB vramSegments vramPatterns vramHostWords vramInitialRounds vramWarmRounds vramRounds vramErrors computeErrors integerErrors integerRuns checkedGflops dxWidth dxHeight dxFrames dxErrors dxPixels dxFps dxActiveSec dxHresult vramSec stressSec renderSec warmVramSec benchSec rampSec fillSec verifySec workers shaErrors sha256MiBs cpuFloatChecks cpuFloatErrors cpuIntegerChecks cpuIntegerErrors bufferMiB ramErrors ramPatterns ramVerifiedMiB smartSamples readCoveragePct sampleMiB sampleReadMiBs readErrors readMaxMs slowReads availableSpare spareThreshold unsafeShutdowns powerOnHours percentageUsed pending reallocated mediaErrors criticalWarning uncorrectable minute1 minute2 minute3 minute4 minute5 minute6 minute7 minute8 minute9 minute10 minute11 minute12 minute13 minute14 minute15".Split(' ');
+    static readonly string[] Channels=["temp","hotspot","memoryC","load","mhz","memoryMhz","watts","rpm","rate"];
+    static readonly JsonSerializerOptions Compact=new(JsonSerializerDefaults.Web){Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping};
+    public string ReturnLink(JsonElement r) {
+        Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
+        if(plan==null||plan.Kind!=Kind||plan.Seconds!=Seconds||!plan.Valid())throw new Stop("Неверное задание.");
+        var peaks=new Dictionary<string,double>();
+        foreach(var sample in r.GetProperty("samples").EnumerateArray()) {
+            foreach(var k in Channels) {
+                if(k=="rate"&&sample.GetProperty("phase").GetString()=="render")continue;
+                if(sample.TryGetProperty(k,out var v)&&v.ValueKind==JsonValueKind.Number&&v.TryGetDouble(out var n)&&double.IsFinite(n))
+                    peaks[k]=Math.Max(peaks.GetValueOrDefault(k,double.MinValue),Math.Round(n,2));
+            }
+        }
+        var values=r.GetProperty("results").EnumerateObject().Where(x=>x.Value.ValueKind==JsonValueKind.Number)
+            .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "readCoveragePct" or "dxActiveSec"?6:2));
+        var packed=Metrics.Select(k=>values.Remove(k,out var n)?(double?)n:null).ToArray();
+        Array.Resize(ref packed,Array.FindLastIndex(packed,n=>n.HasValue)+1);
+        var facts=r.GetProperty("facts").EnumerateObject().Where(p=>PublicField(p.Name))
+            .OrderBy(p=>p.Name is "SMART" or "BIOS" or "Опрошено устройств PnP" or "VRAM, МиБ" or "ОЗУ, МиБ" or "Интерфейс"?-1:Groups.Contains(p.Name)?3:p.Name.StartsWith("SPD ")?2:Fields.Contains(p.Name)?0:1)
+            .ToDictionary(p=>p.Name,p=>Trim(p.Value.GetString(),156));
+        var absent=r.GetProperty("missing").EnumerateArray().Select(p=>Trim(p.GetString(),140)).ToList();
+        var missingCount=absent.Count;
+        var unit=r.TryGetProperty("unitHash",out var u)&&u.ValueKind==JsonValueKind.String ? u.GetString() : null;
+        if(unit==null||!Regex.IsMatch(unit,@"\A[a-f0-9]{64}\z")) unit=null;
+        var state=r.GetProperty("state").GetString();
+        var reason=Trim(r.GetProperty("reason").GetString(),144);
+        var model=Trim(r.GetProperty("model").GetString(),98);
+        bool truncated=facts.Values.Any(x=>x.EndsWith('…'));
+        byte[] plain;
+        // Bound the Windows ShellExecute URL even with long localized WMI fields.
+        while(true){
+            plain=Pack(JsonSerializer.SerializeToUtf8Bytes(new{
+                v=2,version=r.GetProperty("version").GetString(),truncated,unit,buyer=Buyer,kind=Kind,seconds=Seconds,model,state,reason=state=="completed"?"":reason,
+                finished=r.GetProperty("finished").GetDateTimeOffset().ToUnixTimeMilliseconds(),
+                elapsed=Math.Round(r.GetProperty("elapsed").GetDouble(),1),
+                errors=r.GetProperty("errors").GetInt64(),passes=r.GetProperty("passes").GetInt64(),
+                values,packed,peaks,facts,absent,missingCount
+            },Compact));
+            if(plain.Length<=1280 && facts.Count<=96 && absent.Count<=128)break;
+            truncated=true;
+            if(facts.Count>96||facts.Count>0&&Groups.Contains(facts.Keys.Last()))facts.Remove(facts.Keys.Last());
+            else if(absent.Count!=0)absent.RemoveAt(absent.Count-1);
+            else if(facts.Count!=0)facts.Remove(facts.Keys.Last());
+
+            else if(reason.Length>54)reason=Trim(reason,54);
+            else if(model.Length>54)model=Trim(model,54);
+            else throw new Stop("Сводка слишком велика для ссылки.");
+        }
+        // Only ciphertext goes into the fragment. The 256-bit key stays in the
+        // original profile and its downloaded file or explicit protocol link.
+        var packet=new byte[12+plain.Length+16];
+        RandomNumberGenerator.Fill(packet.AsSpan(0,12));
+        using var aes=new AesGcm(key,16);
+        aes.Encrypt(packet.AsSpan(0,12),plain,packet.AsSpan(12,plain.Length),packet.AsSpan(12+plain.Length),
+            Encoding.ASCII.GetBytes((Buyer?"bb-order1/":"bb1/")+Id+"/"+Kind));
+        return Site+"#bb-result/"+Id+"."+Convert.ToBase64String(packet).TrimEnd('=').Replace('+','-').Replace('/','_');
+    }
+}

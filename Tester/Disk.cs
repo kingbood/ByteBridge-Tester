@@ -1,0 +1,233 @@
+using DiskInfoToolkit;
+using DiskInfoToolkit.Enums.Interop;
+using DiskInfoToolkit.Interop.Enums;
+using Microsoft.Win32.SafeHandles;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
+namespace ByteBridge;
+internal sealed partial class Worker {
+    const int MiB=DiskReadProfile.BlockBytes;
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern SafeFileHandle CreateFileW(string path,uint access,uint share,nint sa,uint disp,uint flags,nint template);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetFilePointerEx(SafeFileHandle h,long off,out long current,uint mode);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool ReadFile(SafeFileHandle h,nint data,int bytes,out int read,nint overlap);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool DeviceIoControl(SafeFileHandle h,uint control,nint inp,int inputSize,[Out] byte[] data,int size,out int returned,nint async);
+    static bool OnDisk(string folder,int number) {
+        if(folder.Length<3||!char.IsAsciiLetter(folder[0])||folder[1]!=':'||folder[2]!='\\') return false;
+        var drive=new DriveInfo(folder[..3]);
+        if(!drive.IsReady||drive.DriveType!=DriveType.Fixed||drive.AvailableFreeSpace<2L*1024*MiB) return false;
+        for(var dir=new DirectoryInfo(folder);dir!=null;dir=dir.Parent)
+            if(!dir.Exists||dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
+        using var h=CreateFileW(@"\\.\"+folder[..2],0,3,0,3,0,0);
+        byte[] info=new byte[128];
+        return !h.IsInvalid&&DeviceIoControl(h,0x00560000,0,0,info,128,out int n,0)&&n>=32&&
+            BitConverter.ToInt32(info)==1&&BitConverter.ToInt32(info,8)==number;
+    }
+    void Disk() {
+        bool ssd=r.Plan.Kind=="ssd";
+        if(!r.Plan.Valid()||(!ssd&&r.Plan.Kind!="hdd")) throw new Stop("Неверный профиль накопителя.");
+        var physical=Optional("SELECT DeviceId,MediaType,SerialNumber,FriendlyName,Size,HealthStatus FROM MSFT_PhysicalDisk",Storage);
+        StorageManager.ReloadStorages();
+        var list=StorageManager.Storages.Where(d=>!d.IsRemoveableMedia&&d.DriveNumber>=0&&d.TotalSize>=16*MiB).Where(d=>{
+            var meta=physical.FirstOrDefault(x=>x.Get("DeviceId")==d.DriveNumber.ToString());
+            long type=meta?.Num("MediaType")??0;
+            if(type==4||type==3) return (type==4)==ssd && (ssd||!(d.IsSSD||d.IsNVMe));
+            return ssd && (d.IsNVMe||d.IsSSD);
+        }).ToArray();
+        if(list.Length==0) {
+            var candidates=physical.Where(x=>x.Num("MediaType")==(ssd?4:3)).ToArray();
+            if(candidates.Length>0) {
+                var item=candidates[Pick(candidates.Select(x=>x.Get("FriendlyName")+" · "+x.Get("DeviceId")).ToArray())];
+                r.Model=item.Get("FriendlyName");r.Field("Ёмкость, байт",item.Get("Size"));r.UnitHash=Wire.Id(item.Get("SerialNumber"));
+                r.Field("HealthStatus Windows",item.Get("HealthStatus"));Identify();
+            }
+            throw new Stop("Нет доступа к SMART или не удалось надёжно определить тип накопителя. Нагрузка пропущена.");
+        }
+        var disk=list[Pick(list.Select(d=>$"Диск {d.DriveNumber} · {d.Model} · {d.TotalSize>>30} ГиБ").ToArray())];
+        r.Model=disk.Model??"";r.Vendor=disk.Vendor??"";
+        r.Field("Ёмкость, байт",disk.TotalSize);r.Field("Интерфейс",disk.BusType);
+        r.UnitHash=Wire.Id(disk.SerialNumber);r.Field("Прошивка",disk.Firmware);
+        if(r.UnitHash==null) r.Miss("Серийный номер накопителя");
+        var meta=physical.FirstOrDefault(x=>x.Get("DeviceId")==disk.DriveNumber.ToString());
+        long? winHealth=long.TryParse(meta?.Get("HealthStatus"),out var status)?status:null;
+        if(winHealth!=null) r.Field("HealthStatus Windows",winHealth);
+        else r.Miss("HealthStatus Windows");
+        Identify();Phase("smart");
+        var smart=disk.Smart;
+        ulong? Attr(SmartAttributeType type)=>smart.SmartAttributes.FirstOrDefault(a=>a?.Info?.Type==type)?.Attribute.RawValueULong;
+        void Record(string key,ulong? value) {
+            if(value.HasValue) r.Results[key]=value.Value;
+            else {
+                // A missing value must never reuse a good value from a previous poll.
+                bool lost=r.Results.Remove(key);
+                r.Miss(key);
+                if(lost) throw new Stop("Изменился набор показателей SMART. Чтение накопителя остановлено.");
+            }
+        }
+        double limit=Guard.Limit(r.Plan.Kind,smart.TemperatureWarning);
+        r.Results["stopC"]=limit;
+        var timer=Stopwatch.StartNew();
+        double last=-2;
+        void Deadline() {
+            if(timer.Elapsed.TotalSeconds<r.Plan.Seconds) return;
+            r.Elapsed=Math.Round(timer.Elapsed.TotalSeconds,3);
+            throw new Stop(r.Plan.Extended
+                ?"Лимит 60 минут. Сохранены результаты прочитанных участков. Полный цикл не подтверждён."
+                :"Достигнут лимит времени проверки накопителя.");
+        }
+        void Monitor(string phase,bool force=false,double? rate=null) {
+            Deadline();
+            if(!force&&timer.Elapsed.TotalSeconds-last<1) return;
+            Power();
+            if(!StorageManager.Storages.Contains(disk)) throw new Stop("Накопитель отключён.");
+            var before=smart.SmartAttributes.FirstOrDefault();
+            double started=timer.Elapsed.TotalSeconds;
+            disk.Update();
+            r.Elapsed=Math.Round(timer.Elapsed.TotalSeconds,3);
+            r.Field("SMART",smart.DiskStatus);
+            if(smart.SmartAttributes.Count==0) throw new Stop("SMART не прочитан.");
+            // DiskInfoToolkit 1.1.2 replaces attribute objects on a successful refresh.
+            // Failed reads can leave the old list intact, even on the first update.
+            if(r.Elapsed-started>3 || (before!=null&&ReferenceEquals(before,smart.SmartAttributes.FirstOrDefault())))
+                throw new Stop("Не подтверждено обновление данных SMART. Нагрузка остановлена.");
+            Record("powerOnHours",Math.Max(smart.DetectedPowerOnHours,smart.MeasuredPowerOnHours) is >0 and var hours?hours:Attr(SmartAttributeType.PowerOnHours));
+            Record("powerCycles",smart.PowerOnCount>0?smart.PowerOnCount:Attr(SmartAttributeType.PowerCycleCount));
+            if(ssd) {
+                Record("hostWritesGiB",disk.IsNVMe||smart.HostWrites>0||Attr(SmartAttributeType.HostDataWritten).HasValue
+                    ?smart.HostWrites:null);
+                Record("percentageUsed",Attr(SmartAttributeType.PercentageUsed));
+                Record("mediaErrors",Attr(disk.IsNVMe?SmartAttributeType.MediaAndDataIntegrityErrors:SmartAttributeType.UncorrectableErrors)
+                    ??Attr(SmartAttributeType.UncorrectableSectorCount));
+                if(disk.IsNVMe) {
+                    Record("criticalWarning",Attr(SmartAttributeType.CriticalWarning));
+                    Record("availableSpare",Attr(SmartAttributeType.AvailableSpare));
+                    Record("spareThreshold",Attr(SmartAttributeType.AvailableSpareThreshold));
+                    Record("unsafeShutdowns",Attr(SmartAttributeType.UnsafeShutdownCount));
+                }
+            } else {
+                Record("reallocated",Attr(SmartAttributeType.ReallocatedSectorsCount));
+                Record("pending",Attr(SmartAttributeType.PendingSectorCount));
+                Record("uncorrectable",Attr(SmartAttributeType.UncorrectableSectorCount));
+                Record("readErrorRateRaw",Attr(SmartAttributeType.ReadErrorRate));
+            }
+            // Some ATA devices report 0 on loss of the sensor while the toolkit retains
+            // the last converted reading. Require a temperature in the fresh payload too.
+            bool hasTemp=disk.IsNVMe?Attr(SmartAttributeType.CompositeTemperature)>0:
+                smart.SmartAttributes.Any(a=>a?.Info?.Type is SmartAttributeType.Temperature or SmartAttributeType.AirflowTemperature
+                    &&a.Attribute.ID is 0xC2 or 0xBE or 0xF3&&a.Attribute.RawValue[0]>0);
+            var s=new Sample(r.Elapsed,phase,hasTemp?smart.Temperature:null,Rate:rate);
+            if(s.Temp==null) r.Miss("Температура накопителя");
+            r.Samples.Add(s);r.Results["smartSamples"]=r.Samples.Count;
+            Send(new{type="sample",sample=s,counters=r.Results,r.Passes});
+            DiskHealth.Check(r.Results,ssd,disk.IsNVMe,smart.DiskStatus==DiskStatus.Good,winHealth);
+            Guard.Check(s,limit,last<0);
+            Power();
+            Deadline();
+            last=timer.Elapsed.TotalSeconds;
+        }
+        Monitor("smart",true);
+        if(!r.Plan.Extended&&disk.TotalSize<(ssd?130UL:258UL)*MiB)
+            throw new Stop("Объём накопителя недостаточен для проверки всех участков стандартного профиля.");
+        if(ssd && r.Plan.Write) {
+            Phase("write");
+            if(disk.IsDynamicDisk) throw new Stop("Пробная запись на динамическом томе отключена.");
+            string? folder=new[]{Path.GetTempPath(),Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)}
+                .Concat(disk.Partitions.Where(p=>p.DriveLetter.HasValue).Select(p=>p.DriveLetter+@":\"))
+                .FirstOrDefault(path=>OnDisk(path,disk.DriveNumber));
+            if(folder==null) throw new Stop("Нет подходящего тома на этом SSD с запасом 2 ГиБ.");
+            string path=Path.Combine(folder,"ByteBridge-"+Guid.NewGuid().ToString("N")+".tmp");
+            Monitor("write",true);
+            using var file=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,MiB,FileOptions.WriteThrough|FileOptions.DeleteOnClose);
+            byte[] buf=new byte[MiB];
+            byte[][] hashes=new byte[64][];
+            var sw=new Stopwatch();
+            for(int i=0;i<64;i++) {
+                Monitor("write"); RandomNumberGenerator.Fill(buf);hashes[i]=SHA256.HashData(buf);
+                sw.Start();file.Write(buf);sw.Stop();r.Results["writtenMiB"]=i+1;
+            }
+            Monitor("write");sw.Start();file.Flush(true);sw.Stop();
+            r.Results["writeMiBs"]=Math.Round(64/sw.Elapsed.TotalSeconds,2);
+            file.Position=0;sw.Reset();
+            for(int i=0;i<64;i++) {
+                Monitor("write");sw.Start();file.ReadExactly(buf);sw.Stop();
+                r.AssertCorrect(SHA256.HashData(buf).AsSpan().SequenceEqual(hashes[i])?0:1,"Сверка временного файла SSD. ");
+                r.Passes++;
+            }
+            r.Results["fileReadMiBs"]=Math.Round(64/sw.Elapsed.TotalSeconds,2);
+            r.Miss("Чтение файла может включать кэш Windows");
+        } else if(ssd) r.Miss(r.Plan.Extended?"Расширенный режим только для чтения":"Запись SSD отключена пользователем");
+        string phase=r.Plan.Extended?"extended":"read";
+        Phase(phase);
+        ReadDisk(disk,limit,(force,rate)=>Monitor(phase,force,rate));
+    }
+
+    unsafe void ReadDisk(DiskInfoToolkit.Storage disk,double limit,Action<bool,double?> monitor) {
+        bool extended=r.Plan.Extended;
+        if(!extended) r.Miss("Проверка всей поверхности и всех повреждённых секторов");
+        else r.Miss("Скрытые и резервные блоки накопителя, сверка содержимого с эталоном");
+        const uint GenericRead=0x80000000,NoBuffering=0x20000000,GeometryEx=0x000700A0;
+        // Never request write access, lock a volume or inspect the contents of blocks.
+        using var h=CreateFileW(@"\\.\PhysicalDrive"+disk.DriveNumber,GenericRead,3,0,3,NoBuffering,0);
+        if(h.IsInvalid) {
+            r.Miss(extended?"Последовательное чтение накопителя":"Выборочное чтение физического диска");
+            if(!extended&&r.Results.ContainsKey("fileReadMiBs")) {
+                monitor(true,null);
+                return;
+            }
+            throw new Stop("Windows запретила прямое чтение. В отчёте сохранены доступные данные SMART.");
+        }
+        byte[] geometry=new byte[256];
+        // DISK_GEOMETRY_EX places BytesPerSector at byte 20 and DiskSize at byte 24.
+        if(!DeviceIoControl(h,GeometryEx,0,0,geometry,geometry.Length,out int received,0)||received<32||
+           BitConverter.ToUInt64(geometry,24)!=disk.TotalSize||disk.TotalSize>long.MaxValue)
+            throw new Stop("Размер открытого физического диска не подтверждён. Чтение отменено.");
+        var profile=new DiskReadProfile((long)disk.TotalSize,BitConverter.ToInt32(geometry,20),r.Plan.Kind=="ssd",extended);
+        var ptr=NativeMemory.AlignedAlloc(MiB,4096);
+        if(ptr==null) throw new OutOfMemoryException();
+        bool failed=false;
+        try {
+            monitor(true,null);
+            double debtMs=0;
+            while(!profile.Complete) {
+                monitor(false,profile.Rate);
+                var (offset,count)=profile.Next();
+                long start=Stopwatch.GetTimestamp();
+                bool ok=SetFilePointerEx(h,offset,out long pos,0);
+                int n=0;
+                if(ok&&pos==offset) ok=ReadFile(h,(nint)ptr,count,out n,0);
+                if(!ok||pos!=offset||n!=count) {
+                    string code=!ok?$"Windows · {Marshal.GetLastPInvokeError()}":"Неполный блок";
+                    failed=true;
+                    r.Results["readFailureOffset"]=offset;
+                    throw new Stop($"Ошибка чтения с позиции {offset} байт. {code}. Проверьте копию данных и подключение.");
+                }
+                double ms=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                profile.Advance(ms);
+                r.Passes++;
+                if(profile.Complete) break;
+                if(!extended) {
+                    Thread.Sleep(8);
+                    continue;
+                }
+                // QD=1. Pace using active IO time and temperature margin, outside the rate
+                // measurement. Batch tiny waits for high-speed SSDs. No request retries.
+                var sample=r.Samples[^1];
+                double duty=Guard.Duty(sample.Sec,sample.Temp!.Value,limit);
+                debtMs+=ms*(1/duty-1);
+                if(debtMs>=10) {
+                    long pause=Stopwatch.GetTimestamp();
+                    Thread.Sleep((int)Math.Min(150,debtMs));
+                    debtMs=Math.Max(0,debtMs-Stopwatch.GetElapsedTime(pause).TotalMilliseconds);
+                }
+            }
+            monitor(true,profile.Rate);
+        } finally {
+            CryptographicOperations.ZeroMemory(new Span<byte>(ptr,MiB));
+            NativeMemory.AlignedFree(ptr);
+            profile.Publish(r.Results,failed);
+            if(extended&&!profile.Complete) r.Miss("Полный диапазон логических адресов накопителя");
+        }
+    }
+}

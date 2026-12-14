@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Как проверить комплектующее · ByteBridge Hardware Tester</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1520;--paper:#16202e;--text:#f4f7fc;--p:#c7d4e4;--line:#2c3b4e;--accent:#70edd0;--soft:#a4b8ce;--warn:#ffd491;--gap:clamp(18px,4vw,36px)}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1180px;padding:0 var(--gap) 52px;font:16px/1.6 "Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--p);overflow-wrap:anywhere}
+header,footer,.tag,.heading,nav a{display:flex;align-items:center}
+header{gap:12px;padding:22px 0;border-bottom:1px solid var(--line);font-size:18px;letter-spacing:-.03em}
+header svg{width:37px;flex-shrink:0}
+header span{font-size:14px;letter-spacing:0;color:var(--soft)}
+a{color:inherit;text-underline-offset:4px}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:5px}
+.layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:clamp(32px,5vw,76px);margin-top:var(--gap)}
+nav{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;padding:6px}
+nav a,.tag{font-weight:600;gap:12px}
+nav a{border-radius:8px;padding:9px 10px;text-decoration:none;font-size:15px}
+nav a:hover,summary:hover{background:#203343;color:var(--text)}
+nav b{font:12px Consolas,monospace;color:var(--accent)}
+nav .tag{padding:0 10px 12px;color:var(--soft)}
+.tag{font-size:11px;text-transform:uppercase;letter-spacing:.13em;color:var(--accent)}
+h1,h2,h3,b,strong{color:var(--text)}
+h1,h2,h3{line-height:1.13;text-wrap:balance;letter-spacing:-.03em}
+h1{font-size:clamp(34px,4.7vw,58px);margin:14px 0 16px}
+h2{font-size:clamp(24px,3vw,32px);margin:7px 0 16px}
+h3{font-size:18px;margin:20px 0 0}
+p,li+li{margin:10px 0 0}
+ol,ul{padding-left:1.36em;margin:12px 0 0}
+li{padding-left:.24em}
+li::marker{font-weight:700;color:var(--accent)}
+section{border:1px solid var(--line);border-radius:20px;background:var(--paper);padding:clamp(18px,3vw,30px);margin:18px 0;scroll-margin-top:16px}
+section:target{border-color:var(--accent)}
+section:first-child{margin-top:0;background:radial-gradient(ellipse at 100% 0%,#1b484e,transparent 58%),var(--paper)}
+.note,.alert{padding:14px 18px;margin-top:18px;border-radius:12px;font-size:15px}
+.note{background:#112f30;color:#c7ede4}
+.alert{background:#352e24;color:var(--warn)}
+.note strong{color:var(--accent)}
+.alert strong{color:inherit}
+details{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+summary{font-weight:650;cursor:pointer;padding:7px 8px;border-radius:7px;color:var(--text)}
+summary::marker{color:var(--accent)}
+code,kbd{font: .93em Consolas,monospace;color:#e0eaff}
+kbd{padding:2px 6px;border:1px solid #53687e;border-radius:5px}
+footer{justify-content:space-between;gap:16px;color:var(--soft);font-size:14px}
+footer a{color:var(--accent);white-space:nowrap}
+@media (max-width:850px){
+.layout{display:block;margin-top:16px}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));position:static;max-height:none;gap:4px;margin-bottom:16px}
+nav a{padding:8px;gap:8px;font-size:14px;background:var(--paper)}
+nav .tag{grid-column:1/-1;padding:0 0 6px}
+}
+@media (max-width:420px){header{gap:9px}header span{font-size:12px}nav{grid-template-columns:1fr 1fr}nav a{letter-spacing:-.02em;padding:8px 5px}nav b{display:none}}
+@media print{
+:root{color-scheme:light;--text:#000;--p:#242424;--soft:#333;--accent:#134f4b;--line:#999;--bg:white;--paper:white}
+body{font-size:11pt;padding:0}
+.layout{display:block}nav,header svg,footer a{display:none}
+section,section:first-child,.note,.alert{background:none;color:#111;break-inside:avoid}
+details>*,details:not([open])>*{display:block}
+kbd,code{color:#222}
+}
+</style>
+</head>
+<body id="top">
+<header><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 74"><path fill="#f8f1e7" fill-rule="evenodd" d="M1 1H25A20 20 0 0 1 39 36A21 21 0 0 1 25 73H1ZM52 1H77A20 20 0 0 1 90 36A21 21 0 0 1 77 73H52ZM62 11V31H77A10 10 0 0 0 77 11ZM62 42V63H77A10.5 10.5 0 0 0 77 42Z"/><g transform="translate(23 21)"><circle r="15" fill="#0b0b0b"/><g fill="#f8f1e7"><path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><circle r="3.6"/></g></g><g transform="translate(23 53)"><circle r="15" fill="#0b0b0b"/><g fill="#f8f1e7"><path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/><circle r="3.6"/></g></g></svg><strong>ByteBridge</strong><span>Hardware Tester</span></header>
+<div class="layout">
+<nav aria-label="Разделы инструкции">
+<div class="tag">Перейти к разделу</div>
+<a href="#start"><b>01</b> Перед стартом</a>
+<a href="#gpu"><b>02</b> Видеокарта</a>
+<a href="#cpu"><b>03</b> Процессор</a>
+<a href="#ram"><b>04</b> Память ОЗУ</a>
+<a href="#ssd"><b>05</b> SSD</a>
+<a href="#hdd"><b>06</b> HDD</a>
+<a href="#mb"><b>07</b> Плата и порты</a>
+<a href="#psu"><b>08</b> Блок питания</a>
+<a href="#cooling"><b>09</b> Охлаждение</a>
+<a href="#report"><b>10</b> Отчёт и сбои</a>
+</nav>
+<main>
+<section id="start">
+<div class="tag">01 · Подготовка</div>
+<h1>Как проверить комплектующее</h1>
+<p>Откройте тестер из объявления, чтобы выбрать нужный профиль. Для самостоятельной диагностики запустите программу из меню «Пуск» и выберите деталь. Если устройств несколько, сверьте модель и объём.</p>
+<ol>
+<li><strong>Сохраните работу.</strong> Сделайте резервную копию важных данных на другом носителе. Закройте игры, программы разгона и другие тесты.</li>
+<li><strong>Проверьте питание и охлаждение.</strong> Подключите ноутбук к сети, оставьте вентиляционные отверстия свободными. Используйте штатные частоты и настройки защиты.</li>
+<li><strong>Прочитайте предупреждения и подтвердите запуск.</strong> Оставайтесь рядом. Тестер может остановиться до конца профиля при перегреве, ошибке или потере данных датчика.</li>
+</ol>
+<p class="alert"><strong>Когда остановиться.</strong> При запахе гари, треске, течи, новых щелчках HDD или резком росте температуры прекратите проверку. При признаках электрической неисправности безопасно обесточьте компьютер и обратитесь в сервис.</p>
+</section>
+<section id="gpu">
+<div class="tag">02 · GPU</div>
+<h2>Видеокарта</h2>
+<p>Проверьте, что выбрана нужная карта, особенно на ноутбуке со встроенной графикой. В отчёте отдельно посмотрите графический тест Direct3D&nbsp;11, расчёты OpenCL и сверку видеопамяти до и после прогрева.</p>
+<p><strong>Видеопамять.</strong> Смотрите объём проверенного буфера и число проходов. Повторные проходы по одному буферу не увеличивают его размер. Windows и драйвер резервируют часть VRAM.</p>
+<p><strong>Проверка вручную.</strong> По очереди проверьте видеовыходы с исправным монитором и кабелем. Запишите разрешение, частоту и порт, где заметны полосы, мерцание или пропадает сигнал. Ошибки вывода возможны и при успешной сверке кадров.</p>
+<details><summary>Частота упала. Что это значит?</summary>
+<p>Сравнивайте участки с похожей нагрузкой. Частота меняется при смене этапов, достижении лимита мощности или нагреве. Посмотрите, зарегистрировал ли драйвер конкретную причину ограничения. Если причины нет, одно снижение частоты не подтверждает перегрев.</p></details>
+</section>
+<section id="cpu">
+<div class="tag">03 · CPU</div>
+<h2>Процессор</h2>
+<p>Выберите профиль CPU. После запуска следите за температурой и частотами, в конце посмотрите ошибки вычислений. Сравнивайте результаты при одинаковых настройках питания, числе потоков и охлаждении.</p>
+<p class="note"><strong>Нет температуры CPU.</strong> Нагрузка останется заблокированной. Проверьте поддержку процессора и драйвера мониторинга в документации LibreHardwareMonitor. Сохраняйте защиту Windows включённой. При необходимости обратитесь в сервис.</p>
+</section>
+<section id="ram">
+<div class="tag">04 · RAM</div>
+<h2>Оперативная память</h2>
+<p>В Windows программа проверяет выделенный буфер. Сверьте его размер с общим объёмом ОЗУ. При нехватке памяти закройте лишние приложения, сохраните работу и перезагрузите компьютер. Оставьте файл подкачки под управлением Windows.</p>
+<h3>Как запустить диагностику памяти Windows</h3>
+<ol>
+<li>В автономном режиме откройте раздел ОЗУ и нажмите <strong>«Диагностика памяти Windows»</strong>. Также можно нажать <kbd>Win</kbd> + <kbd>R</kbd>, ввести <code>mdsched.exe</code> и нажать <kbd>Enter</kbd>.</li>
+<li>Сохраните все документы. В диалоге Windows выберите перезагрузку сейчас или проверку при следующем включении. Тестер сам компьютер не перезагружает.</li>
+<li>Оставьте питание подключённым. Дождитесь окончания диагностики и возврата в Windows. После входа проверьте уведомления.</li>
+<li>Если уведомления нет, откройте <kbd>Win</kbd> + <kbd>R</kbd> → <code>eventvwr.msc</code> → «Журналы Windows» → «Система». Через «Найти» найдите <code>MemoryDiagnostics-Results</code> и сверьте дату события.</li>
+</ol>
+<p class="note"><strong>Отдельный результат.</strong> При перезагрузке Windows может проверить больше памяти. Эта проверка не гарантирует обнаружение всех сбоев и не всегда указывает конкретную планку. Её результат в паспорт ByteBridge автоматически не попадает.</p>
+</section>
+<section id="ssd">
+<div class="tag">05 · SSD / NVMe</div>
+<h2>Твердотельный накопитель</h2>
+<p>Проверьте резервную копию. Сверьте модель, ёмкость и номер диска. При предупреждении SMART или ошибках носителя откажитесь от нагрузки и в первую очередь займитесь сохранением данных.</p>
+<ul>
+<li><strong>Обычная проверка до 60 секунд.</strong> После опроса SMART тестер читает до 128 участков по 1 МиБ в разных частях диска.</li>
+<li><strong>Запись по отдельному согласию.</strong> В обычном режиме программа может создать новый временный файл 64 МиБ, записать и сверить его по SHA-256. Файл удаляется при закрытии. На скорость повторного чтения может повлиять кеш Windows.</li>
+<li><strong>Расширенное чтение.</strong> Доступно в автономном режиме. Подробности находятся в <a href="#extended">описании режима для обоих типов дисков</a>.</li>
+</ul>
+<details><summary>Как понимать показатели NVMe</summary>
+<p>Контроллер оценивает использованный ресурс. Например, 20% использования не означают, что диск прослужит ровно вчетверо дольше. Сравните оставшийся резерв блоков с порогом контроллера и обратите внимание на критические предупреждения. Счётчик аварийных выключений описывает историю питания.</p>
+</details>
+</section>
+<section id="hdd">
+<div class="tag">06 · HDD</div>
+<h2>Жёсткий диск</h2>
+<p>Установите компьютер на устойчивую поверхность. Не переносите работающий HDD. Обычная проверка длится до 120 секунд и охватывает до 256 участков по 1 МиБ. Проверьте число переназначенных, ожидающих переназначения и неисправимых секторов.</p>
+<h3 id="extended">Расширенное чтение SSD и HDD</h3>
+<p>После резервного копирования запустите тестер отдельно от объявления, выберите диск и режим до 60 минут. Подтвердите чтение. Тестер последовательно запрашивает блоки без прямой записи. Программа не открывает пользовательские файлы и не сохраняет содержимое блоков.</p>
+<p>В отчёте проверьте <strong>долю прочитанного диска</strong>. Большой диск может не уложиться в час. При остановке остаток остаётся непроверенным. Даже 100% охвата означает только успешное чтение доступных логических адресов. Скрытый резерв и правильность содержимого файлов так проверить нельзя.</p>
+<p class="note"><strong>Скорость и задержки.</strong> Скорость чтения рассчитывается без пауз для охлаждения. Блоки с задержкой от 250 мс учитываются отдельно. На задержку могут влиять другие программы и контроллер. Она сама по себе не доказывает повреждение сектора.</p>
+</section>
+<section id="mb">
+<div class="tag">07 · Проверка вручную</div>
+<h2>Материнская плата и порты</h2>
+<p>Сверьте модель, ревизию и BIOS. Для совместимости с конкретным процессором проверьте таблицу поддержки на сайте производителя платы. Windows сообщает об обнаруженных контроллерах и ошибках устройств. Работоспособность каждого гнезда требует отдельной проверки.</p>
+<ul>
+<li><strong>USB.</strong> Проверьте каждый доступный внешний порт исправной мышью или клавиатурой. Это подтвердит базовое подключение. Скоростные режимы и питание по USB-C требуют других приборов.</li>
+<li><strong>Сеть и звук.</strong> Подключите исправный сетевой кабель к своему роутеру. Проверьте установление соединения. По очереди проверьте аудиовыходы наушниками на малой громкости.</li>
+<li><strong>Слоты и внутренние разъёмы.</strong> Для проверки RAM, M.2, PCIe и SATA нужны совместимые детали. Не переставляйте их под напряжением. Если нет опыта, поручите работу сервису.</li>
+</ul>
+</section>
+<section id="psu">
+<div class="tag">08 · Проверка вручную</div>
+<h2>Блок питания</h2>
+<p>После выключения и отключения питания осмотрите доступные снаружи кабели и разъёмы. При оплавлении, повреждении изоляции или запахе гари оставьте компьютер выключенным. Не подключайте модульные кабели от другого блока без подтверждения совместимости производителем.</p>
+<p class="alert"><strong>Не вскрывайте блок питания.</strong> Опасное напряжение может сохраняться и после отключения. Не замыкайте контакты. Проверка под нагрузкой, измерение пульсаций и работа защит требуют оборудования сервисного центра.</p>
+</section>
+<section id="cooling">
+<div class="tag">09 · Проверка вручную</div>
+<h2>Охлаждение</h2>
+<p>На выключенном компьютере проверьте доступ воздуха к решёткам и отсутствие следов жидкости. При подозрении на утечку не включайте питание. Во время обычной работы оцените шум и обороты без контакта с вращающимися частями.</p>
+<p>У некоторых видеокарт вентиляторы в простое останавливаются штатно. Сверьтесь с руководством модели. Если под нагрузкой температура быстро растёт, а охлаждение не реагирует, сразу прекратите проверку. Аналогично поступите при посторонних звуках помпы.</p>
+</section>
+<section id="report">
+<div class="tag">10 · Результаты</div>
+<h2>Что делать после остановки</h2>
+<p>Откройте отчёт. Посмотрите причину, время, последний этап и перечень непроверенных показателей. Нулевое число ошибок при нуле проходов не подтверждает исправность.</p>
+<p>Сохраните JSON, если отчёт доступен. Кнопка <strong>«Журналы»</strong> открывает локальную папку. Найдите запись за время сбоя и проверьте её перед передачей специалисту. При ошибках сверки, перегреве или внезапном выключении выясните причину до повторной нагрузки.</p>
+<p class="note"><strong>Для покупателя.</strong> Класс и звёзды относятся к выполненной проверке в конкретных условиях. Уточните отдельно состояние портов, блока питания и охлаждения. Ручные наблюдения не добавляются в паспорт автоматически.</p>
+</section>
+<footer><span>ByteBridge · Локальная инструкция</span><a href="#top">Наверх ↑</a></footer>
+</main>
+</div>
+</body>
+</html>

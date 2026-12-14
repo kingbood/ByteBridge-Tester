@@ -1,0 +1,22 @@
+// Produce an offline, read-only WebGL preview. The native bridge is
+// unconditionally disabled in this page, including inside another WebView.
+import { readFileSync,writeFileSync,mkdirSync } from 'node:fs'
+const root=new URL('../Tester/ui/',import.meta.url)
+const read=file=>readFileSync(new URL(file,root),'utf8')
+const uri=(file,mime)=>'data:'+mime+';base64,'+readFileSync(new URL(file,root)).toString('base64')
+const icon=uri('favicon.svg','image/svg+xml')
+const css=read('style.css').replace('manrope.ttf',uri('manrope.ttf','font/ttf')).replace('oswald.ttf',uri('oswald.ttf','font/ttf'))
+const bundled=css.replace('Anton-Regular.ttf',uri('Anton-Regular.ttf','font/ttf')).replace('PixelifySans.ttf',uri('PixelifySans.ttf','font/ttf'))
+const script=(read('hardware.js')+'\n;\n'+read('particles.js')+'\n;\n'+read('app.js').replace('const host=window.chrome?.webview','const host=null')).replace(/<\/script/gi,'<\\/script')
+if(script.includes('window.chrome?.webview'))throw Error("Native bridge must be disabled")
+const license=read('../../Licenses/Anton-OFL.txt')+'\n'+read('../../Licenses/PixelifySans-OFL.txt')+'\n'+read('../../Licenses/three.txt')+'\n'+read('../../Licenses/Manrope.txt')+'\n'+read('../../Licenses/Oswald.txt')
+const result=read('index.html')
+  .replace(/<meta http-equiv="Content-Security-Policy"[^>]+>/,'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; media-src \'self\'; img-src data:; style-src \'unsafe-inline\'; font-src data:; script-src \'unsafe-inline\'; base-uri \'none\'">')
+  .replace('<title>ByteBridge Hardware Tester</title>','<title>ByteBridge Hardware Tester · Демо 3D</title>')
+  .replaceAll('favicon.svg',icon)
+  .replaceAll('wordmark.svg',uri('wordmark.svg','image/svg+xml'))
+  .replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+bundled+'</style>')
+  .replace(/<script defer src="hardware.js"><\/script><script defer src="particles.js"><\/script><script defer src="app.js"><\/script>/,'')
+  .replace('</body>',()=>'<script>'+script+'</script>\n<!--\n'+license.replaceAll('--','- -')+'\n-->\n</body>')
+mkdirSync(new URL('../out/',import.meta.url),{recursive:true})
+writeFileSync(new URL('../out/ByteBridge-3D.html',import.meta.url),result)

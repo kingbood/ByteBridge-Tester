@@ -1,0 +1,211 @@
+using System.Text;
+using System.Text.Json;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Management;
+using System.Globalization;
+using LibreHardwareMonitor.Hardware;
+
+namespace ByteBridge;
+internal sealed partial class Worker(Report r) {
+    static readonly StreamWriter Output=new(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
+    static readonly StreamReader Input=new(Console.OpenStandardInput(),Encoding.UTF8);
+    static void Send(object packet)=>Output.WriteLine(Wire.Json(packet));
+    static int Pick(string[] names) {
+        if(names.Length==0) throw new Stop("Нет совместимых устройств этой категории.");
+        if(names.Length==1) return 0;
+        Send(new{type="pick",names});
+        if(!int.TryParse(Input.ReadLine(),out int i)||i<0||i>=names.Length) throw new Stop("Устройство не выбрано.");
+        return i;
+    }
+    void Identify()=>Send(new{type="identified",r.Model,r.Vendor,r.Facts});
+    void Phase(string phase)=>Send(new{type="phase",phase});
+    Engine Engine()=>new(r,s=>Send(new{type="sample",sample=s,counters=r.Results,r.Passes}),()=>{
+        Power();
+        if(r.Plan.Kind=="gpu") {
+            var memory=SystemMemory.Read();
+            GpuMemoryBudget.Check(memory.AvailableMiB,memory.CommitMiB);
+        }
+    });
+    public static void MainLoop() {
+        CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
+        // A worker won't touch hardware until the parent binds the Windows job and writes the plan.
+        var line=Input.ReadLine();
+        if(line is null || JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()) return;
+        using Mutex single=new(false,@"Local\ByteBridge.Tester.Stress.v2");
+        try { if(!single.WaitOne(0)) throw new Stop("Другая проверка уже идёт."); }
+        catch(AbandonedMutexException) { }
+        catch(Stop e) {Send(new{type="problem",reason=e.Message});return;}
+        var report=new Report(plan);
+        try {
+            var w=new Worker(report);
+            if(plan.Kind!="mb") Power();
+            w.Phase("detect");
+            switch(plan.Kind) {
+                case "gpu":w.Gpu();break;
+                case "cpu":w.Cpu();break;
+                case "ram":w.Ram();break;
+                case "ssd":case "hdd":w.Disk();break;
+                case "mb":w.Board();break;
+            }
+            if(string.IsNullOrWhiteSpace(report.Model))throw new Stop("Не удалось определить модель устройства.");
+            SystemIncidents.Review(report);
+            report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
+        } catch(Stop e) {report.Finish(e.Fault?"fault":"incomplete",e.Message);}
+        catch(DllNotFoundException) {report.Finish("incomplete","Нет необходимой библиотеки драйвера. Для GPU требуется OpenCL.");}
+        catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}
+        catch(Exception e) {report.Finish("incomplete","Проверка прервана · "+e.GetType().Name+" · "+e.HResult.ToString("X8"));}
+        Send(new{type="done",report});
+    }
+    static (long,long) Available() {
+        var m=SystemMemory.Read();
+        return (m.AvailableMiB,m.CommitMiB);
+    }
+    static void Power() {
+        if(System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus!=PowerLineStatus.Online)
+            throw new Stop("Подключите компьютер к сети питания. Нагрузка от батареи отключена.");
+    }
+    const string Cim=@"root\cimv2", Storage=@"root\Microsoft\Windows\Storage";
+    internal class Row:Dictionary<string,string> {
+        public string Get(string name)=>this.GetValueOrDefault(name,"");
+        public long Num(string name)=>long.TryParse(Get(name),out long n)?n:0;
+    }
+    static List<Row> Rows(string query,string scope=Cim) {
+        using var search=new ManagementObjectSearcher(scope,query);
+        search.Options.Timeout=TimeSpan.FromSeconds(6);
+        using var items=search.Get();
+        var result=new List<Row>();
+        foreach(ManagementObject obj in items) using(obj) {
+            var row=new Row();
+            foreach(PropertyData p in obj.Properties) if(p.Value is not null) row[p.Name]=p.Value.ToString()?.Trim()??"";
+            result.Add(row);
+        }
+        return result;
+    }
+    static List<Row> Optional(string q,string scope=Cim) {
+        try {return Rows(q,scope);} catch {return [];}
+    }
+    static Row First(string q)=>Rows(q).FirstOrDefault()??throw new Stop("Windows не вернула сведения об устройстве.");
+    static double? Peak(IEnumerable<ISensor> items,SensorType type,string name) {
+        var set=items.Where(x=>x.SensorType==type&&x.Name.Contains(name,StringComparison.OrdinalIgnoreCase)&&x.Value is float v&&float.IsFinite(v));
+        return set.Select(x=>(double?)x.Value).Max();
+    }
+    static void WarmSensors(Computer c) {
+        for(int i=0;i<5;i++) {foreach(var h in c.Hardware) h.Update();Thread.Sleep(120);}
+    }
+    bool? PawnStatus() {
+        try {
+            var installed=LibreHardwareMonitor.PawnIo.PawnIo.IsInstalled;
+            r.Field("PawnIO",installed ? LibreHardwareMonitor.PawnIo.PawnIo.Version.ToString() : "Установка не обнаружена");
+            return installed;
+        } catch { r.Miss("Версия PawnIO");return null; }
+    }
+    void Cpu() {
+        var rows=Rows("SELECT Name,Manufacturer,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,L2CacheSize,L3CacheSize,SocketDesignation FROM Win32_Processor");
+        if(rows.Count!=1) throw new Stop("Для нагрузочного теста требуется один установленный процессор.");
+        var cpu=rows.Single();
+        r.Model=cpu.Get("Name");r.Vendor=cpu.Get("Manufacturer");
+        r.Field("Ядра",cpu.Get("NumberOfCores"));r.Field("Потоки",cpu.Get("NumberOfLogicalProcessors"));
+        r.Field("Сокет",cpu.Get("SocketDesignation"));r.Field("Частота WMI, МГц",cpu.Get("MaxClockSpeed"));
+        if(cpu.Num("L2CacheSize")>0) r.Field("Кэш L2, КиБ",cpu.Get("L2CacheSize"));
+        if(cpu.Num("L3CacheSize")>0) r.Field("Кэш L3, КиБ",cpu.Get("L3CacheSize"));
+        r.Miss("Уникальный номер экземпляра CPU");
+        bool? pawn=PawnStatus();
+        Identify();
+        var c=new Computer{IsCpuEnabled=true};
+        try {
+            c.Open();WarmSensors(c);
+            using var processor=new ProcessorMonitor(r,c);
+            if(processor.Read().Temp is null) throw new Stop("Не видна температура CPU. Нагрузка заблокирована. "+
+                (pawn==false?"PawnIO не обнаружен. Проверьте совместимость на pawnio.eu.":"Проверьте, видна ли температура ядер в LibreHardwareMonitor.")+
+                " Не отключайте защиту Windows.");
+            bool margin=processor.HasMargin;
+            if(!margin)r.Miss("Расстояние до TjMax");
+            double cap=margin||r.Model.Contains("Ryzen",StringComparison.OrdinalIgnoreCase)?Guard.Limit("cpu"):60;
+            Engine().Cpu(processor.Read,cap);
+        } finally { c.Close(); }
+    }
+    void Ram() {
+        var rows=Rows("SELECT Manufacturer,Capacity,PartNumber,ConfiguredClockSpeed,Speed,SerialNumber,SMBIOSMemoryType FROM Win32_PhysicalMemory");
+        if(rows.Count==0) throw new Stop("В SMBIOS нет описания модулей памяти.");
+        string total=(rows.Sum(v=>v.Num("Capacity"))/(double)(1L<<30)).ToString("0.##");
+        r.Model=$"ОЗУ · {total} ГиБ";r.Vendor=string.Join(", ",rows.Select(v=>v.Get("Manufacturer")).Distinct());
+        r.Field("Модулей",rows.Count);
+        if(rows.All(v=>v.Num("Capacity")>0)) r.Field("ОЗУ, МиБ",rows.Sum(x=>x.Num("Capacity"))>>20);
+        Phase("driver");
+        var serials=rows.Select(x=>Wire.Id(x.Get("SerialNumber"))).ToArray();
+        if(serials.All(x=>x!=null)&&serials.Distinct().Count()==rows.Count) r.UnitHash=Wire.Hash(string.Join("|",serials.Order()));
+        for(int i=0;i<rows.Count;i++) {
+            var v=rows[i];
+            string gen=v.Num("SMBIOSMemoryType") switch {24=>"DDR3",26=>"DDR4",34=>"DDR5",_=>"тип не определён"};
+            r.Field($"Модуль {i+1}",$"{v.Get("Manufacturer")} {v.Get("PartNumber")} · {gen} · {v.Num("Capacity")>>20} МиБ");
+            r.Field($"Настроено {i+1}, MT/s",v.Num("ConfiguredClockSpeed")>0?v.Get("ConfiguredClockSpeed"):null);
+            r.Field($"Паспортная скорость {i+1}, MT/s",v.Num("Speed")>0?v.Get("Speed"):null);
+        }
+        r.Miss("Вся физическая память и отдельная локализация сбоя по планкам");
+        r.Miss("Активные тайминги контроллера");
+        PawnStatus();
+        Identify();
+        var c=new Computer{IsCpuEnabled=true,IsMemoryEnabled=true};
+        try {
+            c.Open(); WarmSensors(c);
+            var memory=c.Hardware.Where(h=>h.HardwareType==HardwareType.Memory).ToArray();
+            var spd=memory.Where(h=>h.Sensors.Any(s=>s.SensorType==SensorType.Timing)).ToArray();
+            if(spd.Length!=rows.Count) r.Miss("SPD и тайминги всех модулей");
+            for(int i=0;i<spd.Length;i++)
+                foreach(var s in spd[i].Sensors.Where(x=>x.SensorType==SensorType.Timing&&x.Value>0))
+                    r.Field($"SPD {i+1} · {s.Name.Split(' ')[0]}, нс",s.Value);
+            using var processor=new ProcessorMonitor(r,c);
+            var dimms=new ThermalWatch(r);
+            Sample Read() {
+                dimms.Begin();
+                foreach(var d in memory)d.Update();
+                var temperatures=memory.SelectMany(d=>d.Sensors).Where(s=>s.Name.StartsWith("DIMM #"))
+                    .Select(s=>dimms.Lhm(s)).OfType<double>().ToArray();
+                dimms.Complete();
+                double? dimm=temperatures.Length>0?temperatures.Max():null;
+                if(dimm.HasValue) {
+                    r.Field("Термодатчики DIMM",temperatures.Length);
+                    if(temperatures.Length<rows.Count)r.Miss("Термодатчики части модулей DIMM");
+                }
+                if(dimm>=65)throw new Stop("Температура модуля ОЗУ достигла 65 °C.");
+                return processor.Read() with {MemoryC=dimm};
+            }
+            var first=Read();
+            if(first.MemoryC==null) r.Miss("Термодатчик DIMM");
+            bool gentle=first.Temp==null;
+            if(gentle) r.Miss("Температура CPU · щадящая выборка");
+            Engine().Ram(Read,Available,gentle);
+        } finally { c.Close(); }
+    }
+    void Board() {
+        var b=First("SELECT Manufacturer,Product,Version,SerialNumber FROM Win32_BaseBoard");
+        r.Model=b.Get("Product");r.Vendor=b.Get("Manufacturer");r.UnitHash=Wire.Id(b.Get("SerialNumber"));
+        r.Field("Ревизия",b.Get("Version"));
+        r.Field("BIOS",First("SELECT SMBIOSBIOSVersion FROM Win32_BIOS").Get("SMBIOSBIOSVersion"));
+        r.Field("Установленный процессор",First("SELECT Name FROM Win32_Processor").Get("Name"));
+        r.Field("Слоты RAM по SMBIOS",Optional("SELECT MemoryDevices FROM Win32_PhysicalMemoryArray WHERE Use=3").FirstOrDefault()?.Get("MemoryDevices"));
+        r.Field("Установлено модулей",Rows("SELECT DeviceLocator FROM Win32_PhysicalMemory").Count);
+        Identify();
+        var rows=Rows("SELECT Name,PNPClass,DeviceID,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE Present=True");
+        void Group(string key,Func<Row,bool> predicate) {
+            var list=rows.Where(predicate).ToArray();
+            r.Field(key+" · устройств",list.Length);
+            r.Field(key,list.Length==0?null:string.Join(" • ",list.Select(x=>x.Get("Name")).Distinct()));
+            long n=list.Count(x=>x.Num("ConfigManagerErrorCode")!=0);
+            if(n!=0) {r.Results[key+" · ошибки PnP"]=n;r.Miss("Проверьте драйверы · "+key);}
+        }
+        Group("Устройства PCI / PCIe",x=>x.Get("DeviceID").StartsWith(@"PCI\"));
+        Group("Контроллеры SATA",x=>x.Get("PNPClass")=="HDC"||x.Get("Name").Contains("SATA",StringComparison.OrdinalIgnoreCase));
+        Group("USB",x=>x.Get("PNPClass")=="USB");
+        Group("Сеть",x=>x.Get("PNPClass")=="Net"&&x.Get("DeviceID").StartsWith(@"PCI\"));
+        Group("Аудио",x=>x.Get("PNPClass").Equals("MEDIA",StringComparison.OrdinalIgnoreCase));
+        if(rows.Count==0||rows.Any(x=>!long.TryParse(x.Get("ConfigManagerErrorCode"),out _))) throw new Stop("Сведения о состоянии PnP неполные.");
+        r.Field("Опрошено устройств PnP",rows.Count);
+        r.Miss("Матрица поддерживаемых процессоров и версий BIOS");
+        r.Miss("Физическая исправность каждого слота, разъёма и порта");
+        if(r.Results.Count>0) throw new Stop("У Windows есть замечания к устройствам PnP. Нужна ручная проверка.");
+        r.Results["pnpGroupErrors"]=0;
+        if(!r.Facts.ContainsKey("BIOS"))throw new Stop("Не удалось прочитать версию BIOS.");
+    }
+}
