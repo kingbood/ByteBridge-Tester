@@ -5,4 +5,8 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Sigstore" Version="1.1.1" />
+    <EmbeddedResource Include="trusted_root.json" LogicalName="ByteBridge.SigstoreRoot" />
+  </ItemGroup>
 </Project>

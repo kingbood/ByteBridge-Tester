@@ -7,18 +7,48 @@ namespace ByteBridge;
 public record UpdateFile(string Path,string Sha256,long Size);
 public record UpdateManifest(string Channel,string Origin,string Version,string Notes,UpdateFile[] Files);
 public static class Updates {
-    public const string Pin="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFEnmQX6/dD5L0uBBaf7m5uH+yXyDVvwfOdk36xvQRGa0eInOsLF67KGvrZr5KiuD6cOXAPsF+xqv/GlGuRS+oQ==";
+    // Anchor to the exact release workflow, branch and immutable GitHub IDs.
+    // The TUF-verified public Sigstore root ships with the client. An installed
+    // slot must remain independently verifiable even when GitHub is offline.
+    const string Repo="https://github.com/kingbood/ByteBridge-Tester";
+    const string Ref="refs/heads/main";
+    const string Signer=Repo+"/.github/workflows/release.yml@"+Ref;
+    static Sigstore.InMemoryTrustRootProvider Root(){
+        using var stream=typeof(Updates).Assembly.GetManifestResourceStream("ByteBridge.SigstoreRoot")!;
+        using var text=new StreamReader(stream);
+        return new(Sigstore.TrustedRoot.Deserialize(text.ReadToEnd()));
+    }
+    static readonly Lazy<Sigstore.InMemoryTrustRootProvider> Trust=new(Root);
+    static async Task Authenticate(byte[] data,string json){
+        var policy=new Sigstore.VerificationPolicy{
+            RequireTransparencyLog=true,
+            RequireSignedCertificateTimestamps=true,
+            CertificateIdentity=new Sigstore.CertificateIdentity{
+                Issuer="https://token.actions.githubusercontent.com",
+                SubjectAlternativeName=Signer,
+                Extensions=new Sigstore.CertificateExtensionPolicy{
+                    SourceRepositoryUri=Repo,SourceRepositoryRef=Ref,
+                    SourceRepositoryIdentifier="1496818474",
+                    SourceRepositoryOwnerIdentifier="149076030",
+                    RunnerEnvironment="github-hosted"
+                }
+            }
+        };
+        var bundle=Sigstore.SigstoreBundle.Deserialize(json);
+        if(bundle.MessageSignature==null)throw new CryptographicException();
+        using var input=new MemoryStream(data,false);
+        await new Sigstore.SigstoreVerifier(Trust.Value).VerifyStreamAsync(input,bundle,policy);
+    }
     public static string Hash(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     public static UpdateManifest Verify(byte[] envelope,string origin,string? channel=null) {
         if(envelope.Length>512*1024)throw new InvalidDataException();
         using var doc=JsonDocument.Parse(envelope);
         var data=doc.RootElement.GetProperty("payload").GetBytesFromBase64();
-        using var key=ECDsa.Create();
-        key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(Pin),out _);
-        if(!key.VerifyData(data,doc.RootElement.GetProperty("signature").GetBytesFromBase64(),HashAlgorithmName.SHA256))
-            throw new CryptographicException();
+        var proof=doc.RootElement.GetProperty("bundle").GetRawText();
+        try {Task.Run(()=>Authenticate(data,proof)).GetAwaiter().GetResult();}
+        catch(Exception ex){throw new CryptographicException("Invalid release signature",ex);}
         var m=JsonSerializer.Deserialize<UpdateManifest>(data,JsonSerializerOptions.Web)!;
-        if(m.Channel is not ("dev" or "stable")||channel!=null&&m.Channel!=channel||m.Origin!=origin||
+        if(m.Channel!="stable"||channel!=null&&m.Channel!=channel||m.Origin!=origin||
            !Version.TryParse(m.Version,out var v)||v.Build<0||v.Revision!=-1||m.Version!=v.ToString(3)||
            m.Notes.Length>1500||m.Files.Length is <1 or >1000||m.Files.Sum(x=>x.Size)>350_000_000)
             throw new InvalidDataException();

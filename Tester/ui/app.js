@@ -547,17 +547,13 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'0.11.6')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'0.11.7')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
- const dev=conf.channel==='dev'
- modal('Обновления',`<div class="notice"><b>ByteBridge ${esc(conf.build||'0.11.6')} · ${conf.installed==='dev'?'Разработка':'Стабильный'}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
- <p><label for="updateChannel">Канал обновлений</label></p>
- <select id="updateChannel"><option value="stable">Стабильный</option><option value="dev" ${dev?'selected':''}>Разработка</option></select>
- <p>В канале разработки новые функции появляются раньше. Возможны ошибки. Чтобы вернуться, выберите стабильный канал и подтвердите переход.</p>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'0.11.7')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
- <p>При смене канала тестер запросит подтверждение. Во время проверки обновления отключены.</p>`,
+ <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{
-   send('updateCheck',{channel:$('updateChannel').value,automatic:$('automatic').checked})
+   send('updateCheck',{automatic:$('automatic').checked})
    waitForUpdate('Проверяем обновления…');return false
  }]])
 }
@@ -569,7 +565,7 @@ function waitForUpdate(message){
 function offerUpdate(m){
  $('bootWait').hidden=true
  const decide=accept=>{send('updateChoice',{accept});waitForUpdate(accept?'Подготовка обновления…':'Продолжаем запуск…');return false}
- modal('Доступно обновление','<div class="notice"><b>ByteBridge · '+(m.channel==='dev'?'Разработка':'Стабильный')+'</b><p>'+esc(m.current)+' → '+esc(m.version)+'</p></div><p>'+esc(m.notes)+'</p><p>После проверки файлов тестер перезапустится с тем же заданием.</p>',
+ modal('Доступно обновление','<div class="notice"><b>ByteBridge Hardware Tester</b><p>'+esc(m.current)+' → '+esc(m.version)+'</p></div><p>'+esc(m.notes)+'</p><p>После проверки файлов тестер перезапустится с тем же заданием.</p>',
  [['Позже',()=>decide(false),'secondary'],['Обновить и перезапустить',()=>decide(true)]],()=>decide(false))
 }
 
@@ -622,12 +618,12 @@ function receive(m){
    if($('updateProgress')&&dialog.open)dialog.close()
    $('close').hidden=false
    if(m.manual){
-    Object.assign(conf,{channel:m.channel,automatic:m.automatic,updateStatus:m.status})
+    Object.assign(conf,{automatic:m.automatic,updateStatus:m.status})
     updateSettings()
    }else if(!conf.options)$('bootWait').hidden=false
    break
   case 'init':
-   if(m.build)setText('buildVersion','v'+m.build+(m.installed==='dev'?' · DEV':''))
+   if(m.build)setText('buildVersion','v'+m.build)
    $('bootWait').hidden=true
    conf=m;locked=!!m.kind
    let seen=false

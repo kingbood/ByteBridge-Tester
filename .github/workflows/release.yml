@@ -1,23 +1,74 @@
 name: ByteBridge Windows release
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/release.yml']
+    paths: ['Tester/Tester.csproj', '.github/workflows/release.yml']
+concurrency:
+  group: bytebridge-windows-release
+  cancel-in-progress: false
 permissions: {}
 jobs:
-  signing-test:
-    runs-on: ubuntu-latest
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository == 'kingbood/ByteBridge-Tester'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
+      contents: write
       id-token: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         with:
           cosign-release: 'v3.1.6'
-      - run: |
-          echo 'ByteBridge update signing test' > test.txt
-          cosign sign-blob -y --bundle test.sigstore.json test.txt
-          cosign verify-blob --bundle test.sigstore.json --certificate-identity https://github.com/kingbood/ByteBridge-Tester/.github/workflows/release.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com test.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: signing-check
-          path: 'test.*'
+      - name: Check release version
+        id: version
+        run: |
+          version=$(sed -n 's|.*<Version>\([0-9.]*\)</Version>.*|\1|p' Tester/Tester.csproj)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          if git ls-remote --heads "$remote" > branches && grep -q 'refs/heads/updates$' branches; then
+            git clone -b updates --depth 1 "$remote" out/feed
+            previous=$(jq -r '.payload|@base64d|fromjson|.version' out/feed/stable.json)
+            if [[ "$previous" == "$version" ]]; then echo "Already published $version"; echo "skip=yes" >> "$GITHUB_OUTPUT"; fi
+          else
+            git init -b updates out/feed
+            git -C out/feed remote add origin "$remote"
+          fi
+      - name: Test and build one Windows x64 application
+        if: steps.version.outputs.skip != 'yes'
+        run: |
+          dotnet restore Tester --locked-mode
+          dotnet run --project Checks -c Release
+          dotnet run --project GraphicsChecks -c Release
+          node Checks/recovery.cjs
+          node --test Adapter/test.mjs
+          dotnet publish Tester -c Release --no-restore -o out/app -p:DebugType=None
+          cp -r Licenses out/app/
+          sudo apt-get update -qq
+          sudo apt-get install -y nsis
+          node Installer/manifest.mjs
+          makensis -V2 Installer/setup.nsi
+          node Installer/release.mjs
+      - name: Sign, verify with the actual updater and test every object
+        if: steps.version.outputs.skip != 'yes'
+        run: |
+          node Installer/publish-update.mjs out/app out/feed
+          dotnet run --project Checks -c Release --no-build -- --updates out/feed out/app
+      - name: Publish only after all checks pass
+        if: steps.version.outputs.skip != 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          git -C out/feed add stable.json objects
+          git -C out/feed -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Windows $VERSION from $GITHUB_SHA"
+          git -C out/feed -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/updates
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "ByteBridge Hardware Tester $VERSION" --notes-file Installer/release-notes.txt out/ByteBridge-Setup.exe out/tester-release.json

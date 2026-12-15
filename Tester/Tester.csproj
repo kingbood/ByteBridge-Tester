@@ -8,12 +8,11 @@
     <SelfContained>true</SelfContained>
     <AssemblyName>ByteBridge</AssemblyName>
     <AssemblyTitle>ByteBridge Hardware Tester</AssemblyTitle>
-    <Version>0.11.6</Version>
+    <Version>0.11.7</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <BuildChannel Condition="'$(BuildChannel)'==''">stable</BuildChannel>
     <BridgeOrigin Condition="'$(BridgeOrigin)'==''">http://127.0.0.1:39141/</BridgeOrigin>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
@@ -22,7 +21,6 @@
     <EmbeddedResource Include="app.ico" LogicalName="ByteBridge.BB.ico" />
     <Content Include="app.ico" Link="BB-085.ico" CopyToOutputDirectory="Always" />
     <ProjectReference Include="../Core/Core.csproj" />
-    <AssemblyMetadata Include="BuildChannel" Value="$(BuildChannel)" />
     <AssemblyMetadata Include="BridgeOrigin" Value="$(BridgeOrigin)" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3650.58" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />

@@ -1,22 +1,23 @@
 using ByteBridge;
 using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 
 static class UpdateTests {
     public static async Task Run(string directory,string installed){
         const string origin="http://127.0.0.1:39141/";
-        var first=File.ReadAllBytes(Path.Combine(directory,"stable.json"));
-        var second=File.ReadAllBytes(Path.Combine(directory,"dev.json"));
-        var stable=Updates.Verify(first,origin,"stable");
-        var dev=Updates.Verify(second,origin,"dev");
+        var raw=File.ReadAllBytes(Path.Combine(directory,"stable.json"));
+        var release=Updates.Verify(raw,origin);
         void Reject(Action action){
             try{action();}catch(Exception e)when(e is InvalidDataException or CryptographicException or FormatException){return;}
             throw new Exception("Invalid release accepted");
         }
-        Reject(()=>Updates.Verify(second,origin,"stable"));
-        Reject(()=>Updates.Verify(first,"https://other.invalid/","stable"));
-        var bad=first.ToArray();
-        bad[70]=bad[70]==65?(byte)66:(byte)65;
-        Reject(()=>Updates.Verify(bad,origin));
+        Reject(()=>Updates.Verify(raw,origin,"dev"));
+        Reject(()=>Updates.Verify(raw,"https://other.invalid/"));
+        var envelope=JsonNode.Parse(raw)!;
+        var payload=Convert.FromBase64String(envelope["payload"]!.GetValue<string>());
+        payload[60]^=1;
+        envelope["payload"]=Convert.ToBase64String(payload);
+        Reject(()=>Updates.Verify(System.Text.Encoding.UTF8.GetBytes(envelope.ToJsonString()),origin));
         var root=Directory.CreateTempSubdirectory();
         try{
             int count=0;
@@ -26,23 +27,24 @@ static class UpdateTests {
             }
             string PathAt(string name)=>Path.Combine(root.FullName,name);
             var target=PathAt("next");
-            await Updates.Stage(dev,installed,target,Get,_=>{},default);
-            if(!Updates.Complete(dev,target)||count!=dev.Files.Count(f=>!Updates.Matches(Path.Combine(installed,f.Path),f)))throw new Exception("delta");
-            Console.WriteLine($"Stable to dev, {count} downloads of {dev.Files.Length}");
+            await Updates.Stage(release,installed,target,Get,_=>{},default);
+            if(!Updates.Complete(release,target)||count!=release.Files.Count(f=>!Updates.Matches(Path.Combine(installed,f.Path),f)))throw new Exception("delta");
+            Console.WriteLine($"Version {release.Version}, {count} downloads of {release.Files.Length}");
             File.WriteAllText(Path.Combine(target,"other.dll"),"stale");
-            if(Updates.Complete(dev,target))throw new Exception("unexpected file");
+            if(Updates.Complete(release,target))throw new Exception("unexpected file");
             File.Delete(Path.Combine(target,"other.dll"));
             File.WriteAllText(Path.Combine(target,"ui","index.html"),"bad");
-            if(Updates.Complete(dev,target))throw new Exception("tamper");
-            await Updates.Stage(stable,target,PathAt("back"),Get,_=>{},default);
-            if(!Updates.Complete(stable,PathAt("back")))throw new Exception("return");
+            if(Updates.Complete(release,target))throw new Exception("tamper");
+            count=0;
+            await Updates.Stage(release,target,PathAt("fixed"),Get,_=>{},default);
+            if(count!=1||!Updates.Complete(release,PathAt("fixed")))throw new Exception("repair");
             try{
-                await Updates.Stage(dev,installed,PathAt("fail"),(_,_)=>Task.FromResult<Stream>(new MemoryStream([1,2,3])),_=>{},default);
+                await Updates.Stage(release,target,PathAt("fail"),(_,_)=>Task.FromResult<Stream>(new MemoryStream([1,2,3])),_=>{},default);
                 throw new Exception("corrupted file accepted");
             }catch(InvalidDataException){}
-            await Updates.Stage(stable,PathAt("empty"),PathAt("full"),Get,_=>{},default);
-            if(!Updates.Complete(stable,PathAt("full")))throw new Exception("full download");
-            Console.WriteLine("Signed feeds, origin, tamper, interrupted download, all objects and return to stable passed");
+            await Updates.Stage(release,PathAt("empty"),PathAt("full"),Get,_=>{},default);
+            if(!Updates.Complete(release,PathAt("full")))throw new Exception("full download");
+            Console.WriteLine("Signed GitHub feed, origin, tamper, interrupted download, all objects and repair passed");
         }finally{root.Delete(true);}
     }
 }

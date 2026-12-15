@@ -17,7 +17,6 @@ internal static class Slots {
     public static readonly string Root=Path.Combine(BaseDir,"bb-versions");
     public static readonly string Active=Path.Combine(Root,"active");
     static readonly string Previous=Path.Combine(Root,"previous");
-    public static string InstalledChannel=>"dev"==typeof(Slots).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a=>a.Key=="BuildChannel").Value?"dev":"stable";
     public static string FileAt(string name)=>Path.Combine(Root,name);
     public static string Read(string path){
         try{return File.ReadAllText(path).Trim();}catch{return "";}
@@ -28,8 +27,7 @@ internal static class Slots {
         File.WriteAllText(temp,value);
         File.Move(temp,path,true);
     }
-    public static string Channel=>Read(FileAt("channel"))=="dev"?"dev":"stable";
-    public static bool Auto=>Read(FileAt("auto"))=="yes";
+    public static bool Auto=>Read(FileAt("auto"))!="no";
     static string? Token=>Environment.GetEnvironmentVariable("BB_START_TOKEN");
     public static bool Candidate=>Environment.GetEnvironmentVariable("BB_CANDIDATE")=="1";
     public static bool Acknowledge(){
@@ -102,7 +100,7 @@ internal static class Slots {
 sealed partial class MainForm {
     readonly CancellationTokenSource updateCancel=new();
     static readonly HttpClient feed=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){
-        BaseAddress=new Uri(new Uri(Slots.Origin=="http://127.0.0.1:39141/"?PagesJob.Site:Slots.Origin),"updates/"),
+        BaseAddress=new Uri("https://raw.githubusercontent.com/kingbood/ByteBridge-Tester/updates/"),
         MaxResponseContentBufferSize=512*1024,Timeout=TimeSpan.FromSeconds(90)
     };
     bool booting=true,checking,activating;
@@ -132,7 +130,7 @@ sealed partial class MainForm {
             catch(TimeoutException){}
         }
         booting=false;
-        Send(new{type="init",suggestedMode,portable=Slots.Portable,updateStatus,build=Slots.Current,channel=Slots.Channel,installed=Slots.InstalledChannel,automatic=Slots.Auto,
+        Send(new{type="init",suggestedMode,portable=Slots.Portable,updateStatus,build=Slots.Current,automatic=Slots.Auto,
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
             origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,
@@ -142,32 +140,30 @@ sealed partial class MainForm {
     async Task<bool> CheckUpdates(bool manual){
         checking=true;
         bool leaving=false;
-        var channel=Slots.Channel;
         var ct=updateCancel.Token;
         try{
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
-            using var request=new HttpRequestMessage(HttpMethod.Get,channel+".json");
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            using var request=new HttpRequestMessage(HttpMethod.Get,"stable.json");
             request.Headers.CacheControl=new(){NoCache=true};
             using var response=await feed.SendAsync(request,timeout.Token);
             response.EnsureSuccessStatusCode();
             var raw=await response.Content.ReadAsByteArrayAsync(timeout.Token);
-            var manifest=Updates.Verify(raw,Slots.Origin,channel);
-            bool switching=Slots.InstalledChannel!=channel;
+            var manifest=await Task.Run(()=>Updates.Verify(raw,Slots.Origin),ct);
             var target=Version.Parse(manifest.Version);
             var installed=FileVersionInfo.GetVersionInfo(Path.Combine(Slots.BaseDir,"ByteBridge.exe"));
             if(target<new Version(installed.FileMajorPart,installed.FileMinorPart,installed.FileBuildPart)){
-                updateStatus="В этом канале доступна только более ранняя версия. Сохранена версия "+Slots.Current+".";
+                updateStatus="Доступна более ранняя версия. Сохранена версия "+Slots.Current+".";
                 return false;
             }
-            if(!switching&&target<=Version.Parse(Slots.Current)){
+            if(target<=Version.Parse(Slots.Current)){
                 updateStatus="Установлена актуальная версия "+Slots.Current+".";return false;
             }
-            var high=Slots.FileAt(channel+".version");
+            var high=Slots.FileAt("stable.version");
             if(Version.TryParse(Slots.Read(high),out var seen)&&target<seen)throw new InvalidDataException();
-            if(!Slots.Auto||switching||manual){
+            if(!Slots.Auto||manual){
                 choice=new(TaskCreationOptions.RunContinuationsAsynchronously);
-                Send(new{type="offer",channel,current=Slots.Current,version=manifest.Version,notes=manifest.Notes});
+                Send(new{type="offer",current=Slots.Current,version=manifest.Version,notes=manifest.Notes});
                 if(!await choice.Task.WaitAsync(ct)){
                     updateStatus="Обновление отложено.";return false;
                 }
@@ -216,7 +212,7 @@ sealed partial class MainForm {
             return false;
         }finally{
             checking=false;choice=null;
-            if(!leaving&&!IsDisposed)Send(new{type="updateEnd",manual,channel,automatic=Slots.Auto,status=updateStatus});
+            if(!leaving&&!IsDisposed)Send(new{type="updateEnd",manual,automatic=Slots.Auto,status=updateStatus});
         }
     }
 }

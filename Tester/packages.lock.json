@@ -37,6 +37,11 @@
         "resolved": "1.0.7",
         "contentHash": "LbEc4w0oZ7w4p6+8OjPZgwsJW470aQRuYZgZ9aMN2PW9R79pW3OnZQ32AVVx/21rstX9mKbXaOLWpSAxoANYxQ=="
       },
+      "BouncyCastle.Cryptography": {
+        "type": "Transitive",
+        "resolved": "2.7.0",
+        "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
+      },
       "DiskInfoToolkit": {
         "type": "Transitive",
         "resolved": "1.1.2",
@@ -167,6 +172,15 @@
         "resolved": "10.0.3",
         "contentHash": "L1gcOL5kcfeeujKQbqJmpeTLsT0c6DeaJ9w6PY9oZ+/WESyya+Zj7StKguXR5j93o3o86FjcN05yufpoCz7R2g=="
       },
+      "Sigstore": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "5zWICtd+qivzZDcMQW2sxus4sS/05A0Zp+JLZCBeZhc6q1KPVfukVqK+99RBe4KDVm52TxjVYazTDJ2oSAytAg==",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "2.7.0",
+          "Tuf": "1.1.1"
+        }
+      },
       "System.CodeDom": {
         "type": "Transitive",
         "resolved": "10.0.16",
@@ -185,8 +199,19 @@
           "runtime.native.System.IO.Ports": "10.0.3"
         }
       },
+      "Tuf": {
+        "type": "Transitive",
+        "resolved": "1.1.1",
+        "contentHash": "r+suAWgnyJXiQs94MJFO/ID2kKcAHc/iqdHPrKDE7xoKuCBS6+2LG033FLTZSAxwzoGBeZM+lCBYkJYBe27IAw==",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "2.7.0"
+        }
+      },
       "core": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "Sigstore": "[1.1.1, )"
+        }
       }
     },
     "net10.0-windows7.0/win-x64": {

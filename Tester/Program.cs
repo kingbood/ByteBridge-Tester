@@ -161,9 +161,6 @@ sealed partial class MainForm : Form {
                 case "updateChoice" when choice!=null:
                     choice.TrySetResult(m.GetProperty("accept").GetBoolean());break;
                 case "updateCheck" when !Slots.Portable&&initialized&&!booting&&!busy&&!checking&&LocalOnly:
-                    var channel=m.GetProperty("channel").GetString();
-                    if(channel is not ("dev" or "stable"))return;
-                    Slots.Store(Slots.FileAt("channel"),channel);
                     Slots.Store(Slots.FileAt("auto"),m.GetProperty("automatic").GetBoolean()?"yes":"no");
                     await CheckUpdates(true);break;
                 case "manual" when initialized&&!busy:
