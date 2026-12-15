@@ -1,0 +1,23 @@
+name: ByteBridge Windows release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
+permissions: {}
+jobs:
+  signing-test:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: 'v3.1.6'
+      - run: |
+          echo 'ByteBridge update signing test' > test.txt
+          cosign sign-blob -y --bundle test.sigstore.json test.txt
+          cosign verify-blob --bundle test.sigstore.json --certificate-identity https://github.com/kingbood/ByteBridge-Tester/.github/workflows/release.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com test.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signing-check
+          path: 'test.*'
