@@ -104,8 +104,17 @@ sealed class MainForm : Form {
         FormClosing+=(_,_)=>{StopWorker();currentLog?.Interrupt("window_closed");};
         FormClosed+=(_,_)=>bridge.Dispose();
     }
+    Task<Version?>? release;
+    async Task<Version?> CheckRelease() {
+        using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){
+            MaxResponseContentBufferSize=4096
+        };
+        var site=launch.Pages!=null?PagesJob.Site:bridge.Origin+"/";
+        return await ReleaseCheck.Latest(http,new Uri(site));
+    }
     async void Setup(object? sender,EventArgs args) {
         try {
+            if(launch.Pages!=null||launch.Ticket!=null)release=CheckRelease();
             var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Root,"WebView"));
             await web.EnsureCoreWebView2Async(env);
             var view=web.CoreWebView2;
@@ -134,8 +143,23 @@ sealed class MainForm : Form {
             switch(m.GetProperty("action").GetString()) {
                 case "ready" when !initialized:
                     initialized=true;
+                    string? updateStatus=null;
+                    if(release!=null){
+                        var current=Assembly.GetExecutingAssembly().GetName().Version!;
+                        var latest=await release;
+                        if(IsDisposed)return;
+                        updateStatus=latest==null?"Проверить обновления не удалось. Можно продолжить проверку.":$"Установлена актуальная версия {current.ToString(3)}.";
+                        if(latest!=null && latest>current){
+                            updateStatus=$"Доступно обновление {latest}. Установлена версия {current.ToString(3)}.";
+                            // Decide before claiming a single-use ticket or starting a workload.
+                            if(MessageBox.Show(this,updateStatus+"\n\nЧтобы обновить тестер, закройте его и нажмите «Скачать установщик» на странице задания.\n\nЗакрыть тестер для обновления? Выберите «Нет», чтобы продолжить сейчас.",
+                                "ByteBridge · Обновление",MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes){
+                                Close();return;
+                            }
+                        }
+                    }
                     if(launch.Ticket!=null) assignment=await bridge.Claim(launch.Ticket);
-                    Send(new{type="init",kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
+                    Send(new{type="init",updateStatus,kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
                         buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
                         origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,
                         listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,

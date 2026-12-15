@@ -269,4 +269,17 @@ foreach(var (key,value) in new (string,double)[]{("criticalWarning",1),("mediaEr
     bad.Remove(key);
     Reject(()=>DiskHealth.Check(bad,true,true,true,0));
 }
-Console.WriteLine($"{count} checks passed with simulated disk addresses and SMART");
+using (var http=new HttpClient(new ManifestStub())){
+    var site=new Uri("https://example.org/ByteBridge/");
+    Check(ReleaseCheck.Latest(http,site).GetAwaiter().GetResult()==new Version(0,9,2),"manifest");
+    Check(ReleaseCheck.Latest(http,new Uri(site,"bad/")).GetAwaiter().GetResult()==null,"bad version");
+    Check(ReleaseCheck.Latest(http,new Uri("http://example.org/ByteBridge/")).GetAwaiter().GetResult()==null,"no plaintext");
+}
+Console.WriteLine($"{count} checks passed");
+sealed class ManifestStub:HttpMessageHandler {
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage message,CancellationToken cancel){
+        string path=message.RequestUri!.PathAndQuery;
+        if(!path.EndsWith("/tester-release.json")||message.Method!=HttpMethod.Get)throw new Exception("unexpected request");
+        return Task.FromResult(new HttpResponseMessage(){Content=new StringContent(path=="/ByteBridge/tester-release.json"?"{\"version\":\"0.9.2\"}":"{\"version\":\"0.9.2.exe\"}")});
+    }
+}

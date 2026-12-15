@@ -23,4 +23,5 @@ Invoke-CheckedProgram 'node' @('Installer/manifest.mjs')
 Invoke-CheckedProgram 'node' @('Installer/demo.mjs')
 Invoke-CheckedProgram 'makensis.exe' @('Installer/setup.nsi')
 Add-ReleaseSignature 'out/ByteBridge-Setup.exe'
+Invoke-CheckedProgram 'node' @('Installer/release.mjs')
 Get-FileHash 'out/ByteBridge-Setup.exe'
