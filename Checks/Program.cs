@@ -213,6 +213,12 @@ Console.WriteLine($"{count} checks passed including 10496 legacy rounding regres
 foreach (var kind in Plan.Options.Keys) {
     var sale=Launch.Parse([$"ByteBridge-pages-{kind}-{id}-{secret}.exe"]).Pages!;
     var buy=Launch.Parse([$"ByteBridge-order-{kind}-{id}-{secret} (2).exe"]).Pages!;
+    if(kind=="gpu"){
+        var pinned=new Plan("gpu",1800){RenderWidth=1920,GpuMode=2};
+        Check(Launch.Parse([$"bytebridge://order/gpu/{id}/{secret}/1800/2/1920"]).Pages!.SellerPlan==pinned,"order profile");
+        Check(Launch.Parse([$"ByteBridge-order-gpu-{id}-{secret}-1800-2-1920 (2).exe"]).Pages!.SellerPlan==pinned,"order installer profile");
+        Check(PagesJob.Parse($"bytebridge://order/gpu/{id}/{secret}/1200/2/4000")==null&&PagesJob.Parse($"bytebridge://pages/gpu/{id}/{secret}/1200/1/640")==null,"reject invalid profiles");
+    }
     Check(!sale.Buyer&&buy.Buyer&&Launch.Parse([$"bytebridge://order/{kind}/{id}/{secret}"]).Pages!.Buyer,"order binding");
     var report=new Report(new Plan(kind,buy.Seconds)){Model="Fixture",UnitHash=Wire.Id("AA03B12345")};
     report.Finish("incomplete","Unavailable");

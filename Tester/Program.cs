@@ -42,7 +42,7 @@ static class Program {
         catch(ArgumentException) {StartupHelp("Ссылка не распознана.", "BB-LINK","1. Откройте исходное объявление или заказ.\n2. Нажмите «Проверить» и разрешите браузеру открыть ByteBridge.\n3. Если ошибка повторяется, обновите тестер с сайта и запросите новое задание. Не пересылайте ссылки на проверку.");}
     }
 }
-sealed record Assignment(string Job,string Challenge,string Kind,int Seconds,string Listing,bool Live=false,string Purpose="sale");
+sealed record Assignment(string Job,string Challenge,string Kind,int Seconds,string Listing,bool Live=false,string Purpose="sale",Plan? SellerPlan=null);
 sealed class Bridge : IDisposable {
     readonly HttpClient client;
     readonly ECDsa key=ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -103,6 +103,9 @@ sealed partial class MainForm : Form {
     readonly Bridge bridge=new();
     readonly Launch launch;
     Assignment? assignment;
+    bool BuyerGpu=>(launch.Pages?.Buyer==true&&launch.Pages.Kind=="gpu")||
+        (assignment?.Purpose=="recheck"&&assignment.Kind=="gpu");
+    Plan? SellerPlan=>BuyerGpu?(launch.Pages?.SellerPlan??assignment?.SellerPlan):null;
     string? returnLink;
     JsonElement? saved;
     Process? worker;
@@ -176,7 +179,7 @@ sealed partial class MainForm : Form {
                     break;
                 case "start" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-                    if(plan==null||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
+                    if(plan==null||(BuyerGpu&&plan!=SellerPlan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
                         (plan.Extended&&(!LocalOnly||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
                         (launch.Local!=null&&plan.Kind!=launch.Local)||

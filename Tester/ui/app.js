@@ -126,6 +126,10 @@ function setup(k,preferred=null) {
  kind=k;state='idle';result=null;device={};samples=[];idx=0;transfer='';write=false
  const p=profiles[k],options=[...conf.options[k]]
  seconds=k==='gpu'?(conf.seconds===1800?1800:1200):conf.seconds??options[0]
+ if(k==='gpu'&&conf.buyer&&conf.sellerPlan){
+   const plan=conf.sellerPlan
+   seconds=plan.seconds;renderWidth=plan.renderWidth;gpuMode=plan.gpuMode
+ }
  if(disk()&&local()&&!options.includes(3600))options.push(3600)
  setText('heading','Проверка '+p[1])
  $('tabs').innerHTML=Object.entries(profiles).map(([v,d])=>`<button data-kind="${v}" class="${v===k?'active':''}" aria-pressed="${v===k}">${icon(v,20)}${d[0]}</button>`).join('')
@@ -265,6 +269,7 @@ function modal(title,body,buttons=[],onclose=null) {
  $('content').scrollTop=0
 }
 function gpuSettings(){
+ if(conf.buyer)return `<section class="notice"><b>Параметры продавца зафиксированы</b><p>${modeLabels[gpuMode]} · ${modeTargets[gpuMode]} · ${renderWidth} × ${renderWidth*9/16}</p>Весь цикл ${seconds/60} мин · DirectX 11 ${seconds/120} мин<br>Контроль температуры и автоостановка включены. Если безопасно повторить тест нельзя, проверка остановится.</section>`
  const widths=conf.renderWidths||[640,960,1280,1600,1920,2560,3840]
  return `<section class="gpuPlan"><b>Параметры проверки</b>
  <div><label>Весь цикл<select id="gpuMinutes">${[1200,1800].map(t=>'<option value="'+t+'" '+(t===seconds?'selected':'')+'>'+t/60+' мин</option>').join('')}</select></label>
@@ -285,19 +290,20 @@ function consent(){
    ram:'Проверим выделенный буфер по 12 шаблонам. Без датчика CPU возможна только малая выборка с неполным итогом. В Windows нельзя проверить всю ОЗУ или найти неисправную планку по отдельности.',
    cpu:'Постепенно увеличим нагрузку. Сверим вычисления FP32, целые числа и SHA-256. При перегреве или потере основного датчика нагрузка прекратится.'
  }[kind]||(extended()?'После SMART начнём читать диск последовательно без записи. По истечении часа остановимся, даже если прочитана только часть диска. Доля покрытия будет в отчёте.':'Сначала прочитаем SMART, затем проверим скорость чтения выборки секторов.')
+ if(kind==='gpu'&&conf.buyer&&!conf.sellerPlan)return modal('Нет параметров продавца','<p>Обновите страницу заказа и запустите сверку заново. Без исходных настроек повторить тест нельзя.</p>',[['Закрыть',null]])
  modal('Перед запуском',`${kind==='gpu'?gpuSettings():''}${conf.updateStatus?'<p role="status">'+esc(conf.updateStatus)+(/не удалось/i.test(conf.updateStatus)?' '+helpLink(BBRecovery.byId('update')):'')+'</p>':''}<div class="notice"><b>${conf.buyer?'Сверка с паспортом продавца · ':''}${profiles[kind][0]}${kind==='gpu'?'':' · '+duration()}</b><br>${desc}</div>
  ${kind!=='mb'?'<p>Сохраните работу, закройте игры, проверьте охлаждение и питание. На неисправной системе возможны зависание и потеря данных. Оставайтесь у компьютера.</p>':''}
  <p>В отчёт войдут модель, характеристики, хеш доступного идентификатора, показания датчиков и результаты${kind==='mb'?'':', включая число аппаратных ошибок в журнале Windows за время теста'}. Файлы, экран и звук не собираются.</p>
  ${disk()?'<p><b>Сначала сохраните резервную копию на другом носителе.</b> Если диск уже сбоит, откажитесь от нагрузки.</p>':''}
  ${extended()?'<label><input id="allowExtended" type="checkbox">Разрешаю последовательное чтение выбранного диска до 60 минут без записи</label>':kind==='ssd'?'<label><input id="allowWrite" type="checkbox">Разрешить запись и сверку 64 МиБ в новом временном файле на выбранном SSD</label>':''}
  <label><input type="checkbox" id="allowTest">Согласен на диагностику и сбор указанных данных</label>
- ${conf.pages?'<label><input type="checkbox" id="allowSend">Вернуть сводку проверки в '+target+' № '+esc(conf.listing)+' через '+esc(conf.origin)+'</label><p>Откроется браузер Windows. Для сохранения используйте профиль, из которого начата проверка. Сводка включает модель, результаты, поминутные максимумы температуры и хеш идентификатора детали, если он доступен. Серийный номер не передаётся. Файл установки содержит одноразовый ключ, не пересылайте его.</p>':conf.online?'<label><input type="checkbox" id="allowSend">Передать отчёт и хеш идентификатора устройства, если доступен. '+target+' № '+esc(conf.listing)+' на '+esc(conf.origin)+'</label>':'<p>Проверка локальная. Данные не отправляются.</p>'}
+ ${conf.pages?'<label><input type="checkbox" id="allowSend">Вернуть сводку проверки в '+target+' № '+esc(conf.listing)+' через '+esc(conf.origin)+'</label><p>Оставьте исходную вкладку открытой. Если результат не появился, вставьте в неё ссылку из тестера. Сводка включает модель, результаты, поминутные максимумы температуры и хеш идентификатора детали, если он доступен. Серийный номер не передаётся. Файл установки содержит одноразовый ключ, не пересылайте его.</p>':conf.online?'<label><input type="checkbox" id="allowSend">Передать отчёт и хеш идентификатора устройства, если доступен. '+target+' № '+esc(conf.listing)+' на '+esc(conf.origin)+'</label>':'<p>Проверка локальная. Данные не отправляются.</p>'}
  ${conf.live?'<p>Во время теста сервер получает контрольные замеры. При отмене они останутся на сервере без итогового отчёта. Назначение задания и получатель заданы сервером.</p>':''}`,[['Отмена',null,'secondary'],['Запустить',()=>{if(!approved())return false
-   if(kind==='gpu'){seconds=+$('gpuMinutes').value;renderWidth=+$('gpuSize').value;gpuMode=+document.querySelector('input[name=gpuMode]:checked').value}
+   if(kind==='gpu'&&!conf.buyer){seconds=+$('gpuMinutes').value;renderWidth=+$('gpuSize').value;gpuMode=+document.querySelector('input[name=gpuMode]:checked').value}
    start()}]])
  const approved=()=>$('allowTest').checked&&(!conf.online||$('allowSend').checked)&&(!extended()||$('allowExtended').checked)
  const refresh=()=>$('dialogActions').lastChild.disabled=!approved()
- if(kind==='gpu'){
+ if(kind==='gpu'&&!conf.buyer){
    const hint=()=>{
      const w=+$('gpuSize').value,t=+$('gpuMinutes').value
      const mode=+document.querySelector('input[name=gpuMode]:checked').value
@@ -548,9 +554,9 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'0.11.8')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'0.11.9')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
- modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'0.11.8')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'0.11.9')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
  <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{

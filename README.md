@@ -1,4 +1,4 @@
-# ByteBridge Hardware Tester 0.11.8
+# ByteBridge Hardware Tester 0.11.9
 
 [Обновления, выпуск и восстановление](Updates.md)
 

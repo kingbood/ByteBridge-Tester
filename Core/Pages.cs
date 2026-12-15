@@ -14,7 +14,8 @@ public sealed class PagesJob {
     public string Id {get;}
     public bool Buyer {get;}
     public string Kind {get;}
-    public int Seconds=>Plan.Options[Kind][0];
+    public Plan? SellerPlan {get;private init;}
+    public int Seconds=>SellerPlan?.Seconds??Plan.Options[Kind][0];
     readonly byte[] key;
     internal string ReturnProof=>Convert.ToHexStringLower(HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("bb-tab-v1/"+Id)));
     PagesJob(string id,string kind,string secret,bool buyer) {
@@ -22,9 +23,18 @@ public sealed class PagesJob {
         Id=id;Kind=kind;key=Convert.FromHexString(secret);
     }
     public static PagesJob? Parse(string arg) {
-        const string fields=@"(?<kind>gpu|cpu|ram|ssd|hdd|mb){S}(?<id>[a-f0-9]{32}){S}(?<key>[a-f0-9]{64})";
+        const string fields=@"(?<kind>gpu|cpu|ram|ssd|hdd|mb){S}(?<id>[a-f0-9]{32}){S}(?<key>[a-f0-9]{64})(?:{S}(?<seconds>1200|1800){S}(?<modeId>[123]){S}(?<width>[1-9][0-9]{2,3}))?";
         var m=Regex.Match(arg,@"\A(?:bytebridge://(?<mode>pages|order)/"+fields.Replace("{S}","/")+@"/?|ByteBridge-(?<mode>pages|order)-"+fields.Replace("{S}","-")+@"(?: \(\d{1,3}\))?\.exe)\z",RegexOptions.CultureInvariant);
-        return m.Success ? new(m.Groups["id"].Value,m.Groups["kind"].Value,m.Groups["key"].Value,m.Groups["mode"].Value=="order") : null;
+        if(!m.Success)return null;
+        bool buyer=m.Groups["mode"].Value=="order";
+        string kind=m.Groups["kind"].Value;
+        Plan? locked=null;
+        if(m.Groups["seconds"].Success){
+            locked=new Plan(kind,int.Parse(m.Groups["seconds"].Value)){
+                RenderWidth=int.Parse(m.Groups["width"].Value),GpuMode=int.Parse(m.Groups["modeId"].Value)};
+            if(!buyer||kind!="gpu"||!locked.Valid())return null;
+        }
+        return new(m.Groups["id"].Value,kind,m.Groups["key"].Value,buyer){SellerPlan=locked};
     }
     static string Trim(string? text,int max) {
         string clean=(text??"").Trim();
