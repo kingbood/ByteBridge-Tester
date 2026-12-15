@@ -139,9 +139,13 @@ internal sealed partial class Worker {
             }
             var current=SystemMemory.Read();
             var free=Free();
-            int cap=Math.Min(GpuMemoryBudget.BufferMiB(initial.AvailableMiB,initial.CommitMiB,free,card.Shared),
-                GpuMemoryBudget.AfterDeviceMiB(current.AvailableMiB,current.CommitMiB,free,card.Shared));
-            using var workload=new OpenCl(card,cap,DuringAllocation);
+            r.Results["ramAfterDxMiB"]=current.AvailableMiB;
+            r.Results["commitAfterDxMiB"]=current.CommitMiB;
+            if(free.HasValue)r.Results["videoBudgetMiB"]=Math.Round(free.Value,1);
+            var budget=GpuMemoryBudget.Budget(Math.Min(initial.AvailableMiB,current.AvailableMiB),
+                Math.Min(initial.CommitMiB,current.CommitMiB),free,card.Shared,false);
+            using var workload=new OpenCl(card,budget.Size,DuringAllocation);
+            r.Results["vramLimit"]=workload.MiB<budget.Size?6:budget.Reason;
             WarmSensors(comp);
             Engine().Gpu(workload,Read,limit,dx.Step);
         } finally {comp.Close();}

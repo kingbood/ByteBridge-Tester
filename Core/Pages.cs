@@ -16,6 +16,7 @@ public sealed class PagesJob {
     public string Kind {get;}
     public int Seconds=>Plan.Options[Kind][0];
     readonly byte[] key;
+    internal string ReturnProof=>Convert.ToHexStringLower(HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("bb-tab-v1/"+Id)));
     PagesJob(string id,string kind,string secret,bool buyer) {
         Buyer=buyer;
         Id=id;Kind=kind;key=Convert.FromHexString(secret);

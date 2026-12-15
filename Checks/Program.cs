@@ -8,6 +8,7 @@ static byte[] Decode(byte[] plain) {
     gzip.CopyTo(decoded);
     return decoded.ToArray();
 }
+TabTests.Run().GetAwaiter().GetResult();
 int count=0;
 void Check(bool v,string label) { if(!v) throw new Exception(label); count++; }
 {
@@ -25,13 +26,19 @@ void Reject(Action f) {
     throw new Exception("A guard failed");
 }
 foreach(var (ram,commit,video,expected) in new (long,long,double?,int)[]{
- (512,512,null,32),(600,900,1024,48),(800,4096,1024,96),(4096,600,1024,48),
- (16384,16384,8192,4000),(65536,65536,32000,8192),(4096,8192,256,128),(4096,8192,null,256)})
+ (512,512,null,32),(600,900,1024,96),(800,4096,1024,208),(4096,600,1024,96),
+ (16384,16384,8192,4096),(65536,65536,32000,8192),(4096,8192,256,128),(4096,8192,null,256)})
     Check(GpuMemoryBudget.BufferMiB(ram,commit,video)==expected,"adaptive VRAM / host budget");
 foreach(var (ram,commit) in new (long,long)[]{(511,4096),(4096,511),(0,4096),(4096,0)})
     Reject(()=>GpuMemoryBudget.BufferMiB(ram,commit,1024));
 foreach(double video in new[]{double.NaN,double.PositiveInfinity,-1,0,64})
     Reject(()=>GpuMemoryBudget.BufferMiB(800,800,video));
+Check(GpuMemoryBudget.Budget(512,4000,1600,false,true)==(64,1),"dedicated low RAM");
+Check(GpuMemoryBudget.Budget(1000,512,1600,false,true)==(64,2),"commit reserve");
+Check(GpuMemoryBudget.Budget(800,2000,96,false,true)==(32,3),"video limit");
+Check(GpuMemoryBudget.Budget(512,4000,1600,true,true).Size==32,"keep UMA conservative");
+Check(GpuMemoryBudget.AfterDeviceMiB(416,4096,1600,false)==32,"post-device reserve");
+Reject(()=>GpuMemoryBudget.AfterDeviceMiB(415,4096,1600,false));
 GpuMemoryBudget.Check(256,256);
 Reject(()=>GpuMemoryBudget.Check(255,8192));
 Reject(()=>GpuMemoryBudget.Check(8192,255));

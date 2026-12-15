@@ -144,7 +144,7 @@ public unsafe sealed class OpenCl : IDisposable {
             int count=(int)Math.Min(card.Bytes/2/Size,budget/GpuMemoryBudget.SegmentMiB);
             if(count*GpuMemoryBudget.SegmentMiB<GpuMemoryBudget.MinMiB) throw new Stop("Недостаточно доступной видеопамяти.");
             for(int p=0;p<count;p++) {
-                if(p%8==0) checkMemory?.Invoke();
+                checkMemory?.Invoke();
                 nint buffer=clCreateBuffer(ctx,1,Size,null,&code); Check(code); pages.Add(buffer);
             }
             checkMemory?.Invoke();

@@ -224,9 +224,12 @@ sealed partial class MainForm : Form {
         try {
             if(launch.Pages!=null){
                 returnLink=launch.Pages.ReturnLink(saved!.Value);
-                using var browser=Process.Start(new ProcessStartInfo{FileName=returnLink,UseShellExecute=true});
                 submitted=true;
-                Send(new{type="transfer",state="browser"});
+                Send(new{type="transfer",state="waitingTab"});
+                bool delivered=false;
+                try { delivered=await TabReturn.SendAsync(launch.Pages,returnLink,updateCancel.Token); }
+                catch(Exception e) when(e is OperationCanceledException or System.Net.Sockets.SocketException or IOException) {}
+                if(!IsDisposed)Send(new{type="transfer",state=delivered?"browser":"manualTab"});
             } else {
                 await bridge.Submit(assignment!,saved!.Value);submitted=true;Send(new{type="transfer",state="sent"});
             }
