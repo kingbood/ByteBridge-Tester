@@ -25,6 +25,17 @@ static class TabTests {
             catch(HttpRequestException){}
         }
         if(await Request("OPTIONS",site,"")!=""||await Request("GET",site,proof)!=hash||!await task)throw new Exception("tab return");
+        var buyer=PagesJob.Parse("bytebridge://order/gpu/"+id+"/"+key+"/1200/2/640")!;
+        var data=Encoding.UTF8.GetBytes("""{"rows":[["GPU","64","+3","67"]]}""");
+        byte[] nonce=RandomNumberGenerator.GetBytes(12),cipher=new byte[data.Length],tag=new byte[16];
+        using var aes=new AesGcm(Convert.FromHexString(key),16);
+        aes.Encrypt(nonce,data,cipher,tag,Encoding.UTF8.GetBytes("bb-compare-v1/"+hash));
+        string sealedCard=Convert.ToBase64String([..nonce,..cipher,..tag]);
+        if(buyer.Comparison(sealedCard,hash)==null||buyer.Comparison(sealedCard,hash+"X")!=null||
+            buyer.Comparison("not-base64",hash)!=null)throw new Exception("Card binding failed");
+        tag[0]^=1;
+        if(buyer.Comparison(Convert.ToBase64String([..nonce,..cipher,..tag]),hash)!=null)throw new Exception("Card authentication failed");
+        Console.WriteLine("Comparison authentication and report binding passed");
         Console.WriteLine("Original tab handoff, wrong origin, wrong job and preflight passed");
     }
 }

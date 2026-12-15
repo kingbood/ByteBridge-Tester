@@ -349,3 +349,20 @@ a.recovery-link{color:#1263bb!important;text-decoration:underline;text-underline
 .gpuModes input:checked+span{color:white;background:#126ac5;border-color:#126ac5}
 .gpuModes input:focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
 @media(max-width:500px){.gpuModes{grid-template-columns:1fr}.gpuModes span{display:flex;align-items:center;justify-content:space-between;padding:6px 12px}.gpuModes strong{margin:0}}
+
+.bc-card{--ink:#071c32;--paper:#2074bf;--type:#fff;--line-card:#ffffff55;box-sizing:border-box;width:100%;max-width:580px;margin:12px auto 18px;padding:clamp(12px,3vw,20px);background:var(--paper);color:var(--type);border:2px solid var(--ink);border-radius:20px;box-shadow:0 4px var(--ink);font:700 14px/1.35 Manrope,Arial,sans-serif;font-variant-numeric:tabular-nums;text-align:left;container-type:inline-size}
+.dark .bc-card,[data-theme=dark] .bc-card{--paper:#0e0e0f;--ink:#f7f1e7;--type:#f7f1e7;--line-card:#ffffff38}
+.bc-brand,.bc-label{font-size:11px;text-transform:uppercase;letter-spacing:.07em}
+.bc-logo{display:flex;align-items:baseline;gap:8px;line-height:1;margin:13px 0}
+.bc-logo span:first-child{font:400 clamp(27px,10cqw,52px)/1 Anton,Impact,sans-serif;letter-spacing:-.02em}
+.bc-logo span:last-child{font:700 clamp(17px,6.6cqw,34px)/1 "Pixelify Sans",monospace;letter-spacing:-.06em}
+.bc-status{border:1px solid var(--line-card);padding:11px 13px;border-radius:12px;font-size:clamp(16px,5cqw,22px);background:#0002}
+.bc-health,.bc-note{font-size:13px;font-weight:600;line-height:1.45}
+.bc-head,.bc-row{display:grid;grid-template-columns:1fr .95fr 1fr;align-items:center;gap:4px;overflow-wrap:anywhere;font-size:clamp(11px,3.55cqw,15px)}
+.bc-head{margin:16px 0 7px}
+.bc-mid{text-align:center;background:#001a3577;border-radius:7px;padding:4px 1px;color:#fff;font-size:.92em}
+.dark .bc-mid,[data-theme=dark] .bc-mid{background:#153252;color:#b9ddff}
+.bc-right{text-align:right}
+.bc-pair{border-top:1px solid var(--line-card);padding:6px 0}
+.bc-label{text-align:center;margin:0 0 3px;letter-spacing:.035em;font-weight:700}
+.bc-note{border-top:1px solid var(--line-card);margin-top:5px;padding-top:10px}

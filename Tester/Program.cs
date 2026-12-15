@@ -87,12 +87,17 @@ sealed class Bridge : IDisposable {
         pending=Checkpoint(a,seq++,batch.ToArray(),pending);
         batch.Clear();
     }
-    public async Task Submit(Assignment a,JsonElement report) {
+    public async Task<JsonElement?> Submit(Assignment a,JsonElement report) {
         var last=pending==null?a.Challenge:await pending;
         var data=JsonSerializer.SerializeToUtf8Bytes(new{a.Job,a.Challenge,report,last,seq},Wire.Opt);
         var signature=key.SignData(data,HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         using var resp=await client.PostAsJsonAsync("v1/reports",new{payload=Convert.ToBase64String(data),signature=Convert.ToBase64String(signature)});
         if(resp.StatusCode!=System.Net.HttpStatusCode.Created) throw new Stop("Сервер не подтвердил приём отчёта.");
+        if(a.Purpose=="recheck"&&a.Kind=="gpu"){
+            var body=await resp.Content.ReadFromJsonAsync<JsonElement>();
+            if(body.TryGetProperty("card",out var card))return card;
+        }
+        return null;
     }
     public void Dispose(){client.Dispose();key.Dispose();}
 }
@@ -229,12 +234,12 @@ sealed partial class MainForm : Form {
                 returnLink=launch.Pages.ReturnLink(saved!.Value);
                 submitted=true;
                 Send(new{type="transfer",state="waitingTab"});
-                bool delivered=false;
-                try { delivered=await TabReturn.SendAsync(launch.Pages,returnLink,updateCancel.Token); }
+                bool delivered=false;JsonElement? comparison=null;
+                try { delivered=await TabReturn.SendAsync(launch.Pages,returnLink,updateCancel.Token,value=>comparison=value); }
                 catch(Exception e) when(e is OperationCanceledException or System.Net.Sockets.SocketException or IOException) {}
-                if(!IsDisposed)Send(new{type="transfer",state=delivered?"browser":"manualTab"});
+                if(!IsDisposed)Send(new{type="transfer",state=delivered?"browser":"manualTab",comparison});
             } else {
-                await bridge.Submit(assignment!,saved!.Value);submitted=true;Send(new{type="transfer",state="sent"});
+                var card=await bridge.Submit(assignment!,saved!.Value);submitted=true;Send(new{type="transfer",state="sent",comparison=card});
             }
         }
         catch {Send(new{type="transfer",state="retry"});}

@@ -22,6 +22,19 @@ public sealed class PagesJob {
         Buyer=buyer;
         Id=id;Kind=kind;key=Convert.FromHexString(secret);
     }
+    internal System.Text.Json.JsonElement? Comparison(string token,string fragment){
+        try{
+            var data=Convert.FromBase64String(token);
+            if(data.Length<29||data.Length>5000)return null;
+            var plain=new byte[data.Length-28];
+            using var aes=new AesGcm(key,16);
+            aes.Decrypt(data.AsSpan(0,12),data.AsSpan(12,plain.Length),data.AsSpan(data.Length-16),plain,
+                Encoding.UTF8.GetBytes("bb-compare-v1/"+fragment));
+            var card=JsonSerializer.Deserialize<JsonElement>(plain);
+            if(card.ValueKind==JsonValueKind.Object&&card.TryGetProperty("rows",out var rows)&&rows.ValueKind==JsonValueKind.Array&&rows.GetArrayLength()<=20)return card;
+        }catch(Exception e)when(e is CryptographicException or JsonException or FormatException){}
+        return null;
+    }
     public static PagesJob? Parse(string arg) {
         const string fields=@"(?<kind>gpu|cpu|ram|ssd|hdd|mb){S}(?<id>[a-f0-9]{32}){S}(?<key>[a-f0-9]{64})(?:{S}(?<seconds>1200|1800){S}(?<modeId>[123]){S}(?<width>[1-9][0-9]{2,3}))?";
         var m=Regex.Match(arg,@"\A(?:bytebridge://(?<mode>pages|order)/"+fields.Replace("{S}","/")+@"/?|ByteBridge-(?<mode>pages|order)-"+fields.Replace("{S}","-")+@"(?: \(\d{1,3}\))?\.exe)\z",RegexOptions.CultureInvariant);

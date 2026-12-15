@@ -8,13 +8,15 @@ namespace ByteBridge;
 // Only the original job holder can request and decrypt the result.
 public static class TabReturn {
     public static int Port(string id)=>40000+Convert.ToInt32(id[..4],16)%8000;
-    public static async Task<bool> SendAsync(PagesJob job,string link,CancellationToken cancel){
+    public static async Task<bool> SendAsync(PagesJob job,string link,CancellationToken cancel,Action<System.Text.Json.JsonElement>? onCard=null){
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(cancel);
         lifetime.CancelAfter(TimeSpan.FromMinutes(3));
         var port=Port(job.Id);
         using var listener=new TcpListener(IPAddress.Loopback,port);
         listener.ExclusiveAddressUse=true;
         listener.Start(4);
+        bool delivered=false;
+        try{
         while(!lifetime.IsCancellationRequested){
             using var client=await listener.AcceptTcpClientAsync(lifetime.Token);
             using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -39,17 +41,33 @@ public static class TabReturn {
                 const string origin="https://kingbood.github.io";
                 async Task Deny()=>await stream.WriteAsync("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),request.Token);
                 if(!Exact("Host","127.0.0.1:"+port)||!Exact("Origin",origin)){await Deny();continue;}
-                bool preflight=lines[0]=="OPTIONS /bytebridge/result HTTP/1.1";
-                if(!preflight&&(lines[0]!="GET /bytebridge/result HTTP/1.1"||!Exact("X-ByteBridge-Job",job.ReturnProof))){await Deny();continue;}
-                string body=preflight?"":new Uri(link).Fragment;
+                string path=delivered?"/bytebridge/comparison":"/bytebridge/result";
+                bool preflight=lines[0]=="OPTIONS "+path+" HTTP/1.1";
+                string fragment=new Uri(link).Fragment;
+                System.Text.Json.JsonElement? card=null;
+                if(!preflight){
+                    if(lines[0]!="GET "+path+" HTTP/1.1"){await Deny();continue;}
+                    if(delivered){
+                        const string prefix="X-ByteBridge-Job:";
+                        var token=lines.FirstOrDefault(l=>l.StartsWith(prefix,StringComparison.OrdinalIgnoreCase));
+                        if(token==null||(card=job.Comparison(token[prefix.Length..].Trim(),fragment))==null){await Deny();continue;}
+                    }else if(!Exact("X-ByteBridge-Job",job.ReturnProof)){await Deny();continue;}
+                }
+                string body=preflight||delivered?"":fragment;
                 var response="HTTP/1.1 "+(preflight?"204 No Content":"200 OK")+"\r\n"+
                     "Access-Control-Allow-Origin: "+origin+"\r\nAccess-Control-Allow-Methods: GET\r\n"+
                     "Access-Control-Allow-Headers: X-ByteBridge-Job\r\nAccess-Control-Allow-Private-Network: true\r\n"+
                     "Cache-Control: no-store\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: "+body.Length+"\r\n\r\n"+body;
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(response),request.Token);
-                if(!preflight)return true;
+                if(!preflight){
+                    if(card.HasValue){onCard?.Invoke(card.Value);return true;}
+                    delivered=true;
+                    if(!job.Buyer||job.Kind!="gpu"||onCard==null)return true;
+                    lifetime.CancelAfter(TimeSpan.FromSeconds(15));
+                }
             }catch(Exception e)when(e is IOException or OperationCanceledException or SocketException){}
         }
-        return false;
+        }catch(OperationCanceledException)when(delivered){}
+        return delivered;
     }
 }

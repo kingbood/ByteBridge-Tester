@@ -500,6 +500,30 @@ function dxEvidence(r){
    details.filter(k=>f[k]).map(k=>'<p><b>'+esc(k.replace(/^(DX|Direct3D) · /,''))+'</b> '+esc(f[k])+'</p>').join('')+
    (f['DX · снимки']?'<button class="link" id="dxOpen">Открыть кадры</button><p>A и B — исходные кадры. В point.bmp отмечена первая проблемная точка. Снимки хранятся только на компьютере.</p>':'')+'</div>'
 }
+let comparisonCard=null
+function bbPassportView(h,data){
+ if(!data)return null
+ const el=(c,...children)=>h("div",{className:"bc-"+c},...children)
+ return el("card",
+   el("brand","BYTEBRIDGE / СВЕРКА GPU"),
+   el("logo",h("span",null,"HARDWARE"),h("span",null,"Passport")),
+   el("status",data.status,el("health",data.health)),
+   el("head",el("left","Продавец"),el("mid","Сверка"),el("right","Покупатель")),
+   ...data.rows.map(([label,left,mid,right])=>h("div",{className:"bc-pair",key:label},
+     el("label",label),el("row",el("left",left),el("mid",mid),el("right",right)))),
+   el("note","В центре показана разница относительно продавца. Температура, загрузка, размер буфера и скорость зависят от компьютера и охлаждения. Эти отличия сами по себе не означают подмену."))
+}
+
+function cardHtml(){
+ if(!comparisonCard||!conf.buyer||kind!=='gpu')return ''
+ const element=(tag,props,...children)=>{
+   const node=document.createElement(tag)
+   if(props?.className)node.className=props.className
+   node.append(...children)
+   return node
+ }
+ try{return bbPassportView(element,comparisonCard).outerHTML}catch{return ''}
+}
 function report(){
  const r=result
  const actions=[]
@@ -521,7 +545,7 @@ function report(){
  const level=r.severity==='review'?'<p>Оба кадра одинаковы. Одна точка нарушила правило модели. Проверка приостановлена без оценки. Сохраните отчёт и снимки для разбора. Автоматического продолжения нет.</p>':r.severity==='critical'?'<p>Нагрузка остановлена. Не повторяйте тест до выяснения причины. Оценка не выставлена.</p>':r.severity==='warning'?'<p>Проверка завершена с замечаниями. '+(r.results?.rateChangePct<=-5?'Скорость снизилась на '+esc(Math.abs(r.results.rateChangePct))+'%. ':'')+(r.missing?.length?'Список недоступных показателей есть в подробностях.':'')+'</p>':''
  const measured=kind==='gpu'&&r.results?.dxMode&&Number.isFinite(r.results.dxLoad)?'<p>Цель '+modeTargets[r.results.dxMode]+' · средняя загрузка '+esc(r.results.dxLoad)+'%'+(r.results.dxLoad<[0,40,70,90][r.results.dxMode]?' · ниже цели':'')+(r.results.dxCoolingSamples?' · срабатывало снижение нагрузки':'')+'</p>':''
  const memoryInfo=kind==='gpu'&&r.results?.vramBufferMiB&&r.results?.vramLimit?'<p>Буфер VRAM · '+esc(r.results.vramBufferMiB)+' МиБ. Ограничение — '+['','свободная ОЗУ','запас выделения Windows','доступная видеопамять','общая память или неизвестный бюджет','предел тестера','половина памяти OpenCL'][r.results.vramLimit]+'. Проверен только выделенный буфер.'+(r.results.vramLimit<=2?' Чтобы увеличить буфер, закройте лишние программы и вкладки до запуска. Оставьте вкладку объявления открытой.':'')+'</p>':''
- modal(title,summary+planInfo+measured+memoryInfo+level+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
+ modal(title,(incomplete?summary+cardHtml():cardHtml()+summary)+planInfo+measured+memoryInfo+level+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
    '<p>Результат относится к этой проверке и не гарантирует дальнейшую исправность.</p>',actions)
  dialog.classList.add('report')
  if(!demo){
@@ -554,9 +578,9 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'0.11.9')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'0.11.10')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
- modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'0.11.9')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'0.11.10')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
  <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{
@@ -651,15 +675,16 @@ function receive(m){
    render();break
   case 'done':
    if(dialog.open)dialog.close()
-   result=m.report;state='done';samples=result.samples||[];device=result
+   comparisonCard=null;result=m.report;state='done';samples=result.samples||[];device=result
    if(!demo&&result.state!=='completed'){paused=true;toggleMotion()}
    render()
    if(!demo||kind==='mb')report()
    break
   case 'transfer':
+   if(m.comparison)comparisonCard=m.comparison
    transfer=m.state;render()
    if(dialog.open&&dialog.classList.contains('report')&&result){
-     const scroll=$('content').scrollTop,opened=[...$('content').querySelectorAll('details')].map(d=>d.open)
+     const scroll=m.comparison?0:$('content').scrollTop,opened=[...$('content').querySelectorAll('details')].map(d=>d.open)
      report()
      $('content').querySelectorAll('details').forEach((d,i)=>d.open=opened[i])
      $('content').scrollTop=scroll
