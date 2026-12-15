@@ -188,10 +188,17 @@ sealed partial class MainForm : Form {
                     // Open only the interactive Windows dialog. Never request a reboot.
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mdsched.exe")){UseShellExecute=true})?.Dispose();
                     break;
+                case "scenario" when initialized&&!busy&&!submitted&&!checking&&!booting:
+                    await StartScenario(m);
+                    break;
+                case "scenarioSelect" when LocalOnly&&!busy&&scenarioFile!=null:
+                    int reportIndex=m.GetProperty("index").GetInt32();
+                    if((uint)reportIndex<scenarioReports.Count)saved=scenarioReports[reportIndex];
+                    break;
                 case "start" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     inspector?.Cancel();
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-                    if(plan==null||(BuyerGpu&&plan!=SellerPlan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
+                    if(plan==null||plan.Scenario||plan.LocalSensors||(BuyerGpu&&plan!=SellerPlan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
                         (plan.Combined&&(!LocalOnly||!m.TryGetProperty("combinedConsent",out var confirmBoth)||confirmBoth.ValueKind!=JsonValueKind.True||m.GetProperty("share").GetBoolean()))||
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
                         (plan.Extended&&(!LocalOnly||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
@@ -199,6 +206,8 @@ sealed partial class MainForm : Form {
                         (launch.Pages!=null&&(plan.Kind!=launch.Pages.Kind||(plan.Kind!="gpu"&&plan.Seconds!=launch.Pages.Seconds)||!m.GetProperty("share").GetBoolean()))||
                         (launch.Ticket!=null&&(assignment==null||plan.Kind!=assignment.Kind||(plan.Kind!="gpu"&&plan.Seconds!=assignment.Seconds)||!m.GetProperty("share").GetBoolean())))
                         throw new Stop("Параметры задания не совпали.");
+                    if(LocalOnly&&plan.Kind=="mb")plan=plan with{LocalSensors=true};
+                    scenarioFile=null;scenarioReports.Clear();
                     busy=true;saved=null;returnLink=null;
                     try {if(await DrainInspector())await Run(plan); else Send(new{type="cancelled"});} finally {busy=false;}
                     break;
@@ -206,7 +215,7 @@ sealed partial class MainForm : Form {
                     waiting=false;
                     worker.StandardInput.WriteLine(m.GetProperty("index").GetInt32());
                     break;
-                case "cancel": inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
+                case "cancel": scenarioCancel?.Cancel();inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
                 case "copyReturn" when returnLink!=null:
                     Clipboard.SetText(returnLink);
                     Send(new{type="transfer",state="copied"});break;
@@ -220,10 +229,12 @@ sealed partial class MainForm : Form {
                         else Send(new{type="problem",reason="Папка со снимками недоступна."});
                     }
                     break;
-                case "save" when saved.HasValue:
+                case "saveScenario" when LocalOnly&&!busy&&scenarioFile!=null:
+                case "save" when !busy&&saved.HasValue:
+                    var export=m.GetProperty("action").GetString()=="saveScenario"?scenarioFile:saved;
                     using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
                         if(dialog.ShowDialog(this)==DialogResult.OK)
-                            try { await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(saved.Value,new JsonSerializerOptions{WriteIndented=true})); }
+                            try { await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(export!.Value,new JsonSerializerOptions{WriteIndented=true})); }
                             catch(Exception error) when (error is IOException or UnauthorizedAccessException) {
                                 throw new Stop("Не удалось сохранить файл отчёта. "+error.GetType().Name);
                             }
@@ -276,7 +287,7 @@ sealed partial class MainForm : Form {
                 string? line;
                 try {line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:loading?5:45));}
                 catch(TimeoutException) {throw new Stop(waiting?"Время выбора устройства истекло.":"Процесс перестал отвечать. Нагрузка остановлена.");}
-                if(worker==null) {Send(new{type="cancelled"});return;}
+                if(worker==null) {if(!plan.Scenario)Send(new{type="cancelled"});return;}
                 if(line==null||line.Length>3_000_000) throw new Stop("Диагностика прервалась без отчёта.");
                 using var packet=JsonDocument.Parse(line);
                 var message=packet.RootElement;
@@ -290,9 +301,10 @@ sealed partial class MainForm : Form {
                 if(start.Elapsed.TotalSeconds>plan.Seconds+300) throw new Stop("Превышено время проверки.");
                 if(type=="done") {
                     saved=message.GetProperty("report").Clone();
-                    Send(message);
+                    if(!plan.Scenario)Send(message);
                     break;
                 }
+                if(plan.Scenario&&type=="problem")throw new Stop(message.GetProperty("reason").GetString()??"Диагностика прервалась без отчёта.");
                 Send(message);
                 if(type=="problem") return;
             }
@@ -306,9 +318,9 @@ sealed partial class MainForm : Form {
             journal.Interrupt(reason,code);
             if(partial==null)throw;
             saved=JsonSerializer.SerializeToElement(partial,Wire.Opt);
-            Send(new{type="done",report=saved});
+            if(!plan.Scenario)Send(new{type="done",report=saved});
         } finally {waiting=false; StopWorker();currentLog=null;}
-        if((assignment!=null||launch.Pages!=null)&&saved.HasValue) await Upload();
+        if(!plan.Scenario&&!plan.LocalSensors&&(assignment!=null||launch.Pages!=null)&&saved.HasValue) await Upload();
     }
 }
 

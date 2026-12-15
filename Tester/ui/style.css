@@ -372,3 +372,8 @@ a.recovery-link{color:#1263bb!important;text-decoration:underline;text-underline
 .bc-card .bc-title{margin:18px 0 8px;font-size:17px;font-weight:800}
 .bc-card .bc-group .bc-label{overflow-wrap:anywhere;letter-spacing:0;text-transform:none;font-size:13px;font-weight:600}
 .bc-group .bc-row{font-size:clamp(11px,3.35cqw,14px)}
+#dialog .scenarioRow{width:100%;padding:14px 4px;justify-content:space-between;text-align:left;gap:12px;border-radius:0;border-bottom:1px solid var(--line);white-space:normal;overflow-wrap:anywhere}
+.scenarioRow small{display:block;color:var(--muted);font-weight:550;margin-top:3px}
+.scenarioRow b{text-align:right;font-size:13px}
+.scenarioRow b.ok{color:var(--green)}
+.scenarioRow b.failed{color:var(--red)}

@@ -85,6 +85,24 @@ static class InventoryTests {
         Check(Inventory.ZoneTemperature(315,0,now-90000000,now)==null&&Inventory.ZoneTemperature(315,0,now+20000000,now)==null,"stale or future zone");
         Check(Inventory.SensorFresh(TimeSpan.FromSeconds(24),true)&&!Inventory.SensorFresh(TimeSpan.FromSeconds(24),false),"slow SMART cadence");
         Check(!Inventory.SensorFresh(TimeSpan.FromSeconds(-3),true),"future sensor");
+        Check(Inventory.ZoneTimestampValid(now-80000000,now)&&!Inventory.ZoneTimestampValid(0,now),"ACPI expiry boundary");
+        Check(Inventory.CimSensor(2,2,-1,0,415)==("°C",41.5),"CIM Celsius tenths");
+        Check(Inventory.CimSensor(2,3,0,0,104)==("°C",40d),"CIM Fahrenheit");
+        Check(Inventory.CimSensor(2,4,-2,0,31515) is ("°C",var c)&&Math.Abs(c-42)<1e-6,"CIM Kelvin");
+        Check(Inventory.CimSensor(3,5,-3,0,12000)==("В",12d),"CIM mV");
+        Check(Inventory.CimSensor(5,19,0,0,1870)==("об/мин",1870d),"CIM RPM");
+        Check(Inventory.CimSensor(5,19,0,3,250)==null,"not RPM per second");
+        Check(Inventory.CimSensor(5,65,0,0,85)==null,"reject duty cycle");
+        Check(Inventory.CimSensor(2,5,0,0,12)==null,"conflicting voltage and temperature");
+        Check(Inventory.CimSensor(3,5,-6,0,65535)==null&&Inventory.CimSensor(5,19,0,0,0)==null,"sentinel values");
+        Check(Inventory.CimSensor(3,5,-99,0,1e10)==null&&Inventory.CimSensor(3,5,0,0,double.NaN)==null,"bad scales");
+        Check(Inventory.PublishedBoardUnit("/lpc/chip/0","Fan",1900)=="об/мин","published tachometer");
+        Check(Inventory.PublishedBoardUnit("/motherboard","Temperature",91)=="°C","published board temperature");
+        Check(Inventory.PublishedBoardUnit("/ec/0","Voltage",1.24)=="В","published EC rail");
+        Check(Inventory.PublishedBoardUnit("/gpu-nvidia/0","Fan",1720)==null&&
+              Inventory.PublishedBoardUnit("/lpc/chip","Control",60)==null,"no GPU duplicates or fan controls");
+        Check(!Inventory.BoardValueValid("об/мин",0)&&!Inventory.BoardValueValid("об/мин",65535)&&
+              !Inventory.BoardValueValid("В",double.PositiveInfinity)&&!Inventory.BoardValueValid("°C",-273.15),"unavailable channels");
         Check(facts["Процессор · Ядер"]=="2","physical cores");
         Check(facts["Процессор · Кэш L2"]=="2 × 256 КиБ"&&facts["Процессор · Кэш L3"]=="3 МиБ","per-core and shared cache instances");
         Console.WriteLine($"{n} local inventory checks passed");

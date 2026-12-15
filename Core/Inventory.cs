@@ -212,9 +212,10 @@ public static class Inventory {
 
     // Windows Thermal Zone Information reports kelvins and, if available,
     // tenths of a kelvin. Its system timestamp is a UTC FILETIME.
+    public static bool ZoneTimestampValid(long timestamp,long now)=>
+        timestamp>0&&now>0&&timestamp-now<=TimeSpan.TicksPerSecond&&now-timestamp<=8*TimeSpan.TicksPerSecond;
     public static double? ZoneTemperature(ulong kelvin,ulong tenths,long timestamp,long now){
-        if(timestamp<=0||now<=0||timestamp>now+TimeSpan.TicksPerSecond||
-            now-timestamp>TimeSpan.FromSeconds(8).Ticks)return null;
+        if(!ZoneTimestampValid(timestamp,now))return null;
         if(kelvin!=0&&tenths!=0&&Math.Abs(kelvin-tenths/10d)>1)return null;
         double c=(tenths!=0?tenths/10d:kelvin)-273.15;
         return c is >0 and <150?Math.Round(c,2):null;
@@ -222,4 +223,37 @@ public static class Inventory {
 
     public static bool SensorFresh(TimeSpan age,bool disk)=>
         age.TotalSeconds>=-1&&age.TotalSeconds<=(disk?30:10);
+
+    // Display filters only. Some WMI publishers encode an unavailable
+    // reading as zero, including fans; never infer a stopped fan from this.
+    public static bool BoardValueValid(string unit,double value)=>unit switch {
+        "°C"=>value is >0 and <150,
+        "В"=>value is >=0.01 and <=60,
+        "об/мин"=>value is >0 and <=40000,
+        _=>false
+    };
+
+    // DMTF CIM_NumericSensor stores CurrentReading in BaseUnits × 10^UnitModifier.
+    // Require compatible sensor type AND unit. A duty cycle or requested fan
+    // speed must never be shown as the tachometer's measured RPM.
+    public static (string Unit,double Value)? CimSensor(int type,int units,int modifier,int rate,double raw){
+        if(rate!=0||modifier is < -12 or >12||!double.IsFinite(raw)||
+            raw is <=0 or >=int.MaxValue or 65535)return null;
+        double v=raw*Math.Pow(10,modifier);
+        (string unit,double number)=(type,units) switch {
+            (2,2)=>("°C",v), (2,3)=>("°C",(v-32)*5/9), (2,4)=>("°C",v-273.15),
+            (3,5)=>("В",v), (5,19)=>("об/мин",v),
+            _=>("",0d)
+        };
+        return BoardValueValid(unit,number)?(unit,number):null;
+    }
+
+    public static string? PublishedBoardUnit(string parent,string type,double value){
+        if(!parent.StartsWith("/lpc/",StringComparison.OrdinalIgnoreCase)&&
+           !parent.StartsWith("/motherboard/",StringComparison.OrdinalIgnoreCase)&&
+           !parent.StartsWith("/ec/",StringComparison.OrdinalIgnoreCase)&&
+           !parent.Equals("/motherboard",StringComparison.OrdinalIgnoreCase))return null;
+        string unit=type switch {"Fan"=>"об/мин","Temperature"=>"°C","Voltage"=>"В",_=>""};
+        return BoardValueValid(unit,value)?unit:null;
+    }
 }

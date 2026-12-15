@@ -20,6 +20,7 @@ public static class Diagnostics {
             if(seconds is >0 and <=3) timing[prior.Phase]=timing.GetValueOrDefault(prior.Phase)+seconds;
         }
         foreach(var p in timing) values.TryAdd(p.Key+"Sec",Math.Round(p.Value,3));
+        GpuLoadEvidence.Summarize(r);
 
         var rows=r.Samples.Where(s=>s.Phase!="idle" && s.Temp.HasValue).ToArray();
         if(rows.Length==0)return;

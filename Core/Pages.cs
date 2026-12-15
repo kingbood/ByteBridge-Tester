@@ -83,7 +83,9 @@ public sealed class PagesJob {
     static readonly JsonSerializerOptions Compact=new(JsonSerializerDefaults.Web){Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping};
     public string ReturnLink(JsonElement r) {
         Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-        if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||(Kind!="gpu"&&plan.Seconds!=Seconds)||!plan.Valid())throw new Stop("Неверное задание.");
+        if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||plan.Scenario||plan.LocalSensors||
+           plan.CpuProfile!=null||plan.CpuThreads!=0||(Kind!="gpu"&&plan.Seconds!=Seconds)||!plan.Valid())
+            throw new Stop("Неверное задание.");
         var peaks=new Dictionary<string,double>();
         foreach(var sample in r.GetProperty("samples").EnumerateArray()) {
             foreach(var k in Channels) {

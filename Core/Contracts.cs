@@ -10,6 +10,14 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
         ["ssd"]=[60], ["hdd"]=[120], ["mb"]=[0]
     };
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LocalSensors {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Scenario {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int CpuThreads {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CpuProfile {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Combined {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool DxProbe {get;init;}
@@ -21,9 +29,18 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int GpuMode {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] public int SelectedMode=>GpuMode==0?1:GpuMode;
-    public bool Valid() => Combined ? Kind=="gpu"&&Seconds==60&&!Write&&!Extended&&!DxProbe&&GpuMode==0&&RenderWidth==0 :
+    public bool Valid() {
+        if(LocalSensors&&(Kind!="mb"||Scenario))return false;
+        if(Scenario&&(DxProbe||Write||Extended))return false;
+        if(CpuThreads!=0||CpuProfile!=null) {
+            if(!Scenario||Kind!="cpu"||CpuThreads<0||CpuThreads>CpuProfiles.MaxThreads||
+                CpuProfile is not ("auto" or "fpu" or "avx" or "avx2" or "avx512"))return false;
+        }
+        if(Scenario&&Kind=="cpu"&&CpuProfile==null)return false;
+        return Combined ? Kind=="gpu"&&Seconds==60&&!Write&&!Extended&&!DxProbe&&GpuMode==0&&RenderWidth==0 :
         (GpuMode==0||Kind=="gpu"&&!DxProbe&&GpuMode is >=1 and <=3) && (RenderWidth==0||Kind=="gpu"&&!DxProbe&&RenderWidths.Contains(RenderWidth)) && (DxProbe ? Kind=="gpu"&&Seconds==0&&!Write&&!Extended : Kind != null && Options.TryGetValue(Kind,out var list) &&
         (Extended ? (Kind is "ssd" or "hdd") && Seconds==3600 && !Write : list.Contains(Seconds) && (!Write || Kind=="ssd")));
+    }
 }
 public record Launch(string? Ticket, string? Local, PagesJob? Pages=null) {
     public static Launch Parse(string[] args) {
@@ -120,7 +137,7 @@ public class Report(Plan plan) {
         if(Model!="") {
             string key=Plan.Kind+"|"+Vendor+"|"+Model;
             if(UnitHash!=null) DeviceId=Wire.Hash(key+"|"+UnitHash);
-            Configuration=Wire.Hash(key+"|"+Wire.Json(Facts.OrderBy(x=>x.Key,StringComparer.Ordinal)));
+            Configuration=Wire.Hash(key+"|"+Wire.Json(Facts.Where(x=>!BoardSensorReport.IsReading(x.Key)).OrderBy(x=>x.Key,StringComparer.Ordinal)));
         }
         Snapshot=Wire.Hash(Wire.Json(new{State,Started,Finished,Samples,Results,Errors,Passes}));
     }

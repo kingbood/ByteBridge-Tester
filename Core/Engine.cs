@@ -25,12 +25,19 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         double? rate=null;
         string? measuredPhase=null;
         var durations=new Dictionary<string,double>();
+        double coolingSeconds=0;
         string? durationKey=null,lastPhase=null;
         void Account(string phase,double begin) {
             // Include cooling pauses in each phase but exclude sensor reads.
             if(phase!=lastPhase) { lastPhase=phase;durationKey=phase+"Sec"; }
             var end=clock.Elapsed.TotalSeconds;
             durations[phase]=durations.GetValueOrDefault(phase)+(end-begin);
+            // Time the governor state that applied during this work/sleep
+            // slice. Sensor polling and other phases are outside the timer.
+            if(phase=="render"&&control!=null) {
+                if(control.Cooling)coolingSeconds+=end-begin;
+                report.Results["dxCoolingSec"]=Math.Floor(coolingSeconds*100)/100;
+            }
             report.Elapsed=Math.Round(end,3);
             report.Results[durationKey!]=Math.Round(durations[phase],6);
         }

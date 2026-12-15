@@ -1,0 +1,83 @@
+using ByteBridge;
+
+static class GpuLoadTests {
+    public static void Run() {
+        int checks=0;
+        void Check(bool success,string label) {
+            if(!success)throw new InvalidOperationException("GPU load evidence: "+label);
+            checks++;
+        }
+        static Sample At(double t,double? load,string phase="render")=>new(t,phase,Temp:55,Load:load);
+        static Report Read(int mode,params Sample[] samples) {
+            var report=new Report(new Plan("gpu",1200){GpuMode=mode});
+            report.Samples.AddRange(samples);
+            Diagnostics.Summarize(report);
+            return report;
+        }
+
+        var m=Read(3,At(0,100,"stress"),At(1,90),At(1.25,95),At(3.25,99),At(4,89),
+            At(4.5,91),At(5,94),At(6,100,"warmVram")).Results;
+        Check(m["dxObservedSec"]==4&&m["dxHighSec"]==2.75,"variable time weights, only render");
+        Check(m["dxLongestHighSec"]==2.25&&m["dxTargetSec"]==.75,"above target still counts as high");
+        Check(m["dxLoad"]==93,"preserve the unweighted legacy mean");
+        Check(!m.ContainsKey("dxCoolingSec"),"no invented thermal state");
+        Check(Read(1,At(0,40),At(1,60)).Results["dxTargetSec"]==1,"gentle bounds inclusive");
+        Check(Read(2,At(0,70),At(1,85)).Results["dxTargetSec"]==1,"standard bounds inclusive");
+        Check(Read(3,At(0,90),At(1,95)).Results["dxTargetSec"]==1,"intensive bounds inclusive");
+        Check(Read(0,At(0,0),At(1,0)).Results["dxHighSec"]==0,"measured zero is data");
+        Check(!Read(1,At(0,null),At(1,91),At(2,null)).Results.ContainsKey("dxObservedSec"),"isolated sample");
+
+        foreach(var gap in new[]{At(2,null),At(2,double.NaN),At(2,double.PositiveInfinity),At(2,-1),
+                                  At(2,100.1),At(2,98,"stress"),At(2,98,"idle"),At(double.NaN,98)}) {
+            var broken=Read(3,At(0,98),At(1,98),gap,At(3,98),At(4,98)).Results;
+            Check(broken["dxObservedSec"]==2&&broken["dxLongestHighSec"]==1,"missing observation breaks streak");
+        }
+        var jitter=Read(3,At(400.111,91),At(402.111,92),At(404.112,94),At(405.112,93)).Results;
+        Check(jitter["dxObservedSec"]==3&&jitter["dxLongestHighSec"]==2,"2.000 accepted, 2.001 rejected");
+        var duplicate=Read(3,At(0,98),At(1,98),At(1,98),At(2,98)).Results;
+        Check(duplicate["dxObservedSec"]==2&&duplicate["dxLongestHighSec"]==1,"duplicate resets streak");
+        var rewind=Read(3,At(0,98),At(1,98),At(.3,98),At(.8,98),At(1,98),At(2,98)).Results;
+        Check(rewind["dxHighSec"]==2&&rewind["dxLongestHighSec"]==1,"clock rewind cannot add busy time");
+        var shortRun=Read(3,Enumerable.Range(0,61).Select(i=>At(i==60?59.999:i,90)).ToArray());
+        Check(shortRun.Results["dxLongestHighSec"]==59.99,"never round up to a certificate threshold");
+        foreach(var plan in new[]{new Plan("gpu",0){DxProbe=true},new Plan("gpu",60){Combined=true},new Plan("cpu",900)}) {
+            var other=new Report(plan);
+            other.Samples.AddRange([At(0,95),At(1,95)]);
+            Diagnostics.Summarize(other);
+            Check(!other.Results.ContainsKey("dxHighSec"),"exclude other plans");
+        }
+
+        foreach(int duration in new[]{1200,1800}) {
+            int scheduled=RenderControl.Schedule(duration).Render;
+            var report=new Report(new Plan("gpu",duration){GpuMode=3});
+            for(int i=0;i<=scheduled*9/10;i++)report.Samples.Add(At(i,i<=scheduled*8/10?92:72));
+            report.Finish("completed","");
+            Check(GpuLoadEvidence.Sustained(report),"planned coverage and high thresholds");
+            report.State="incomplete";
+            Check(!GpuLoadEvidence.Sustained(report),"interrupted run is never certified");
+            report.State="completed";
+            foreach(var (key,threshold) in new[]{("dxObservedSec",scheduled*.9),("dxHighSec",scheduled*.8),("dxLongestHighSec",60d)}) {
+                var previous=report.Results[key];
+                report.Results[key]=threshold-.01;
+                Check(!GpuLoadEvidence.Sustained(report),key+" below threshold");
+                report.Results[key]=previous;
+            }
+        }
+
+        // Exercise the real timing hook with a synthetic one-step workload.
+        // It must account for the final bounded step even if the run is stopped.
+        foreach(bool warm in new[]{false,true}) {
+            var report=new Report(new Plan("gpu",1200));
+            var engine=new Engine(report,_=>{},()=>{});
+            try {
+                engine.Run(()=>new Sample(0,"",Temp:warm?69:48,Load:45),80,_=>"render",_=>{
+                    Thread.Sleep(25);
+                    throw new OperationCanceledException();
+                });
+            } catch(OperationCanceledException){}
+            double cooling=report.Results["dxCoolingSec"];
+            Check((warm?cooling>0:cooling==0)&&cooling<=report.Results["renderSec"],"actual controller time");
+        }
+        Console.WriteLine($"{checks} GPU load evidence checks passed");
+    }
+}

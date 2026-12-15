@@ -9,6 +9,8 @@ static class PassportTests {
         var metrics=new Dictionary<string,Dictionary<string,double>> {
             ["gpu"]=new(){["hotspotStopC"]=86,["vramStopC"]=82,["vramRetentionRounds"]=48,["vramHostCoverageKiB"]=16384,
                 ["vramAddressRounds"]=32,["vramWalkingRounds"]=24,
+                ["dxObservedSec"]=598.93,["dxHighSec"]=530.41,["dxLongestHighSec"]=218.35,
+                ["dxTargetSec"]=405.24,["dxCoolingSec"]=27.08,
                 ["gpuComputeUnits"]=24,["gpuPcieMaxGen"]=4,["gpuPcieMaxWidth"]=16,
                 ["gpuPciePeakGen"]=3,["gpuPciePeakWidth"]=8,["gpuMemoryBusBits"]=192,["gpuVramPeakUsedMiB"]=7204.35,
                 ["gpuMemoryBusyPeakPct"]=99,["gpuCorePeakMv"]=1087.25},
@@ -64,10 +66,20 @@ static class PassportTests {
         // delivered as expandable groups in the same authenticated packet.
         var buyer=PagesJob.Parse($"bytebridge://order/gpu/{id}/{Convert.ToHexStringLower(key)}/1800/3/3840")!;
         foreach(var job in new[]{buyer,PagesJob.Parse($"bytebridge://pages/gpu/{id}/{Convert.ToHexStringLower(key)}")!}){
-            var combined=new Report(new Plan("gpu",60){Combined=true}){Finished=DateTimeOffset.UtcNow};
+            Reject(job,new Plan("gpu",60){Combined=true});
+            Reject(job,new Plan("gpu",1200){Scenario=true});
+        }
+        var cpu=PagesJob.Parse($"bytebridge://pages/cpu/{id}/{Convert.ToHexStringLower(key)}")!;
+        Reject(cpu,new Plan("cpu",900){Scenario=true,CpuProfile="auto",CpuThreads=1});
+        Reject(cpu,new Plan("cpu",900){CpuProfile="avx2"});
+        Reject(cpu,new Plan("cpu",900){CpuThreads=1});
+        var mb=PagesJob.Parse($"bytebridge://pages/mb/{id}/{Convert.ToHexStringLower(key)}")!;
+        Reject(mb,new Plan("mb",0){LocalSensors=true});
+        static void Reject(PagesJob job,Plan plan){
+            var report=new Report(plan){Finished=DateTimeOffset.UtcNow};
             try{
-                job.ReturnLink(JsonSerializer.SerializeToElement(combined,Wire.Opt));
-                throw new Exception("Local combined diagnostic escaped into a marketplace passport");
+                job.ReturnLink(JsonSerializer.SerializeToElement(report,Wire.Opt));
+                throw new Exception("Local-only diagnostic escaped into a marketplace passport");
             }catch(Stop){}
         }
         var detail=Enumerable.Range(1,130).Select(i=>new[]{"GPU "+i,"42","0 %","42"}).ToArray();

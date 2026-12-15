@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Management;
 using System.Text;
 using System.Text.Json;
 using LibreHardwareMonitor.Hardware;
@@ -109,58 +108,13 @@ internal static class Inspector {
         return !stale&&rows.Count>before && (temperature||isBattery||hw.HardwareType==HardwareType.Storage);
     }
 
-    // Board temperatures reported through Windows performance counters.
-    // No Super I/O probing, EC transactions or firmware control methods.
-    sealed class Zones {
-        readonly Dictionary<string,int> names=new(StringComparer.OrdinalIgnoreCase);
-        readonly List<(int Key,ulong Kelvin,ulong Tenths,long Timestamp)> values=[];
-        TimeSpan next;
-        public bool Read(List<Channel> rows,TimeSpan elapsed){
-            if(elapsed>=next){
-                next=elapsed+TimeSpan.FromSeconds(4);
-                values.Clear();
-                try {
-                    using var search=new ManagementObjectSearcher(@"root\cimv2",
-                        "SELECT * FROM Win32_PerfRawData_Counters_ThermalZoneInformation");
-                    search.Options.Timeout=TimeSpan.FromSeconds(1);
-                    using var result=search.Get();
-                    foreach(ManagementObject row in result)using(row){
-                        string name=Inventory.Clean(row["Name"]?.ToString());
-                        if(name==""||name=="_Total")continue;
-                        if(!names.ContainsKey(name)&&names.Count<16)names.Add(name,names.Count+1);
-                        if(!names.TryGetValue(name,out int key))continue;
-                        ulong ReadNumber(string property){
-                            foreach(PropertyData p in row.Properties)
-                                if(p.Name.Equals(property,StringComparison.OrdinalIgnoreCase)&&ulong.TryParse(p.Value?.ToString(),out var n))return n;
-                            return 0;
-                        }
-                        values.Add((key,ReadNumber("Temperature"),ReadNumber("HighPrecisionTemperature"),(long)ReadNumber("Timestamp_Sys100NS")));
-                        if(values.Count>=32)break;
-                    }
-                    if(values.Count==0)next=elapsed+TimeSpan.FromMinutes(1);
-                } catch(Exception){
-                    values.Clear();
-                    next=elapsed+TimeSpan.FromMinutes(1);
-                }
-            }
-            bool valid=true;
-            long now=DateTime.UtcNow.ToFileTimeUtc();
-            foreach(var item in values){
-                var c=Inventory.ZoneTemperature(item.Kelvin,item.Tenths,item.Timestamp,now);
-                if(!c.HasValue){valid=false;continue;}
-                rows.Add(new($"acpi-{item.Key}","Тепловые зоны ACPI",$"Зона {item.Key} по Windows","°C",c.Value));
-            }
-            return valid;
-        }
-    }
-
     static void Observe(StreamReader input,StreamWriter output) {
         var pc=new Computer();
         try {
             var complete=OpenSensors(pc);
             var timer=Stopwatch.StartNew();
             var failedDisks=new Dictionary<IHardware,TimeSpan>();
-            var zones=new Zones();
+            var board=new BoardSensors();
             var identities=new Dictionary<string,(string Source,string Label,string Unit)>();
             var batteries=new Dictionary<IHardware,int>();
             do {
@@ -171,7 +125,8 @@ internal static class Inspector {
                     rows.Add(new("ram-used","Оперативная память","Занято","%",100d*(ram.TotalMiB-ram.AvailableMiB)/ram.TotalMiB));
                     rows.Add(new("ram-free","Оперативная память","Доступно","МиБ",ram.AvailableMiB));
                 } else partial=true;
-                if(!zones.Read(rows,timer.Elapsed))partial=true;
+                foreach(var sensor in board.Poll())
+                    rows.Add(new(sensor.Id,sensor.Source,sensor.Label,sensor.Unit,sensor.Value));
 
                 IList<IHardware> devices;
                 try {devices=pc.Hardware;} catch(Exception){devices=[];}

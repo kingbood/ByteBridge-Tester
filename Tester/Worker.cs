@@ -189,6 +189,7 @@ internal sealed partial class Worker(Report r) {
         r.Field("Слоты RAM по SMBIOS",Optional("SELECT MemoryDevices FROM Win32_PhysicalMemoryArray WHERE Use=3").FirstOrDefault()?.Get("MemoryDevices"));
         r.Field("Установлено модулей",Rows("SELECT DeviceLocator FROM Win32_PhysicalMemory").Count);
         Identify();
+        BoardSensorReport.Collect(r,()=>BoardSensors.Snapshot());
         var rows=Rows("SELECT Name,PNPClass,DeviceID,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE Present=True");
         void Group(string key,Func<Row,bool> predicate) {
             var list=rows.Where(predicate).ToArray();

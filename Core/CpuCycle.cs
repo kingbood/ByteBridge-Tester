@@ -7,6 +7,7 @@ namespace ByteBridge;
 // sensor polling, heat limits and cooling between batches.
 internal sealed class CpuCycle {
     readonly Report report;
+    readonly CpuStage? requested;
     readonly int n;
     readonly byte[][] blocks, hashes;
     readonly CpuMatrix[] matrices;
@@ -17,8 +18,12 @@ internal sealed class CpuCycle {
 
     public CpuCycle(Report report) {
         this.report=report;
+        requested=CpuProfiles.Resolve(report.Plan.CpuProfile);
+        int max=CpuProfiles.MaxThreads;
+        if(report.Plan.CpuThreads<0 || report.Plan.CpuThreads>max)
+            throw new Stop($"Выберите от 1 до {max} потоков CPU или автоматический режим.");
         benchStart=report.Plan.Seconds*.8;
-        n=Math.Clamp(Environment.ProcessorCount-1,1,32);
+        n=report.Plan.CpuThreads==0?max:report.Plan.CpuThreads;
         blocks=Enumerable.Range(0,n).Select(Patterns.Block).ToArray();
         hashes=blocks.Select(b=>SHA256.HashData(b)).ToArray();
         matrices=Enumerable.Range(0,n).Select(i=>new CpuMatrix(i)).ToArray();
@@ -28,7 +33,7 @@ internal sealed class CpuCycle {
         report.Results["cpuVectorErrors"]=0;
         foreach(var stage in Enum.GetValues<CpuStage>()){
             report.Results[CpuVectors.Metric(stage)]=0;
-            if(!CpuVectors.Supported(stage))
+            if(requested==null&&!CpuVectors.Supported(stage))
                 report.Miss($"{CpuVectors.Name(stage)} · недоступно для процессора или ОС");
         }
     }
@@ -44,7 +49,7 @@ internal sealed class CpuCycle {
             throw new Stop("Нет свежей температуры CPU.",protection:true);
         limit=Math.Min(limit,Guard.Limit("cpu"));
         Guard.Check(sample,limit);
-        var stage=CpuVectors.Select(t,benchStart,limit-sample.Temp!.Value);
+        var stage=CpuVectors.Select(t,benchStart,limit-sample.Temp!.Value,requested);
         int vectorErrors=0,vectorSkipped=0;
         int errors=0,floatErrors=0,integerErrors=0,fp64Errors=0,fp64Skipped=0;
         // Keep the final SHA throughput measurement comparable to older runs.
@@ -111,9 +116,19 @@ internal sealed class CpuCycle {
     }
     public void Finish() {
         if(time==0) throw new Stop("Нет измерений SHA-256.");
-        foreach(var stage in CpuVectors.Available)
+        bool checkedAny=false;
+        foreach(var stage in CpuVectors.Available){
+            if(requested!=null && requested!=stage)continue;
             if(report.Results[CpuVectors.Metric(stage)]==0)
                 report.Miss($"{CpuVectors.Name(stage)} · недостаточно температурного запаса или времени");
+            else checkedAny=true;
+        }
+        // A custom run may not claim success based solely on SHA or matrices.
+        // Preserve the original completion rules for unmodified site plans.
+        if(!checkedAny && report.Plan.Scenario){
+            string name=requested is CpuStage chosen?CpuVectors.Name(chosen):"Авто";
+            throw new Stop($"Профиль CPU «{name}» не выполнен. Для проверки не хватило температурного запаса или времени.");
+        }
         report.Results["sha256MiBs"]=Math.Round(bytes/time/1048576,2);
     }
 }

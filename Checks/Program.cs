@@ -11,6 +11,9 @@ static byte[] Decode(byte[] plain) {
 InventoryTests.Run();
 GraphicsInfoTests.Run();
 GpuThermalTests.Run();
+GpuLoadTests.Run();
+BoardReportTests.Run();
+ScenarioTests.Run().GetAwaiter().GetResult();
 VramTests.Run();
 CpuRamTests.Run();
 VectorTests.Run();

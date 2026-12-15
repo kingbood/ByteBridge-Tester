@@ -5,6 +5,29 @@ namespace ByteBridge;
 
 internal enum CpuStage { Fpu, Avx, Avx2, Avx512 }
 
+// Shared by the local plan builder and the worker. Reject unknown keys:
+// never silently replace a requested instruction set with automatic mode.
+public static class CpuProfiles {
+    public static int MaxThreads=>Math.Clamp(Environment.ProcessorCount-1,1,32);
+    static CpuStage? Lookup(string key)=>key switch {
+        "fpu"=>CpuStage.Fpu,
+        "avx"=>CpuStage.Avx,
+        "avx2"=>CpuStage.Avx2,
+        "avx512"=>CpuStage.Avx512,
+        _=>null
+    };
+    public static bool Supported(string? key)=>key is null or "auto" ||
+        Lookup(key) is CpuStage stage && CpuVectors.Supported(stage);
+
+    internal static CpuStage? Resolve(string? key) {
+        if(key is null or "auto")return null;
+        var stage=Lookup(key)??throw new Stop("Неизвестный профиль CPU. Выберите профиль из списка.");
+        if(!CpuVectors.Supported(stage))
+            throw new Stop($"Процессор или ОС не поддерживает {CpuVectors.Name(stage)}. Выберите другой профиль CPU.");
+        return stage;
+    }
+}
+
 // No native probing or forced ISA flags. IsSupported accounts for OS support
 // for saving vector state as well as the actual or virtual CPU's capabilities.
 internal static class CpuVectors {
@@ -32,11 +55,11 @@ internal static class CpuVectors {
         _=>throw new ArgumentOutOfRangeException(nameof(stage))
     };
 
-    // Four-second slots in the normal stress interval. Never extend the
-    // requested duration to make up missed work or heat a marginal system.
-    internal static CpuStage? Select(double t,double benchStart,double margin) {
+    // A fixed profile replaces only the four-second rotation. Never extend
+    // the stress interval or lower the reserve to make up skipped batches.
+    internal static CpuStage? Select(double t,double benchStart,double margin,CpuStage? requested=null) {
         if(t<30 || t>=benchStart)return null;
-        var stage=Available[(int)((t-30)/4)%Available.Length];
+        var stage=requested??Available[(int)((t-30)/4)%Available.Length];
         double reserve=stage switch {CpuStage.Avx512=>16,CpuStage.Fpu=>8,_=>12};
         return margin>=reserve?stage:null;
     }

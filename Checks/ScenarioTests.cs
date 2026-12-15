@@ -1,0 +1,57 @@
+using ByteBridge;
+using System.Text.Json;
+
+static class ScenarioTests {
+    public static async Task Run(){
+        int checks=0;
+        void Require(bool good) {
+            if(!good)throw new Exception("Scenario guard #"+checks);
+            checks++;
+        }
+        var cpu=new {kind="cpu",seconds=120,cpuProfile="auto",cpuThreads=0};
+        var gpu=new {kind="gpu",seconds=1800,gpuMode=2,renderWidth=1280};
+        var both=new {kind="gpu",seconds=60,combined=true};
+        var ram=new {kind="ram",seconds=300};
+        TestScenario? Parse(object?[] plans,int restSeconds=60,bool local=true,bool consent=true,bool share=false,bool combinedConsent=false)=>
+            TestScenario.Parse(JsonSerializer.SerializeToElement(new{plans,restSeconds,consent,share,combinedConsent}),local);
+        Require(Parse([cpu,ram,gpu])?.Duration==2340);
+        Require(Parse([both],combinedConsent:true)!=null);
+        Require(Parse([both])==null&&Parse([both,both],combinedConsent:true)==null);
+        Require(Parse([cpu],local:false)==null&&Parse([cpu],share:true)==null&&Parse([cpu],consent:false)==null);
+        Require(Parse([])==null&&Parse([null])==null&&Parse([cpu],0)==null&&Parse([cpu],31)==null);
+        Require(Parse([gpu,gpu])==null&&Parse([cpu,cpu,cpu,cpu,cpu,cpu,cpu])==null);
+        Require(Parse([new{kind="ssd",seconds=60,write=true}])==null);
+        Require(Parse([new{kind="hdd",seconds=3600,extended=true}])==null);
+        Require(Parse([new{kind="gpu",seconds=0,dxProbe=true}])==null);
+        Require(Parse([new{kind="mb",seconds=0,stopC=120}])==null);
+        Require(Parse([cpu with {cpuThreads=CpuProfiles.MaxThreads+1}])==null&&Parse([cpu with {cpuProfile="overclock"}])==null);
+        Require(Parse([gpu with{renderWidth=4096}])==null&&Parse([gpu with{gpuMode=4}])==null);
+        Require(!new Plan("cpu",120){CpuProfile="fpu"}.Valid()&&!new Plan("gpu",1200){LocalSensors=true}.Valid());
+        Require(!Wire.Json(new Plan("cpu",120)).Contains("cpuProfile")&&!Wire.Json(new Plan("gpu",1200)).Contains("scenario"));
+        var sequence=Parse([cpu,ram,gpu],30)!;
+        foreach(var mode in new[]{"complete","critical","fault","incomplete","cancel","cooldown","power","sensor","wrong","timeout"}){
+            var calls=new List<string>();
+            using var cancel=new CancellationTokenSource();
+            try {
+                bool passed=await sequence.Execute((i,p)=>{
+                    calls.Add(p.Kind);
+                    if(mode=="timeout")throw new TimeoutException();
+                    if(mode=="cancel")cancel.Cancel();
+                    var r=new Report(mode=="wrong"?new Plan("mb",0):p);
+                    if(mode=="sensor")r.Results["sensorLosses"]=1;
+                    r.Finish(mode switch {"fault"=>"fault","power" or "incomplete"=>"incomplete",_=>"completed"},"fixture",mode=="critical");
+                    return Task.FromResult(JsonSerializer.SerializeToElement(r,Wire.Opt));
+                },(index,seconds,token)=>{
+                    Require(seconds==30&&token==cancel.Token);
+                    calls.Add("rest");
+                    if(mode=="cooldown")cancel.Cancel();
+                    return Task.CompletedTask;
+                },cancel.Token);
+                Require(passed==(mode=="complete"));
+            } catch(OperationCanceledException) when(mode is "cancel" or "cooldown") {}
+            catch(TimeoutException) when(mode=="timeout") {}
+            Require(string.Join(',',calls)==(mode=="complete"?"cpu,rest,ram,rest,gpu":mode=="cooldown"?"cpu,rest":"cpu"));
+        }
+        Console.WriteLine($"{checks} scenario checks passed, including fail-stop, cancellation and rest");
+    }
+}
