@@ -19,6 +19,22 @@ const assert=require('node:assert/strict')
  assert.deepEqual(await p.evaluate(()=>actions.at(-1)),{action:'updateChoice',accept:false})
  await send({type:'updateEnd',manual:false})
  await send({type:'init',options:{gpu:[900]},build:'0.11.0',installed:'stable',channel:'stable'})
+ for(const dark of [true,false]){
+  for(const width of [1192,800,400]){
+   await p.setViewportSize({width,height:760})
+   await p.evaluate(d=>document.documentElement.classList.toggle('dark',d),dark)
+   await p.click('#help')
+   const info=await p.evaluate(async()=>{
+    await document.fonts.ready
+    const name=document.querySelector('#dialogTitle b'),label=document.querySelector('#dialogTitle .software')
+    return [name.innerText,getComputedStyle(name).font===getComputedStyle(document.querySelector('header .brand b')).font,
+     label.innerText,getComputedStyle(label).fontFamily.includes('Pixelify Sans'),label.getBoundingClientRect().right<=document.querySelector('#close').getBoundingClientRect().left]
+   })
+   assert.deepEqual(info,['ByteBridge',true,'Hardware Tester',true,true])
+   await p.click('#close')
+  }
+ }
+ await p.setViewportSize({width:1192,height:760})
  await p.click('#help')
  await p.getByText('Обновления',{exact:true}).click()
  await p.selectOption('#updateChannel','dev')
@@ -29,6 +45,8 @@ const assert=require('node:assert/strict')
  await p.click('#dialogActions .primary')
  assert.deepEqual(await p.evaluate(()=>actions.at(-1)),{action:'updateChoice',accept:true})
  await send({type:'updating',percent:51})
+ assert.equal(await p.innerText('#dialogTitle b'),'ByteBridge')
+ assert.equal(await p.locator('#dialogTitle .software').count(),0)
  await p.keyboard.press('Escape')
  assert(await p.locator('#updateProgress').isVisible())
  await send({type:'updateEnd',manual:true,status:'Сохранена текущая версия.',channel:'dev',automatic:true})

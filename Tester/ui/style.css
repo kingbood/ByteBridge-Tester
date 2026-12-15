@@ -74,7 +74,7 @@ dl{margin:10px 0}dl div{display:grid;grid-template-columns:45% 1fr;gap:8px;borde
 @media(min-width:771px) and (max-height:680px){.foot{padding:5px 0;font-size:11px}.monitor .line{margin-bottom:7px}.monitor{margin-top:8px}}
 :root{--blue:#006e6c;--soft:#ddf6f2;--bg:#edf3f5}
 .dark{--bg:#080c11;--paper:#10161e;--ink:#f2f7fa;--muted:#a3b2c2;--line:#24303c;--blue:#6af4db;--soft:#123331;--green:#57e4be;--shade:#0001}
-.dark header{background:#0b1016}html:not(.dark) header .brand img{filter:invert(1)}.dark .brand span{font-weight:550}
+.dark header{background:#0b1016}html:not(.dark) :is(header,#dialogTitle) .brand img{filter:invert(1)}.dark .brand span{font-weight:550}
 .dark #mode{color:#c3ccd5}
 .brand b{letter-spacing:-.05em}
 .dark nav button.active:after{box-shadow:0 0 15px #1cecc566}
@@ -301,8 +301,8 @@ html:not(.dark) .hudRow em{filter:saturate(1.35) brightness(.77)}
  .besideHud:not(.dxScene) #picture{left:clamp(265px,24vw,310px)}
 }
 .brand b i{font-style:normal}
-html:not(.dark) header .brand b i{color:#1f73c2}
-html:not(.dark) header .brand img{filter:brightness(0) saturate(100%) invert(38%) sepia(89%) saturate(944%) hue-rotate(176deg) brightness(89%) contrast(89%)}
+html:not(.dark) :is(header,#dialogTitle) .brand b i{color:#1f73c2}
+html:not(.dark) :is(header,#dialogTitle) .brand img{filter:brightness(0) saturate(100%) invert(38%) sepia(89%) saturate(944%) hue-rotate(176deg) brightness(89%) contrast(89%)}
 @media(min-width:901px){header .brand{gap:9px}header .brand img{height:35px}}
 
 .bbWaiting{display:grid;place-items:center;position:absolute;inset:0;pointer-events:none;z-index:5;color:#1f73c2}
@@ -324,3 +324,10 @@ a.recovery-link{color:#1263bb!important;text-decoration:underline;text-underline
 #updateProgress{accent-color:#287bee;height:14px}
 #automatic{accent-color:#287bee;vertical-align:middle}
 #close[hidden]{display:none}
+
+#dialogTitle .brand{gap:9px;text-transform:none;flex-wrap:wrap}
+#dialogTitle .brand img{height:35px}
+#dialogTitle .brand .software{display:block;font:500 20px/1.1 var(--pixel);letter-spacing:-.04em;font-synthesis:none;white-space:nowrap;margin-left:4px;padding-left:13px}
+@media(max-width:505px){
+ #dialogTitle .brand .software{flex-basis:100%;margin:0;padding:0 0 0 48px;border:0}
+}

@@ -225,10 +225,15 @@ function cancel(){
  else {clearInterval(demoTimer);receive({type:'cancelled'})}
 }
 const dialog=$('dialog')
+function brandTitle(withProduct=false){
+ const brand=document.querySelector('header .brand').cloneNode(true)
+ if(!withProduct)brand.querySelector('.software').remove()
+ return brand
+}
 function modal(title,body,buttons=[],onclose=null) {
  $('close').hidden=false
  dialog.classList.remove('report')
- setText('dialogTitle',title);$('content').innerHTML=body;$('dialogActions').replaceChildren()
+ $('dialogTitle').replaceChildren(title);$('content').innerHTML=body;$('dialogActions').replaceChildren()
  for(const [text,fn,style] of buttons) {
     const b=document.createElement('button');b.textContent=text;b.className=style||'primary'
     b.onclick=()=>{if(fn?.()!==false)dialog.close()}
@@ -473,7 +478,7 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal('ByteBridge Hardware Tester','<p><b>Версия '+esc(conf.build||'0.11.0')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'0.11.0')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
  const dev=conf.channel==='dev'
  modal('Обновления',`<div class="notice"><b>ByteBridge ${esc(conf.build||'0.11.0')} · ${conf.installed==='dev'?'Разработка':'Стабильный'}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
@@ -488,7 +493,7 @@ function updateSettings(){
  }]])
 }
 function waitForUpdate(message){
- modal('ByteBridge', '<p role="status">'+esc(message)+'</p><progress id="updateProgress" max="100"></progress>')
+ modal(brandTitle(), '<p role="status">'+esc(message)+'</p><progress id="updateProgress" max="100"></progress>')
  $('close').hidden=true
  dialog.oncancel=e=>e.preventDefault()
 }
