@@ -20,7 +20,14 @@ function publicKey(text) {
   } catch {valid(false)}
 }
 function checkReport(r,j,now){
-  if(j.kind==='gpu'){
+  const durations={gpu:[1200,2700,5400],cpu:[900,2700,5400],ram:[1800,5400,14400],ssd:[300,1200,86400],hdd:[900,3600,86400],mb:[300,1800,3600]}
+  const plan=r?.plan,level=plan?.level??0
+  valid([0,1,2,3].includes(level)&&!plan?.combined&&!plan?.scenario&&!plan?.localSensors&&!plan?.dxProbe&&!plan?.cpuProfile&&!plan?.cpuThreads)
+  if(level){
+    valid(plan.seconds===durations[j.kind][level-1]&&!plan.write)
+    valid(j.kind==='gpu'||(!plan.renderWidth&&!plan.gpuMode))
+    j.seconds=plan.seconds
+  }else if(j.kind==='gpu'){
     valid([1200,1800].includes(r?.plan?.seconds)&&!r.plan.dxProbe)
     j.seconds=r.plan.seconds
   }
@@ -29,7 +36,7 @@ function checkReport(r,j,now){
   valid(['completed','incomplete','fault'].includes(r.state))
   valid(Number.isSafeInteger(r.errors)&&r.errors>=0&&Number.isSafeInteger(r.passes)&&r.passes>=0)
   valid(typeof r.model==='string'&&r.model.length<512&&typeof r.reason==='string'&&r.reason.length<1024)
-  valid(Array.isArray(r.samples)&&r.samples.length<=2404&&Array.isArray(r.missing)&&r.missing.length<=128)
+  valid(Array.isArray(r.samples)&&r.samples.length<=(level?19210:2404)&&Array.isArray(r.missing)&&r.missing.length<=128)
   valid(r.results&&r.facts&&typeof r.results==='object'&&typeof r.facts==='object')
   valid(Object.values(r.results).every(Number.isFinite)&&Object.values(r.facts).every(v=>typeof v==='string'&&v.length<=512))
   valid(/^[a-f0-9]{64}$/.test(r.snapshot))
@@ -71,10 +78,16 @@ function checkReport(r,j,now){
     if(j.kind==='ram')valid(p.ramPatterns===12&&r.passes>=12&&p.ramVerifiedMiB===r.passes*p.bufferMiB&&p.ramErrors===0&&p.bufferMiB>=64)
     if(['ssd','hdd'].includes(j.kind)){
       valid(p.smartSamples>=2&&!(p.availableSpare<p.spareThreshold)&&(!p.sampleMiB||p.readErrors===0)&&r.facts.SMART==='Good'&&r.samples.length>=2)
-      if(j.kind==='hdd')valid(r.results.sampleMiB===256&&r.results.pending===0&&r.results.reallocated===0)
-      if(j.kind==='ssd')valid(r.results.sampleMiB===128||r.results.fileReadMiBs>0)
+      if(level){
+        valid(p.readErrors===0&&p.readCoveragePct>0&&p.readCoveragePct<=100)
+        valid(level===3?p.extendedComplete===1&&p.readCoveragePct===100:r.elapsed>=j.seconds)
+        if(j.kind==='hdd')valid(p.pending===0&&p.reallocated===0)
+      }
+      if(!level&&j.kind==='hdd')valid(r.results.sampleMiB===256&&r.results.pending===0&&r.results.reallocated===0)
+      if(!level&&j.kind==='ssd')valid(r.results.sampleMiB===128||r.results.fileReadMiBs>0)
       if(r.plan.write)valid(r.results.writtenMiB===64&&r.results.writeMiBs>0)
     }
+    if(level&&j.kind==='mb')valid(p.boardObservationSec>=j.seconds&&p.boardPnpScans>=2&&p.pnpGroupErrors===0)
     if(j.kind==='mb')valid(Object.keys(r.facts).length>0)
   }
 }
@@ -137,7 +150,7 @@ export function createAdapter({dir,secret,installer,clock=Date.now}){
         return send(200,out)
       }
       valid(method==='POST'&&req.headers['content-type']?.startsWith('application/json'),400)
-      const data=parse(await body(req,path==='/v1/reports'?2_000_000:4096)),now=clock()
+      const data=parse(await body(req,path==='/v1/reports'?12_000_000:4096)),now=clock()
       if(path==='/v1/jobs'){
         valid(isId(data?.listing)&&Object.hasOwn(profiles,data.kind)&&typeof data.kind==='string')
         const id=randomUUID(),ticket=randomBytes(24).toString('hex'),expires=now+15*60*1000
@@ -152,7 +165,7 @@ export function createAdapter({dir,secret,installer,clock=Date.now}){
         publicKey(data.publicKey)
         const challenge=randomBytes(32).toString('hex')
         const job=stmt('UPDATE jobs SET claimed=?,expires=?,challenge=?,public_key=?,ticket_hash=NULL WHERE ticket_hash=? AND expires>? AND claimed IS NULL RETURNING id AS job, listing,kind,seconds,challenge')
-          .get(now,now+45*60*1000,challenge,data.publicKey,sha(data.ticket),now)
+          .get(now,now+26*60*60*1000,challenge,data.publicKey,sha(data.ticket),now)
         valid(job,409);log(job.job,'claimed');return send(200,job)
       }
       if(path==='/v1/reports'){

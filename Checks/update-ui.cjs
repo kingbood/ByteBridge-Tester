@@ -2,9 +2,9 @@ const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 ;(async()=>{
  const b=await chromium.launch(process.env.CHROME?{executablePath:process.env.CHROME,args:['--enable-unsafe-swiftshader']}:{})
- const p=await b.newPage(),errors=[]
+ const p=await b.newPage({reducedMotion:'reduce'}),errors=[]
  p.on('pageerror',e=>errors.push(e.message))
- p.setDefaultTimeout(6000)
+ p.setDefaultTimeout(18000)
  await p.addInitScript(()=>{
    localStorage.setItem('bb.tester.presentation.v1','1')
    window.actions=[]
@@ -26,11 +26,17 @@ const assert=require('node:assert/strict')
    await p.click('#help')
    const info=await p.evaluate(async()=>{
     await document.fonts.ready
-    const name=document.querySelector('#dialogTitle b'),label=document.querySelector('#dialogTitle .software')
-    return [name.innerText,getComputedStyle(name).font===getComputedStyle(document.querySelector('header .brand b')).font,
-     label.innerText,getComputedStyle(label).fontFamily.includes('Pixelify Sans'),label.getBoundingClientRect().right<=document.querySelector('#close').getBoundingClientRect().left]
+    const name=document.querySelector('#dialogTitle b'),header=document.querySelector('header .brand b')
+    const logos=[...document.querySelectorAll('header .software,#dialogTitle .software')].map(mark=>{
+      const top=mark.querySelector('.passport-hardware'),under=mark.querySelector('.passport-digital')
+      const a=top.getBoundingClientRect(),b=under.getBoundingClientRect()
+      return [top.textContent,under.textContent,getComputedStyle(top).fontFamily.includes('Anton'),getComputedStyle(under).fontFamily.includes('Pixelify Sans'),a.width>0&&b.x>a.x&&b.y>a.y]
+    })
+    return [name.innerText,getComputedStyle(name).font===getComputedStyle(header).font,logos,
+      document.querySelector('#dialogTitle .software').getBoundingClientRect().right<=document.querySelector('#close').getBoundingClientRect().left]
    })
-   assert.deepEqual(info,['ByteBridge',true,'Hardware Tester',true,true])
+   const logo=['HARDWARE','Tester',true,true,true]
+   assert.deepEqual(info,['ByteBridge',true,[logo,logo],true])
    await p.click('#close')
   }
  }
@@ -71,6 +77,17 @@ const assert=require('node:assert/strict')
  assert.match(await p.innerText('.bc-full'),/Средний FPS/)
  await p.click('.bc-full summary')
  assert.deepEqual(errors,[])
- console.log('Locked order profile and passport comparison passed')
+ await p.reload()
+ const plan={kind:'gpu',seconds:5400,gpuMode:2,renderWidth:1920,level:3}
+ await send({type:'init',levels:{gpu:[1200,2700,5400]},options:{gpu:[1200,1800]},kind:'gpu',online:true,pages:true,buyer:true,listing:'test',sellerPlan:plan})
+ assert.equal(await p.locator('#duration,#gpuSize,#gpuMinutes,input[name=gpuMode],input[name=testLevel]').count(),0)
+ assert.match(await p.innerText('.fixedLevel'),/Pro · 1 ч 30 мин/)
+ await p.check('#allowTest');await p.check('#allowSend')
+ await p.click('#dialogActions .primary')
+ assert.deepEqual(await p.evaluate(()=>actions.at(-1).plan),plan)
+ await send({type:'done',report:{state:'completed',model:'GPU',plan,reason:'Готово',elapsed:5400,results:{},samples:[],errors:0,passes:1}})
+ assert.equal(await p.innerText('.passedLevel'),'Pro')
+ assert.deepEqual(errors,[])
+ console.log('Locked legacy and tiered order profiles, responsive wordmarks and passport comparison passed')
  await b.close();console.log('Update prompts, unified feed, progress, failure recovery passed')
 })().catch(e=>{console.error(e);process.exit(1)})

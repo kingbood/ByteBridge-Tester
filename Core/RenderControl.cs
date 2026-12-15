@@ -34,6 +34,8 @@ public sealed class RenderControl {
     public static (int Vram,int Compute,int Render,int Warm,int Bench) Schedule(int seconds)=>seconds switch{
         1200=>(120,240,600,120,120),
         1800=>(180,360,900,180,180),
+        2700=>(270,540,1350,270,270),
+        5400=>(540,1080,2700,540,540),
         _=>throw new ArgumentOutOfRangeException(nameof(seconds))
     };
 

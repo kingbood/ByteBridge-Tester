@@ -5,6 +5,14 @@ using System.Text.RegularExpressions;
 
 namespace ByteBridge;
 public record Plan(string Kind, int Seconds, bool Write = false, bool Extended = false) {
+    // Stable wire values: 1 Basic, 2 Standard, 3 Pro. Zero is reserved for
+    // legacy orders, diagnostics and the separate local scenario editor.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int Level {get;init;}
+    public static readonly Dictionary<string,int[]> Levels = new() {
+        ["gpu"]=[1200,2700,5400], ["cpu"]=[900,2700,5400], ["ram"]=[1800,5400,14400],
+        ["ssd"]=[300,1200,86400], ["hdd"]=[900,3600,86400], ["mb"]=[300,1800,3600]
+    };
     public static readonly Dictionary<string,int[]> Options = new() {
         ["gpu"]=[1200,1800], ["cpu"]=[900,120,300,600], ["ram"]=[900,300,600],
         ["ssd"]=[60], ["hdd"]=[120], ["mb"]=[0]
@@ -30,6 +38,12 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     public int GpuMode {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] public int SelectedMode=>GpuMode==0?1:GpuMode;
     public bool Valid() {
+        if(Combined)return false;
+        if(Level!=0){
+            if(Level is <1 or >3 || Kind==null || !Levels.TryGetValue(Kind,out var levels) || Seconds!=levels[Level-1] ||
+                Scenario || Write || Extended || DxProbe || CpuProfile!=null || CpuThreads!=0 || LocalSensors&&Kind!="mb")return false;
+            return Kind=="gpu"?GpuMode is >=1 and <=3 && RenderWidths.Contains(RenderWidth):GpuMode==0 && RenderWidth==0;
+        }
         if(LocalSensors&&(Kind!="mb"||Scenario))return false;
         if(Scenario&&(DxProbe||Write||Extended))return false;
         if(CpuThreads!=0||CpuProfile!=null) {
@@ -37,7 +51,7 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
                 CpuProfile is not ("auto" or "fpu" or "avx" or "avx2" or "avx512"))return false;
         }
         if(Scenario&&Kind=="cpu"&&CpuProfile==null)return false;
-        return Combined ? Kind=="gpu"&&Seconds==60&&!Write&&!Extended&&!DxProbe&&GpuMode==0&&RenderWidth==0 :
+        return
         (GpuMode==0||Kind=="gpu"&&!DxProbe&&GpuMode is >=1 and <=3) && (RenderWidth==0||Kind=="gpu"&&!DxProbe&&RenderWidths.Contains(RenderWidth)) && (DxProbe ? Kind=="gpu"&&Seconds==0&&!Write&&!Extended : Kind != null && Options.TryGetValue(Kind,out var list) &&
         (Extended ? (Kind is "ssd" or "hdd") && Seconds==3600 && !Write : list.Contains(Seconds) && (!Write || Kind=="ssd")));
     }

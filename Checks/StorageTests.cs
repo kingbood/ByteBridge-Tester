@@ -82,6 +82,82 @@ public static class StorageTests {
         Stops(()=>Warning(0x0a),"температура");
         Stops(()=>Warning(0x0a),"только для чтения");
         Stops(()=>Warning(0x80),"0x80");
+        foreach(var (kind,seconds) in new[]{("ssd",new[]{300,1200,86400}),("hdd",new[]{900,3600,86400})}) {
+            for(int i=0;i<seconds.Length;i++) {
+                var plan=new Plan(kind,seconds[i]){Level=i+1};
+                Check(plan.Valid()&&!(plan with{Seconds=seconds[i]-1}).Valid(),"fixed level duration "+kind);
+                Check(!(plan with{Write=true}).Valid()&&!(plan with{Extended=true}).Valid(),"levels only read "+kind);
+            }
+        }
+        foreach(bool solid in new[]{true,false}) {
+            foreach(int blocks in new[]{16,32,259,4098,10513,123456}) {
+                // A non-aligned capacity leaves a partial tail reserved in sampled mode.
+                var timed=new DiskReadProfile(blocks*m+512,512,solid,false,true);
+                var seen=new HashSet<long>();
+                bool valid=true;
+                for(int i=0;i<blocks-2;i++){
+                    var (offset,count)=timed.Next();
+                    valid&=count==m&&offset>=m&&offset<=(blocks-2)*m&&offset%m==0&&seen.Add(offset);
+                    timed.Advance(1);
+                }
+                Check(valid&&!timed.Complete&&timed.Next().Offset==m,"timed sweep "+blocks);
+                double firstPass=timed.Coverage;
+                timed.Advance(1);timed.Advance(1);
+                result.Clear();
+                StorageLevels.Progress(result,timed,300);
+                timed.Publish(result);
+                Check(result["readUniqueMiB"]==blocks-2&&result["sampleMiB"]==blocks&&result["readOps"]==blocks&&
+                    result["readSec"]==300&&result["readCoveragePct"]==firstPass&&firstPass<100,"repeat coverage "+blocks);
+                Check(!result.ContainsKey("extendedComplete")&&!result.ContainsKey("extendedMiB"),"read-only report mode");
+                StorageLevels.RequireFinished(timed,300,300);
+                Stops(()=>StorageLevels.RequireFinished(timed,299.999,300),"не выполнено");
+            }
+        }
+        // Large capacities must not multiply two full-disk offsets or allocate a map.
+        var hugeRead=new DiskReadProfile(long.MaxValue-511,512,true,false,true);
+        for(int i=0;i<128*8;i++)hugeRead.Advance(1);
+        Check(hugeRead.Next().Offset==9*m,"second run on an extreme device");
+        var budgetRead=new DiskReadProfile(16*m+512,512,true,true);
+        for(int i=0;i<16;i++)budgetRead.Advance(1);
+        Stops(()=>StorageLevels.RequireFinished(budgetRead,86400,86400),"24 часа");
+        Check(budgetRead.Next()==(16*m,512)&&budgetRead.Coverage<100,"pro requires last logical sector");
+        budgetRead.Advance(2);
+        StorageLevels.RequireFinished(budgetRead,2.1,86400);
+        Stops(()=>StorageLevels.RequireFinished(budgetRead,86400.001,86400),"24 часа");
+        result.Clear();
+        StorageLevels.Progress(result,budgetRead,2.1);
+        budgetRead.Publish(result);
+        Check(result["readCoveragePct"]==100&&result["extendedComplete"]==1&&
+            result["extendedMiB"]==16+512d/m&&result["readUniqueMiB"]==result["extendedMiB"],"pro early completion");
+        var published=new List<Sample>();
+        var archive=new StorageTrace(86400,published.Add);
+        archive.Add(new(0,"smart",29),true);
+        archive.Add(new(.1,"extended",30),true);
+        for(int sec=1;sec<86400;sec++)archive.Add(new(sec,"extended",sec%24==5?42:36,Rate:100+sec),false);
+        archive.Add(new(86400,"extended",32),true);
+        archive.Flush();
+        Check(archive.Polls==86402&&published.Count==3603&&published[0].Phase=="smart"&&published[^1].Sec==86400,
+            "24h trace keeps first and final telemetry");
+        Check(published.Skip(2).SkipLast(1).All(s=>s.Sec%24==5&&s.Temp==42&&s.Rate==100+s.Sec),
+            "24h trace preserves real timestamps and peaks");
+        Check(Wire.Json(published).Length<1_000_000,"worker payload budget");
+        published.Clear();
+        archive=new StorageTrace(3600,published.Add);
+        for(int sec=0;sec<=3600;sec++)archive.Add(new(sec,"read",37),sec==0||sec==3600);
+        Check(archive.Polls==3601&&published.Count==3601,"one-hour telemetry unchanged");
+        published.Clear();
+        archive=new StorageTrace(86400,published.Add);
+        archive.Add(new(2,"extended",34),false);
+        archive.Add(new(3,"extended",59),false);
+        archive.Flush();archive.Flush();
+        Check(published.Count==1&&published[0].Temp==59,"final peak survives a stop");
+        archive.Add(new(4,"extended",36),false);
+        archive.Add(new(5,"extended",null),false);
+        Check(published.Count==3&&published[^1].Temp==null,"missing sensor is never hidden by a peak");
+        archive.Add(new(6,"extended",39),false);
+        archive.Add(new(7,"extended",0),false);
+        archive.Flush();
+        Check(published.Count==5&&published[^2].Temp==39&&published[^1].Temp==0,"retain invalid sensor after peak on abort");
         Console.WriteLine($"{checks} storage latency and SMART checks passed");
     }
 }

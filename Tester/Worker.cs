@@ -50,8 +50,7 @@ internal sealed partial class Worker(Report r) {
             }
             if(string.IsNullOrWhiteSpace(report.Model))throw new Stop("Не удалось определить модель устройства.");
             SystemIncidents.Review(report);
-            if(plan.Combined) report.Finish("diagnostic","Совместная проверка CPU и GPU завершена без обнаруженных ошибок. Исправность блока питания не подтверждается. Результат только на этом компьютере.");
-            else if(plan.DxProbe) report.Finish("diagnostic","Три пары кадров совпали и прошли проверку правил. Длительная нагрузка и проверка видеопамяти не выполнялись. Оценка и паспорт не выдаются.");
+            if(plan.DxProbe) report.Finish("diagnostic","Три пары кадров совпали и прошли проверку правил. Длительная нагрузка и проверка видеопамяти не выполнялись. Оценка и паспорт не выдаются.");
             else report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
         } catch(Stop e) {report.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
         catch(DllNotFoundException) {report.Finish("incomplete","Нет необходимой библиотеки драйвера. Для GPU требуется OpenCL.");}
@@ -176,39 +175,127 @@ internal sealed partial class Worker(Report r) {
             var first=Read();
             if(first.MemoryC==null) r.Miss("Термодатчик DIMM");
             bool gentle=first.Temp==null;
+            if(gentle&&r.Plan.Level!=0) throw new Stop("Не видна температура CPU. Нагрузка заблокирована.",protection:true);
             if(gentle) r.Miss("Температура CPU · щадящая выборка");
             Engine().Ram(Read,Available,gentle);
         } finally { c.Close(); }
     }
     void Board() {
-        var b=First("SELECT Manufacturer,Product,Version,SerialNumber FROM Win32_BaseBoard");
+        var observation=r.Plan.Level==0?null:new BoardObservation(r);
+        var clock=new Stopwatch();
+        var lastMessage=Stopwatch.StartNew();
+        void Pulse(){
+            if(clock.IsRunning&&observation!.Tick(clock.Elapsed.TotalSeconds) is { } sample){
+                Send(new{type="sample",sample,counters=r.Results,r.Passes});
+                lastMessage.Restart();
+            } else if(lastMessage.ElapsedMilliseconds>=900){
+                Send(new{type="heartbeat",sec=r.Elapsed});
+                lastMessage.Restart();
+            }
+        }
+        // WMI enumeration and event log access can block. Keep the UI and
+        // process watchdog informed, without treating progress as a reading.
+        T Read<T>(Func<T> query,int timeout=12000){
+            var timer=Stopwatch.StartNew();
+            var job=Task.Run(query);
+            while(!job.IsCompleted){
+                Thread.Sleep(100);
+                Pulse();
+                if(timer.ElapsedMilliseconds>timeout)
+                    throw new Stop("Windows не ответила вовремя. Полный опрос устройств не выполнен.");
+            }
+            return job.GetAwaiter().GetResult();
+        }
+        var inventory=Read(()=>new{
+            board=First("SELECT Manufacturer,Product,Version,SerialNumber FROM Win32_BaseBoard"),
+            bios=First("SELECT SMBIOSBIOSVersion FROM Win32_BIOS").Get("SMBIOSBIOSVersion"),
+            cpu=First("SELECT Name FROM Win32_Processor").Get("Name"),
+            slots=Optional("SELECT MemoryDevices FROM Win32_PhysicalMemoryArray WHERE Use=3").FirstOrDefault()?.Get("MemoryDevices"),
+            modules=Rows("SELECT DeviceLocator FROM Win32_PhysicalMemory").Count
+        },30000);
+        var b=inventory.board;
         r.Model=b.Get("Product");r.Vendor=b.Get("Manufacturer");r.UnitHash=Wire.Id(b.Get("SerialNumber"));
         r.Field("Ревизия",b.Get("Version"));
-        r.Field("BIOS",First("SELECT SMBIOSBIOSVersion FROM Win32_BIOS").Get("SMBIOSBIOSVersion"));
-        r.Field("Установленный процессор",First("SELECT Name FROM Win32_Processor").Get("Name"));
-        r.Field("Слоты RAM по SMBIOS",Optional("SELECT MemoryDevices FROM Win32_PhysicalMemoryArray WHERE Use=3").FirstOrDefault()?.Get("MemoryDevices"));
-        r.Field("Установлено модулей",Rows("SELECT DeviceLocator FROM Win32_PhysicalMemory").Count);
+        r.Field("BIOS",inventory.bios);
+        r.Field("Установленный процессор",inventory.cpu);
+        r.Field("Слоты RAM по SMBIOS",inventory.slots);
+        r.Field("Установлено модулей",inventory.modules);
         Identify();
-        BoardSensorReport.Collect(r,()=>BoardSensors.Snapshot());
-        var rows=Rows("SELECT Name,PNPClass,DeviceID,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE Present=True");
-        void Group(string key,Func<Row,bool> predicate) {
-            var list=rows.Where(predicate).ToArray();
-            r.Field(key+" · устройств",list.Length);
-            r.Field(key,list.Length==0?null:string.Join(" • ",list.Select(x=>x.Get("Name")).Distinct()));
-            long n=list.Count(x=>x.Num("ConfigManagerErrorCode")!=0);
-            if(n!=0) {r.Results[key+" · ошибки PnP"]=n;r.Miss("Проверьте драйверы · "+key);}
-        }
-        Group("Устройства PCI / PCIe",x=>x.Get("DeviceID").StartsWith(@"PCI\"));
-        Group("Контроллеры SATA",x=>x.Get("PNPClass")=="HDC"||x.Get("Name").Contains("SATA",StringComparison.OrdinalIgnoreCase));
-        Group("USB",x=>x.Get("PNPClass")=="USB");
-        Group("Сеть",x=>x.Get("PNPClass")=="Net"&&x.Get("DeviceID").StartsWith(@"PCI\"));
-        Group("Аудио",x=>x.Get("PNPClass").Equals("MEDIA",StringComparison.OrdinalIgnoreCase));
-        if(rows.Count==0||rows.Any(x=>!long.TryParse(x.Get("ConfigManagerErrorCode"),out _))) throw new Stop("Сведения о состоянии PnP неполные.");
-        r.Field("Опрошено устройств PnP",rows.Count);
+        if(!r.Facts.ContainsKey("BIOS"))throw new Stop("Не удалось прочитать версию BIOS.");
+        if(string.IsNullOrWhiteSpace(r.Model))throw new Stop("Не удалось определить модель платы.");
+        BoardSensorReport.Collect(r,()=>Read(()=>BoardSensors.Snapshot()));
         r.Miss("Матрица поддерживаемых процессоров и версий BIOS");
         r.Miss("Физическая исправность каждого слота, разъёма и порта");
-        if(r.Results.Count>0) throw new Stop("У Windows есть замечания к устройствам PnP. Нужна ручная проверка.");
-        r.Results["pnpGroupErrors"]=0;
-        if(!r.Facts.ContainsKey("BIOS"))throw new Stop("Не удалось прочитать версию BIOS.");
+        r.Miss("Исправность блока питания и цепей питания платы");
+
+        static bool Pci(Row row)=>row.Get("DeviceID").StartsWith(@"PCI\",StringComparison.OrdinalIgnoreCase);
+        (string Name,Func<Row,bool> Includes)[] groups=[
+            ("Устройства PCI / PCIe",Pci),
+            ("Контроллеры SATA",x=>x.Get("PNPClass")=="HDC"||x.Get("Name").Contains("SATA",StringComparison.OrdinalIgnoreCase)),
+            ("USB",x=>x.Get("PNPClass")=="USB"),
+            ("Сеть",x=>x.Get("PNPClass")=="Net"&&Pci(x)),
+            ("Аудио",x=>x.Get("PNPClass").Equals("MEDIA",StringComparison.OrdinalIgnoreCase))
+        ];
+        void Scan(bool initial){
+            var rows=Read(()=>Rows("SELECT Name,PNPClass,DeviceID,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE Present=True"));
+            if(rows.Count==0||rows.Any(x=>!int.TryParse(x.Get("ConfigManagerErrorCode"),out _)))
+                throw new Stop("Сведения о состоянии PnP неполные.");
+            if(initial)r.Field("Опрошено устройств PnP",rows.Count);
+            bool error=false;
+            foreach(var group in groups){
+                var list=rows.Where(group.Includes).ToArray();
+                if(initial){
+                    r.Field(group.Name+" · устройств",list.Length);
+                    // Friendly names can contain user/device names. A listing
+                    // needs only the public per-group counts.
+                    if(r.Plan.LocalSensors||r.Plan.Scenario)
+                        r.Field(group.Name,list.Length==0?null:string.Join(" • ",list.Select(x=>Inventory.Clean(x.Get("Name"))).Distinct()));
+                }
+                int n=list.Count(x=>x.Num("ConfigManagerErrorCode")!=0);
+                if(n==0)continue;
+                error=true;
+                var key=group.Name+" · ошибки PnP";
+                r.Results[key]=Math.Max(n,r.Results.GetValueOrDefault(key));
+                r.Miss("Проверьте драйверы · "+group.Name);
+            }
+            if(observation!=null){
+                observation.Scan(rows.Select(x=>new BoardObservation.Device(x.Get("DeviceID"),
+                    (int)x.Num("ConfigManagerErrorCode"),groups.Any(g=>g.Includes(x)))));
+            } else {
+                if(error)throw new Stop("У Windows есть замечания к устройствам PnP. Нужна ручная проверка.");
+                r.Results["pnpGroupErrors"]=0;
+            }
+        }
+        Scan(true);
+        if(observation==null)return;
+        var start=DateTimeOffset.UtcNow;
+        var first=observation.Tick(0)!;
+        Send(new{type="sample",sample=first,counters=r.Results,r.Passes});
+        lastMessage.Restart();
+        clock.Start();
+        while(!observation.Ended){
+            Thread.Sleep(200);
+            Pulse();
+            if(observation.Due)Scan(false);
+        }
+        clock.Stop();
+        // Keep only counts. Do not copy event text, hardware IDs or paths.
+        (int Whea,int Pnp)? Events(){
+            try {
+                static string Utc(DateTimeOffset t)=>t.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'",CultureInfo.InvariantCulture);
+                var filter=$"*[System[TimeCreated[@SystemTime >= '{Utc(start)}' and @SystemTime <= '{Utc(start.AddSeconds(r.Plan.Seconds))}'] and "+
+                    "(Level=1 or Level=2 or Level=3) and (Provider[@Name='Microsoft-Windows-WHEA-Logger'] or Provider[@Name='Microsoft-Windows-Kernel-PnP'])]]";
+                var query=new System.Diagnostics.Eventing.Reader.EventLogQuery("System",System.Diagnostics.Eventing.Reader.PathType.LogName,filter);
+                using var reader=new System.Diagnostics.Eventing.Reader.EventLogReader(query);
+                int whea=0,pnp=0;
+                while(true){
+                    using var ev=reader.ReadEvent();
+                    if(ev==null)return (whea,pnp);
+                    if(ev.ProviderName?.Equals("Microsoft-Windows-WHEA-Logger",StringComparison.OrdinalIgnoreCase)==true)whea++;
+                    else if(ev.ProviderName?.Equals("Microsoft-Windows-Kernel-PnP",StringComparison.OrdinalIgnoreCase)==true)pnp++;
+                }
+            } catch(Exception){return null;}
+        }
+        observation.Complete(Read(Events,5000));
     }
 }

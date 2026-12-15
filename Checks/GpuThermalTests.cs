@@ -46,8 +46,7 @@ static class GpuThermalTests {
         throttled.Observe(safe with{MemoryC=72},p.Core,p);
         Require(throttled.Cooling&&!throttled.CanCreditSleep&&GpuThermals.DutyCeiling(5)<=.12,"back off before trip");
         var dual=Profile("RTX 4070",GpuPlatform.Mobile,dual:true);
-        var both=new CombinedCycle(new Report(new Plan("gpu",60){Combined=true}),75,dual.Core,dual);
-        Protected(()=>both.Check(safe,safe with{Hotspot=82},5,safe),"combined mobile");
+        Protected(()=>dual.Check(safe with{Hotspot=82}),"mobile cap");
         foreach(var platform in Enum.GetValues<GpuPlatform>())
             foreach(bool combined in new[]{false,true})
                 for(int t=40;t<=145;t++){

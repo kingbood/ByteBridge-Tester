@@ -36,7 +36,7 @@ public sealed class PagesJob {
         return null;
     }
     public static PagesJob? Parse(string arg) {
-        const string fields=@"(?<kind>gpu|cpu|ram|ssd|hdd|mb){S}(?<id>[a-f0-9]{32}){S}(?<key>[a-f0-9]{64})(?:{S}(?<seconds>1200|1800){S}(?<modeId>[123]){S}(?<width>[1-9][0-9]{2,3}))?";
+        const string fields=@"(?<kind>gpu|cpu|ram|ssd|hdd|mb){S}(?<id>[a-f0-9]{32}){S}(?<key>[a-f0-9]{64})(?:{S}(?<seconds>[1-9][0-9]{2,4}){S}(?<modeId>[0-3]){S}(?<width>0|[1-9][0-9]{2,3})(?:{S}(?<level>[123]))?)?";
         var m=Regex.Match(arg,@"\A(?:bytebridge://(?<mode>pages|order)/"+fields.Replace("{S}","/")+@"/?|ByteBridge-(?<mode>pages|order)-"+fields.Replace("{S}","-")+@"(?: \(\d{1,3}\))?\.exe)\z",RegexOptions.CultureInvariant);
         if(!m.Success)return null;
         bool buyer=m.Groups["mode"].Value=="order";
@@ -44,8 +44,9 @@ public sealed class PagesJob {
         Plan? locked=null;
         if(m.Groups["seconds"].Success){
             locked=new Plan(kind,int.Parse(m.Groups["seconds"].Value)){
+                Level=m.Groups["level"].Success?int.Parse(m.Groups["level"].Value):0,
                 RenderWidth=int.Parse(m.Groups["width"].Value),GpuMode=int.Parse(m.Groups["modeId"].Value)};
-            if(!buyer||kind!="gpu"||!locked.Valid())return null;
+            if(!buyer||locked.Level==0&&kind!="gpu"||kind=="gpu"&&(locked.RenderWidth==0||locked.GpuMode==0)||!locked.Valid())return null;
         }
         return new(m.Groups["id"].Value,kind,m.Groups["key"].Value,buyer){SellerPlan=locked};
     }
@@ -84,7 +85,7 @@ public sealed class PagesJob {
     public string ReturnLink(JsonElement r) {
         Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
         if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||plan.Scenario||plan.LocalSensors||
-           plan.CpuProfile!=null||plan.CpuThreads!=0||(Kind!="gpu"&&plan.Seconds!=Seconds)||!plan.Valid())
+           plan.CpuProfile!=null||plan.CpuThreads!=0||(plan.Level==0&&Kind!="gpu"&&plan.Seconds!=Seconds)||(SellerPlan!=null&&plan!=SellerPlan)||(Buyer&&SellerPlan==null&&plan.Level!=0)||!plan.Valid())
             throw new Stop("Неверное задание.");
         var peaks=new Dictionary<string,double>();
         foreach(var sample in r.GetProperty("samples").EnumerateArray()) {
@@ -99,7 +100,7 @@ public sealed class PagesJob {
         var values=r.GetProperty("results").EnumerateObject()
             .Where(x=>x.Value.ValueKind==JsonValueKind.Number&&x.Name is not
                 ("readWorstOffset" or "ramFaultOffset" or "ramFaultBits" or "ramFaultPattern" or "cpuFaultWorker" or "cpuFaultElement"))
-            .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "readCoveragePct" or "dxActiveSec"?6:2));
+            .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "extendedMiB" or "readUniqueMiB" or "readCoveragePct" or "dxActiveSec"?6:2));
         // Keep new CPU instruction and GPU sensor counters in values, even
         // when skipped (zero). Older sites reject unknown packed positions.
         var packed=Metrics.Select(k=>values.Remove(k,out var n)?(double?)n:null).ToArray();
@@ -119,7 +120,7 @@ public sealed class PagesJob {
         // Bound the Windows ShellExecute URL even with long localized WMI fields.
         while(true){
             plain=Pack(JsonSerializer.SerializeToUtf8Bytes(new{
-                v=2,version=r.GetProperty("version").GetString(),truncated,unit,buyer=Buyer,kind=Kind,seconds=plan.Seconds,model,state,reason=state=="completed"?"":reason,
+                v=2,version=r.GetProperty("version").GetString(),truncated,unit,buyer=Buyer,kind=Kind,level=plan.Level,seconds=plan.Seconds,model,state,reason=state=="completed"?"":reason,
                 finished=r.GetProperty("finished").GetDateTimeOffset().ToUnixTimeMilliseconds(),
                 elapsed=Math.Round(r.GetProperty("elapsed").GetDouble(),1),
                 errors=r.GetProperty("errors").GetInt64(),passes=r.GetProperty("passes").GetInt64(),

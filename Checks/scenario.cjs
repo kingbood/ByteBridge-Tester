@@ -53,8 +53,8 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    await emit({type:'scenarioDone',state:'cancelled',reason:'Отмена'})
    assert(await p.isDisabled('[data-stage="1"]'))
    await p.click('#dialogActions button:text("Новая проверка")')
-   await p.evaluate(()=>startScenario([{kind:'gpu',seconds:60,combined:true}],30))
-   assert.equal((await last()).combinedConsent,true)
+   await p.evaluate(ps=>startScenario(ps,30),plans)
+   assert.deepEqual(await last(),{action:'scenario',plans,restSeconds:30,share:false,consent:true})
    await emit({type:'scenarioDone',state:'incomplete',reason:'Сбой'})
    assert(await p.isDisabled('[data-stage="0"]'))
    const summaries=await p.evaluate(()=>[480,479,0,null].map(t=>gpuEvidence({state:'completed',plan:{kind:'gpu',seconds:1200},

@@ -59,7 +59,9 @@ sealed class Bridge : IDisposable {
         using var resp=await client.PostAsJsonAsync("v1/claim",new{ticket,windows=Environment.OSVersion.Version.ToString(),build=Assembly.GetExecutingAssembly().GetName().Version!.ToString(3),publicKey=Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())});
         if(resp.StatusCode!=System.Net.HttpStatusCode.OK) throw new Stop("Билет не принят или истёк. Запросите проверку повторно.");
         var a=await resp.Content.ReadFromJsonAsync<Assignment>();
-        if(a==null||!new Plan(a.Kind,a.Seconds).Valid()||a.Challenge?.Length!=64||a.Job?.Length!=36||string.IsNullOrEmpty(a.Listing)) throw new Stop("Сервер вернул неизвестный профиль.");
+        if(a==null||a.Kind==null||!Plan.Levels.TryGetValue(a.Kind,out var levels)||
+            (!new Plan(a.Kind,a.Seconds).Valid()&&!levels.Contains(a.Seconds))||
+            a.SellerPlan!=null&&(!a.SellerPlan.Valid()||a.SellerPlan.Kind!=a.Kind||a.SellerPlan.Scenario||a.SellerPlan.DxProbe||a.SellerPlan.LocalSensors||a.SellerPlan.Extended)||a.Challenge?.Length!=64||a.Job?.Length!=36||string.IsNullOrEmpty(a.Listing)) throw new Stop("Сервер вернул неизвестный профиль.");
         return a;
     }
     internal sealed record Ack(string Nonce);
@@ -94,7 +96,7 @@ sealed class Bridge : IDisposable {
         var signature=key.SignData(data,HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         using var resp=await client.PostAsJsonAsync("v1/reports",new{payload=Convert.ToBase64String(data),signature=Convert.ToBase64String(signature)});
         if(resp.StatusCode!=System.Net.HttpStatusCode.Created) throw new Stop("Сервер не подтвердил приём отчёта.");
-        if(a.Purpose=="recheck"&&a.Kind=="gpu"){
+        if(a.Purpose=="recheck"){
             var body=await resp.Content.ReadFromJsonAsync<JsonElement>();
             if(body.TryGetProperty("card",out var card))return card;
         }
@@ -109,9 +111,10 @@ sealed partial class MainForm : Form {
     readonly Bridge bridge=new();
     readonly Launch launch;
     Assignment? assignment;
-    bool BuyerGpu=>(launch.Pages?.Buyer==true&&launch.Pages.Kind=="gpu")||
-        (assignment?.Purpose=="recheck"&&assignment.Kind=="gpu");
-    Plan? SellerPlan=>BuyerGpu?(launch.Pages?.SellerPlan??assignment?.SellerPlan):null;
+    bool Buyer=>launch.Pages?.Buyer==true||assignment?.Purpose=="recheck";
+    Plan? SellerPlan=>Buyer?(launch.Pages?.SellerPlan??assignment?.SellerPlan):null;
+    bool MatchesOrder(Plan plan)=>!Buyer || (SellerPlan!=null ? plan==SellerPlan :
+        plan.Kind!="gpu"&&plan.Level==0&&plan.Seconds==(assignment?.Seconds??launch.Pages?.Seconds));
     string? returnLink;
     JsonElement? saved;
     Process? worker;
@@ -198,13 +201,12 @@ sealed partial class MainForm : Form {
                 case "start" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     inspector?.Cancel();
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-                    if(plan==null||plan.Scenario||plan.LocalSensors||(BuyerGpu&&plan!=SellerPlan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
-                        (plan.Combined&&(!LocalOnly||!m.TryGetProperty("combinedConsent",out var confirmBoth)||confirmBoth.ValueKind!=JsonValueKind.True||m.GetProperty("share").GetBoolean()))||
+                    if(plan==null||plan.Scenario||plan.LocalSensors||!MatchesOrder(plan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
-                        (plan.Extended&&(!LocalOnly||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
+                        ((plan.Extended||plan.Level==3&&(plan.Kind is "ssd" or "hdd"))&&((plan.Extended&&!LocalOnly)||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
                         (launch.Local!=null&&plan.Kind!=launch.Local)||
-                        (launch.Pages!=null&&(plan.Kind!=launch.Pages.Kind||(plan.Kind!="gpu"&&plan.Seconds!=launch.Pages.Seconds)||!m.GetProperty("share").GetBoolean()))||
-                        (launch.Ticket!=null&&(assignment==null||plan.Kind!=assignment.Kind||(plan.Kind!="gpu"&&plan.Seconds!=assignment.Seconds)||!m.GetProperty("share").GetBoolean())))
+                        (launch.Pages!=null&&(plan.Kind!=launch.Pages.Kind||(plan.Level==0&&plan.Kind!="gpu"&&plan.Seconds!=launch.Pages.Seconds)||!m.GetProperty("share").GetBoolean()))||
+                        (launch.Ticket!=null&&(assignment==null||plan.Kind!=assignment.Kind||(plan.Level==0&&plan.Kind!="gpu"&&plan.Seconds!=assignment.Seconds)||!m.GetProperty("share").GetBoolean())))
                         throw new Stop("Параметры задания не совпали.");
                     if(LocalOnly&&plan.Kind=="mb")plan=plan with{LocalSensors=true};
                     scenarioFile=null;scenarioReports.Clear();
@@ -288,10 +290,16 @@ sealed partial class MainForm : Form {
                 try {line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:loading?5:45));}
                 catch(TimeoutException) {throw new Stop(waiting?"Время выбора устройства истекло.":"Процесс перестал отвечать. Нагрузка остановлена.");}
                 if(worker==null) {if(!plan.Scenario)Send(new{type="cancelled"});return;}
-                if(line==null||line.Length>3_000_000) throw new Stop("Диагностика прервалась без отчёта.");
+                if(line==null||line.Length>8_000_000) throw new Stop("Диагностика прервалась без отчёта.");
                 using var packet=JsonDocument.Parse(line);
                 var message=packet.RootElement;
                 var type=message.GetProperty("type").GetString();
+                if(type=="heartbeat"&&plan.Level>0&&(plan.Kind is "mb" or "ssd" or "hdd")){
+                    if(start.Elapsed.TotalSeconds>plan.Seconds+300)throw new Stop("Превышено время проверки.");
+                    if(message.TryGetProperty("sec",out _))Send(message);
+                    loading=true;
+                    continue;
+                }
                 journal.Observe(message);
                 if(type=="pick") waiting=true;
                 if(type=="sample") {

@@ -17,7 +17,8 @@ ScenarioTests.Run().GetAwaiter().GetResult();
 VramTests.Run();
 CpuRamTests.Run();
 VectorTests.Run();
-CombinedTests.Run();
+LevelTests.Run();
+BoardObservationTests.Run();
 StorageTests.Run();
 PassportTests.Run();
 TabTests.Run().GetAwaiter().GetResult();
@@ -160,14 +161,6 @@ if(args.Contains("--opencl")) {
     for(int i=0;i<48;i++) Check(gpu.MemoryStep()==0,"VRAM after warmup");
     Check(gpu.Rounds==24,"second set of twelve");
     foreach(uint salt in new uint[]{0,129,255,12345}) Check(gpu.ComputeStep(salt,2)==0,"FMA");
-    var dual=new Report(new Plan("gpu",60){Combined=true});
-    try {
-        new CombinedCycle(dual,75,72).Run(()=>new(0,"",40),()=>new(0,"",42),
-            s=>gpu.ComputeStep(s,1),()=>{if(dual.Passes==3)throw new OperationCanceledException();},_=>{});
-        throw new Exception("Stop after three concurrent CPU + OpenCL batches");
-    } catch(OperationCanceledException) {
-        Check(dual.Passes==3&&dual.Results["combinedMatrices"]>=3&&dual.Errors==0,"CPU + OpenCL");
-    }
     gpu.MemoryStep();gpu.MemoryStep();gpu.CorruptFirstWord();
     Check(gpu.MemoryStep()==1,"detect corruption");
     Console.WriteLine($"{count} checks with OpenCL including injected error");

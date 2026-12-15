@@ -52,9 +52,11 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    assert(await p.isDisabled('#sb-allow'))
    assert(await p.isDisabled('#sb-save'))
    await rows.last().locator('[data-action=remove]').click()
-   await select('add-kind','combined');await click('#sb-add')
-   assert.equal(await p.locator('#sb-add-kind option[value=combined]').count(),0)
-   assert.match(await p.innerText('#sb-confirm'),/одновременную нагрузку/)
+   for(const selector of ['#sb-kind','#sb-add-kind']){
+     assert.deepEqual(await p.locator(selector+' option').evaluateAll(nodes=>nodes.map(n=>n.value)),
+       ['cpu','gpu','ram','ssd','hdd','mb'])
+   }
+   await select('add-kind','mb');await click('#sb-add')
    await select('add-kind','ssd');await click('#sb-add')
    await select('add-kind','hdd');await click('#sb-add')
    assert.match(await p.innerText('#sb-extra'),/только на чтение/)
@@ -87,8 +89,30 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    assert.deepEqual(await p.evaluate(()=>window.submitted),{plans:[
      {kind:'cpu',seconds:300,cpuProfile:'avx',cpuThreads:3},
      {kind:'ram',seconds:300},{kind:'gpu',seconds:1200,gpuMode:3,renderWidth:3840},
-     {kind:'gpu',seconds:60,combined:true},{kind:'ssd',seconds:60},{kind:'hdd',seconds:120}
+     {kind:'mb',seconds:0},{kind:'ssd',seconds:60},{kind:'hdd',seconds:120}
    ],restSeconds:30})
+   // Reject the whole obsolete sequence, even if somebody changes the
+   // duration to a valid GPU time. Never launch a silently truncated plan.
+   const store=plans=>p.evaluate(plans=>localStorage.setItem('bb.tester.scenario.v1',JSON.stringify({plans,restSeconds:60})),plans)
+   for(const retired of [{kind:'gpu',seconds:60,combined:true},{kind:'combined',seconds:60},{kind:'ram',seconds:300,level:1},
+       {kind:'gpu',seconds:1200,combined:true,gpuMode:1,renderWidth:640}]){
+     await store([{kind:'ssd',seconds:60},retired])
+     await click('#builder')
+     assert.match(await p.innerText('#sb-message'),/Не удалось/)
+     assert.equal(await p.inputValue('#sb-preset'),'quick')
+     assert(await p.locator('#sb-preset option[value=saved]').isDisabled())
+     assert(await p.isDisabled('#sb-start'))
+     await click('#sb-close')
+   }
+   await store([{kind:'gpu',seconds:1800,gpuMode:1,renderWidth:640},{kind:'gpu',seconds:1200,gpuMode:1,renderWidth:640},
+     {kind:'ram',seconds:300},{kind:'cpu',seconds:120,cpuProfile:'auto',cpuThreads:0}])
+   await click('#builder')
+   assert.equal(await p.inputValue('#sb-preset'),'saved')
+   assert.match(await p.innerText('#sb-total'),/60 мин/)
+   assert(await p.isEnabled('#sb-allow'))
+   await select('pause',120)
+   assert(await p.isDisabled('#sb-allow'))
+   await click('#sb-close')
    await p.evaluate(()=>localStorage.setItem('bb.tester.scenario.v1',JSON.stringify({plans:[{kind:'ssd',seconds:60,write:true}],restSeconds:60})))
    await click('#builder');await click('#sb-allow');await click('#sb-start')
    assert.deepEqual(await p.evaluate(()=>window.submitted.plans),[{kind:'ssd',seconds:60}])

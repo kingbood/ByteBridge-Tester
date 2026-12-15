@@ -29,7 +29,7 @@ public sealed class TestScenario {
             // temperature override, an upload destination or a repeat count.
             var seen=new HashSet<string>();
             foreach(var field in item.EnumerateObject())
-                if(!seen.Add(field.Name)||field.Name is not ("kind" or "seconds" or "combined" or "cpuProfile" or "cpuThreads" or "renderWidth" or "gpuMode"))return null;
+                if(!seen.Add(field.Name)||field.Name is not ("kind" or "seconds" or "cpuProfile" or "cpuThreads" or "renderWidth" or "gpuMode"))return null;
             if(!seen.Contains("seconds"))return null;
             Plan? input;
             try {input=item.Deserialize<Plan>(Wire.Opt);}
@@ -37,9 +37,7 @@ public sealed class TestScenario {
             if(input==null)return null;
             Plan plan=input with{Scenario=true};
             if(!plan.Valid()||!CpuProfiles.Supported(plan.CpuProfile))return null;
-            if(plan.Kind=="gpu"&&!plan.Combined&&(plan.GpuMode==0||plan.RenderWidth==0))return null;
-            if(plan.Combined&&(list.Any(x=>x.Combined)||!message.TryGetProperty("combinedConsent",out var both)||
-                both.ValueKind!=JsonValueKind.True))return null;
+            if(plan.Kind=="gpu"&&(plan.GpuMode==0||plan.RenderWidth==0))return null;
             list.Add(plan);
         }
         var result=new TestScenario(list.ToArray(),rest);
@@ -49,7 +47,7 @@ public sealed class TestScenario {
     public static bool Passed(Plan expected,JsonElement result) {
         if(!expected.Scenario||!expected.Valid()||result.ValueKind!=JsonValueKind.Object||
             !result.TryGetProperty("plan",out var plan)||plan.Deserialize<Plan>(Wire.Opt)!=expected||
-            !result.TryGetProperty("state",out var state)||state.GetString()!=(expected.Combined?"diagnostic":"completed")||
+            !result.TryGetProperty("state",out var state)||state.GetString()!="completed"||
             !result.TryGetProperty("severity",out var severity)||severity.GetString() is not ("ok" or "warning")||
             !result.TryGetProperty("errors",out var errors)||errors.GetInt64()!=0||
             !result.TryGetProperty("results",out var counters)||counters.ValueKind!=JsonValueKind.Object)return false;

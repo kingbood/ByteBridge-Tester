@@ -15,7 +15,7 @@ static class ScenarioTests {
         TestScenario? Parse(object?[] plans,int restSeconds=60,bool local=true,bool consent=true,bool share=false,bool combinedConsent=false)=>
             TestScenario.Parse(JsonSerializer.SerializeToElement(new{plans,restSeconds,consent,share,combinedConsent}),local);
         Require(Parse([cpu,ram,gpu])?.Duration==2340);
-        Require(Parse([both],combinedConsent:true)!=null);
+        Require(Parse([both],combinedConsent:true)==null);
         Require(Parse([both])==null&&Parse([both,both],combinedConsent:true)==null);
         Require(Parse([cpu],local:false)==null&&Parse([cpu],share:true)==null&&Parse([cpu],consent:false)==null);
         Require(Parse([])==null&&Parse([null])==null&&Parse([cpu],0)==null&&Parse([cpu],31)==null);

@@ -10,29 +10,48 @@ public sealed class DiskReadProfile {
     public long Blocks {get;}
     public long Completed {get;private set;}
     public long Bytes {get;private set;}
-    public bool Complete=>Completed==Blocks;
-    public double Coverage=>Bytes==Size?100:Math.Min(99.999999,Math.Round(Bytes*100d/Size,6));
+    public bool TimedSample {get;}
+    public bool Complete=>!TimedSample&&Completed==Blocks;
+    public long UniqueBytes=>TimedSample?Math.Min(Bytes,sampleSpan*BlockBytes):Bytes;
+    public double Coverage=>UniqueBytes==Size?100:Math.Min(99.999999,Math.Round(UniqueBytes*100d/Size,6));
     public double? Rate=>ioMs>0?Math.Round(Bytes*1000d/BlockBytes/ioMs,2):null;
     double ioMs,peakMs,lastSampleMs;
     long slow,peakOffset,lastSampleBytes;
-    // One entry per latency bin, not per block. Even an hour-long run uses
+    // One entry per latency bin, not per block. Even a day-long run uses
     // 224 KiB or less. Buckets are 0.01 ms through 100 ms, 0.1 ms through
     // 1 s, then 1 ms through 10 s. Longer stalls share the maximum.
     readonly long[] latency=new long[28002];
     readonly long sampleSpan;
+    readonly int runLength;
 
-    public DiskReadProfile(long bytes,int sector,bool ssd,bool extended) {
+    public DiskReadProfile(long bytes,int sector,bool ssd,bool extended,bool timedSample=false) {
+        if(timedSample&&extended)throw new ArgumentException("Нельзя совмещать выборочное и полное чтение.");
+        TimedSample=timedSample;
         if(bytes<16L*BlockBytes||sector is <512 or >4096||(sector&(sector-1))!=0||bytes%sector!=0)
             throw new Stop("Не удалось подтвердить размер диска и выравнивание секторов. Чтение отменено.");
         Size=bytes;
         Extended=extended;
         // Reserve the first/last MiB in the short test. On a small device use fewer unique blocks.
         sampleSpan=Size/BlockBytes-2;
-        Blocks=extended?(Size-1)/BlockBytes+1:Math.Min(ssd?128:256,sampleSpan);
+        runLength=ssd?8:32;
+        Blocks=extended?(Size-1)/BlockBytes+1:timedSample?sampleSpan:Math.Min(ssd?128:256,sampleSpan);
+    }
+    // Visit one short run in each zone, then the next run of each zone.
+    // HDD runs are longer to limit seeks. One sweep is an exact permutation
+    // of the interior MiB blocks, so repeated reads need no bitmap.
+    long TimedBlock() {
+        long block=Completed%sampleSpan;
+        long runs=sampleSpan/runLength,run=block/runLength;
+        if(run>=runs)return block;
+        long zones=Math.Min(128,runs);
+        long zone=run%zones,row=run/zones;
+        long index=zone*(runs/zones)+Math.Min(zone,runs%zones)+row;
+        return index*runLength+block%runLength;
     }
     public (long Offset,int Count) Next() {
         if(Complete) throw new InvalidOperationException("Все участки прочитаны.");
-        long offset=Extended?Bytes:(1+(sampleSpan-1)*Completed/(Blocks-1))*BlockBytes;
+        long offset=Extended?Bytes:
+            (1+(TimedSample?TimedBlock():(sampleSpan-1)*Completed/(Blocks-1)))*BlockBytes;
         return (offset,(int)Math.Min(BlockBytes,Size-offset));
     }
     // Sample only at a telemetry tick. A cumulative average masks late
@@ -75,10 +94,13 @@ public sealed class DiskReadProfile {
         }
         throw new InvalidOperationException("Пустая гистограмма чтения.");
     }
-    public void Publish(Dictionary<string,double> results,bool failed=false) {
-        if(Extended) results["extendedComplete"]=Complete?1:0;
+    public void Progress(Dictionary<string,double> results) {
         results["readCoveragePct"]=Coverage;
         results[Extended?"extendedMiB":"sampleMiB"]=Bytes/(double)BlockBytes;
+    }
+    public void Publish(Dictionary<string,double> results,bool failed=false) {
+        Progress(results);
+        if(Extended) results["extendedComplete"]=Complete?1:0;
         if(failed||Completed>0) results["readErrors"]=failed?1:0;
         if(Completed==0) return;
         results["readOps"]=Completed;

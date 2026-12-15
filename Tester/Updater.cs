@@ -134,7 +134,7 @@ sealed partial class MainForm {
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
             origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,
-            listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,renderWidths=Plan.RenderWidths,
+            listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,levels=Plan.Levels,renderWidths=Plan.RenderWidths,
             maxCpuThreads=CpuProfiles.MaxThreads,cpuProfiles=TestScenario.AvailableProfiles(),
             lowMemory=SystemMemory.Read() is var memory&&(memory.TotalMiB<=4608||memory.AvailableMiB<1536)});
     }

@@ -4,7 +4,7 @@
 const pages=[
  ['GPU','Видеокарта','Железо','под нагрузкой',
   'На ByteBridge продавец показывает, как работает деталь, а покупатель видит результаты до сделки.',
-  'За 20 или 30 минут тестер сверяет данные в видеопамяти до и после нагрузки, проверяет вычисления OpenCL и сравнивает пары кадров DirectX 11.'],
+  'Проверка занимает 20, 45 или 90 минут. Тестер сверяет видеопамять до и после нагрузки, вычисления OpenCL и пары кадров DirectX 11.'],
  ['CPU','Процессор','Стабильность','вычислений',
   'Тестер постепенно увеличивает нагрузку на ядра и сверяет результаты вычислений. В отчёт попадают частоты и пиковая температура.',
   'Если основной датчик недоступен, стресс-тест не запустится. При перегреве нагрузка прекратится.'],
@@ -13,12 +13,12 @@ const pages=[
   'В отчёте виден объём выборки. Для проверки памяти вне работающей системы откройте диагностику Windows в локальном режиме.'],
  ['MB','Материнская плата','Что внутри','системы',
   'Тестер определяет модель платы, версию BIOS и доступные системе контроллеры. Так покупателю проще сверить конфигурацию.',
-  'Проверка проходит без нагрузки. Исправность каждого разъёма нужно проверять отдельно.'],
+  'Тестер следит за состоянием устройств Windows без дополнительной нагрузки. Разъёмы нужно проверять отдельно.'],
  ['SSD','Твердотельный накопитель','Ресурс','и скорость',
   'Для SSD тестер запрашивает показатели SMART, включая доступные сведения об износе, и измеряет скорость чтения.',
-  'Запись в отдельный временный файл возможна только с вашего разрешения. Важные данные заранее сохраните на другом диске.'],
+  'Basic и Standard читают выборку. Pro отводит до 24 часов на полное чтение. Важные данные заранее сохраните на другом диске.'],
  ['HDD','Жёсткий диск','От теста','к сделке',
-  'Тестер читает SMART и выборочно проверяет участки диска без записи. Результат проверки из объявления вернётся в его карточку.',
+  'Тестер проверяет SMART и читает диск без записи. Basic и Standard проверяют выборку, Pro читает весь диск с лимитом в 24 часа.',
   'После получения товара покупатель может повторить проверку из заказа и сверить доступные признаки детали с паспортом продавца.']
 ]
 const poses=[ // pitch, yaw, roll, projected width and height in model units
@@ -358,16 +358,26 @@ function software(canvas){
   dispose(){a=colors=null}
  }
 }
-function stars(tour){
+// A single still layer on software-rendered PCs. No particle updates in the
+// CPU model loop. Reuse the two tiny transparent textures across theme flips.
+const skies=new Map()
+window.hardwareParticleSky=(element,dark,tour=false)=>{
+ const key=(tour?'tour-':'')+(dark?'night':'day')
+ if(skies.has(key)){element.style.backgroundImage=skies.get(key);return}
  const cv=document.createElement('canvas'),ctx=cv.getContext('2d')
- cv.width=1400;cv.height=920
- for(let i=0;i<1800;i++){
-  const x=rand()*cv.width,y=rand()*cv.height,r=rand()**5
-  ctx.globalAlpha=(.28+.58*r)*(x<610?.56:1)
-  ctx.fillStyle=rand()<.22?'#ffbf72':'#a2caff'
-  ctx.beginPath();ctx.arc(x,y,.37+.93*r,0,TAU);ctx.fill()
+ cv.width=tour?1260:720;cv.height=tour?800:400
+ let seed=762
+ const next=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ const palette=dark?['#8fc7ff','#e0f3ff']:['#1586ef','#44baff']
+ for(let i=0;i<(tour?1250:640);i++){
+  const u=next(),v=next()-.5,r=next()**3,x=u*cv.width
+  const y=tour?(v+.5)*cv.height:(.5-.22*sin((u-.5)*5.8)+v*(.22+v*v))*cv.height
+  ctx.globalAlpha=(.24+.38*r)*(tour&&u<.44?.5:1)
+  ctx.fillStyle=palette[next()<.5?0:1]
+  ctx.beginPath();ctx.arc(x,y,.45+.86*r,0,TAU);ctx.fill()
  }
- tour.querySelector('.sky').style.backgroundImage='url('+cv.toDataURL()+')'
+ const sky='url('+cv.toDataURL()+')'
+ skies.set(key,sky);element.style.backgroundImage=sky
 }
 window.startPresentation=(tour,lowMemory)=>{
  const el=id=>document.getElementById(id)
@@ -547,7 +557,8 @@ window.startPresentation=(tour,lowMemory)=>{
  on(motion,'change',()=>{dirty=true;schedule()})
  on(window,'resize',()=>{geometry();schedule()})
  document.fonts.ready.then(()=>{if(!disposed){geometry();schedule()}})
- stars(tour);create(false);describe(false);schedule()
+ window.hardwareParticleSky(tour.querySelector('.sky'),document.documentElement.classList.contains('dark'),true)
+ create(false);describe(false);schedule()
  return ()=>{
   disposed=true
   ctrl.abort();animation?.cancel();cancelAnimationFrame(raf)

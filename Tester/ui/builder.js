@@ -2,15 +2,14 @@
 // The editor stores only a validated plan. Consent never leaves the open dialog.
 const Builder=(()=>{
  const key='bb.tester.scenario.v1',limit=6,budget=3600
- const titles={cpu:'Процессор',gpu:'Видеокарта',ram:'Оперативная память',combined:'CPU + GPU',ssd:'SSD',hdd:'HDD',mb:'Материнская плата'}
- const durations={cpu:[120,300,600,900],gpu:[1200,1800],ram:[300,600,900],combined:[60],ssd:[60],hdd:[120],mb:[0]}
+ const titles={cpu:'Процессор',gpu:'Видеокарта',ram:'Оперативная память',ssd:'SSD',hdd:'HDD',mb:'Материнская плата'}
+ const durations={cpu:[120,300,600,900],gpu:[1200,1800],ram:[300,600,900],ssd:[60],hdd:[120],mb:[0]}
+ const kinds=Object.keys(titles)
  const widths=[640,960,1280,1600,1920,2560,3840],pauses=[30,60,120]
  const cpuNames={auto:'Авто',fpu:'FPU',avx:'AVX',avx2:'AVX2',avx512:'AVX-512'}
  const cpuModes=()=>Object.keys(cpuNames).filter(m=>m==='auto'||(conf.cpuProfiles||['fpu']).includes(m))
  const maxThreads=()=>Number.isInteger(conf.maxCpuThreads)&&conf.maxCpuThreads>0?conf.maxCpuThreads:0
- const type=p=>p.combined?'combined':p.kind
- const fresh=k=>k==='combined'?{kind:'gpu',seconds:60,combined:true}:
-   {kind:k,seconds:durations[k][0],...k==='gpu'?{gpuMode:1,renderWidth:640}:k==='cpu'?{cpuProfile:'auto',cpuThreads:0}:{}}
+ const fresh=k=>({kind:k,seconds:durations[k][0],...k==='gpu'?{gpuMode:1,renderWidth:640}:k==='cpu'?{cpuProfile:'auto',cpuThreads:0}:{}})
  const templates={
    quick:()=>[fresh('mb'),fresh('cpu')],
    gaming:()=>[{...fresh('cpu'),seconds:300},fresh('ram'),fresh('gpu')],
@@ -25,9 +24,10 @@ const Builder=(()=>{
    if(!Array.isArray(ps)||!ps.length||ps.length>limit||!pauses.includes(rest))return null
    const clean=[]
    for(const p of ps){
-     if(!p||typeof p.kind!=='string'||p.kind==='combined'||p.combined!==undefined&&(p.combined!==true||p.kind!=='gpu'))return null
-     const k=type(p)
-     if(!Object.hasOwn(durations,k)||!durations[k].includes(p.seconds))return null
+     // Never reinterpret an obsolete or level-based plan as a quick test.
+     if(!p||!kinds.includes(p.kind)||Object.hasOwn(p,'combined')||Object.hasOwn(p,'level'))return null
+     const k=p.kind
+     if(!durations[k].includes(p.seconds))return null
      const step={...fresh(k),seconds:p.seconds}
      if(k==='cpu'){
        if(!cpuModes().includes(p.cpuProfile)||!Number.isInteger(p.cpuThreads)||p.cpuThreads<0||p.cpuThreads>maxThreads())return null
@@ -39,7 +39,7 @@ const Builder=(()=>{
      }
      clean.push(step)
    }
-   if(clean.filter(p=>p.combined).length>1||total(clean,rest)>budget)return null
+   if(total(clean,rest)>budget)return null
    return clean
  }
  const dlg=document.createElement('dialog')
@@ -99,7 +99,6 @@ const Builder=(()=>{
  const preset=el('preset'),pause=el('pause'),list=el('list'),addKind=el('add-kind'),allow=el('allow'),start=el('start')
  let plans=[],active=0,saved=null,draft=null
  const options=(values,current,label=x=>x)=>values.map(v=>`<option value="${v}"${v===current?' selected':''}>${esc(label(v))}</option>`).join('')
- const kinds=except=>Object.keys(titles).filter(k=>k!=='combined'||!plans.some((p,i)=>i!==except&&p.combined))
  const allowed=()=>local()&&state!=='running'&&!conf.pages&&!conf.buyer
  function open(){
    if(!allowed()||dlg.open)return
@@ -113,7 +112,7 @@ const Builder=(()=>{
        if(!clean)throw new Error()
        saved={plans:clean,restSeconds:entry.restSeconds}
      }
-   }catch{el('message').textContent='Не удалось восстановить сценарий. Проверьте настройки перед запуском.'}
+   }catch{el('message').textContent='Не удалось восстановить сценарий. Открыта быстрая проверка. Выберите этапы и сохраните новый сценарий.'}
    preset.querySelector('[value="saved"]').disabled=!saved
    preset.value=saved?'saved':'quick'
    load()
@@ -137,41 +136,35 @@ const Builder=(()=>{
  function refresh(){
    allow.checked=false
    const rest=+pause.value,seconds=total(plans,rest)
-   el('count').textContent=plans.length+' / '+limit
+   el('count').textContent=plans.length+' / '+limit+' · до '+duration(budget)
    el('total').textContent=seconds?'По плану · '+duration(seconds):'Только сбор сведений'
    el('rest').textContent=plans.length>1?'Из них на паузы · '+duration((plans.length-1)*rest):'Без пауз'
    const valid=!!validate(plans,rest)
    el('error').textContent=valid?'':seconds>budget?'Предел с паузами — 60 мин. Сократите серию на '+duration(seconds-budget)+'.':'Проверьте параметры этапов.'
    start.disabled=true;el('save').disabled=allow.disabled=!valid
    pause.disabled=plans.length<2
-   el('confirm').textContent=plans.some(p=>p.combined)?
-     'Я сохранил работу и согласен на сбор показаний и все проверки, включая одновременную нагрузку на CPU и GPU.':
-     'Я сохранил работу и согласен на все выбранные проверки и сбор показаний.'
-   el('extra').textContent=[
-     plans.some(p=>p.combined)?'Совместный тест одновременно нагружает CPU и GPU. Нужны оба датчика температуры.':'',
-     plans.some(p=>['ssd','hdd'].includes(p.kind))?'Диски проверяются только на чтение. Сделайте резервную копию. Если диск уже сбоит, откажитесь от проверки.':''
-   ].filter(Boolean).join(' ')
-   const available=kinds()
-   addKind.innerHTML=options(available,available.includes(addKind.value)?addKind.value:'ram',k=>titles[k])
+   el('confirm').textContent='Я сохранил работу и согласен на все выбранные проверки и сбор показаний.'
+   el('extra').textContent=plans.some(p=>['ssd','hdd'].includes(p.kind))?'Диски проверяются только на чтение. Сделайте резервную копию. Если диск уже сбоит, откажитесь от проверки.':''
+   addKind.innerHTML=options(kinds,kinds.includes(addKind.value)?addKind.value:'ram',k=>titles[k])
    el('add').disabled=addKind.disabled=plans.length===limit
    renderList();renderFields()
  }
  function renderList(){
    list.innerHTML=plans.map((p,i)=>{
-     const name=titles[type(p)],n=i+1
+     const name=titles[p.kind],n=i+1
      const tool=(action,title,disabled)=>`<button data-action="${action}" aria-label="${title} этап ${n}" title="${title}"${disabled?' disabled':''}>${icon(action==='remove'?'close':'right',17)}</button>`
      return `<li data-index="${i}"><button data-action="select" aria-pressed="${i===active}" aria-controls="sb-fields">
-       <span class="sb-number">${String(n).padStart(2,'0')}</span>${icon(p.combined?'watts':p.kind)}
+       <span class="sb-number">${String(n).padStart(2,'0')}</span>${icon(p.kind)}
        <span class="sb-name">${name}<small>${duration(p.seconds)}</small></span></button>
        ${tool('up','Поднять',!i)}${tool('down','Опустить',n===plans.length)}${tool('remove','Удалить',plans.length===1)}
      </li>`
    }).join('')
  }
  function renderFields(){
-   const p=plans[active],k=type(p)
+   const p=plans[active],k=p.kind
    const field=(id,title,values,current,label)=>`<label>${title}<select id="sb-${id}" data-field="${id}"${values.length===1?' disabled':''}>${options(values,current,label)}</select></label>`
    el('current').textContent='Этап '+(active+1)+' · Настройки'
-   el('fields').innerHTML=field('kind','Проверка',kinds(active),k,v=>titles[v])+
+   el('fields').innerHTML=field('kind','Проверка',kinds,k,v=>titles[v])+
      field('seconds','Длительность',durations[k],p.seconds,duration)+
      (k==='cpu'?field('cpuProfile','Инструкции CPU',cpuModes(),p.cpuProfile,v=>cpuNames[v])+
        field('cpuThreads','Потоки',Array.from({length:maxThreads()+1},(_,i)=>i),p.cpuThreads,v=>v||'Авто'):
@@ -180,7 +173,6 @@ const Builder=(()=>{
    el('tip').textContent={
      cpu:'«Авто» доверяет тестеру выбор инструкций или числа потоков. Для первого запуска оставьте оба параметра в этом режиме.',
      gpu:p.gpuMode===3?'Интенсивный режим требует датчиков загрузки, Hotspot и видеопамяти. Для ноутбука начните со щадящего режима.':'Цель относится к этапу DirectX 11. При нагреве нагрузка снижается. Разрешение экрана не изменится.',
-     combined:'Совместная нагрузка длится одну минуту. Можно добавить один такой этап. Результат не подтверждает исправность блока питания.',
      ram:'Тестер запишет и сверит шаблоны в доступной части оперативной памяти.',
      ssd:'SMART и выборочное чтение SSD. Запись отключена.',
      hdd:'SMART и выборочное чтение HDD. Запись отключена.',
@@ -220,7 +212,7 @@ const Builder=(()=>{
    edited();el(field).focus()
  }
  el('add').onclick=()=>{
-   if(plans.length>=limit||!kinds().includes(addKind.value))return
+   if(plans.length>=limit||!kinds.includes(addKind.value))return
    plans.push(fresh(addKind.value));active=plans.length-1
    edited();el('kind').focus()
  }

@@ -63,7 +63,7 @@ public static class TabReturn {
                 if(!preflight){
                     if(card.HasValue){onCard?.Invoke(card.Value);return true;}
                     delivered=true;
-                    if(!job.Buyer||job.Kind!="gpu"||onCard==null)return true;
+                    if(!job.Buyer||onCard==null)return true;
                     lifetime.CancelAfter(TimeSpan.FromSeconds(15));
                 }
             }catch(Exception e)when(e is IOException or OperationCanceledException or SocketException){}

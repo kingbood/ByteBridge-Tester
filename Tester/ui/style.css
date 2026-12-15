@@ -327,13 +327,69 @@ a.recovery-link{color:#1263bb!important;text-decoration:underline;text-underline
 
 #dialogTitle .brand{gap:9px;text-transform:none;flex-wrap:wrap}
 #dialogTitle .brand img{height:35px}
-#dialogTitle .brand .software{display:block;font:500 20px/1.1 var(--pixel);letter-spacing:-.04em;font-synthesis:none;white-space:nowrap;margin-left:4px;padding-left:13px}
+/* Same typefaces and stagger as the two-line Hardware Passport wordmark. */
+body>header .brand span.software,#dialogTitle .brand span.software{
+ --mark:34px;display:grid;grid-template-columns:max-content;white-space:nowrap;gap:0;flex:none;
+ letter-spacing:0;font-synthesis:none;line-height:1;color:var(--blue);padding-left:16px;margin-left:7px
+}
+.software .passport-hardware{
+ display:block;font:400 var(--mark)/.96 Anton,Impact,sans-serif;letter-spacing:-.025em;text-transform:uppercase
+}
+.software .passport-digital{
+ display:block;justify-self:start;margin-left:54%;margin-top:-.075em;font:500 calc(var(--mark)*.625)/.92 "Pixelify Sans",monospace;letter-spacing:-.06em
+}
+@media(max-width:1010px){body>header #mode{display:none}}
+@media(max-width:710px){
+ body>header:has(#builder:not([hidden])){height:auto;flex-wrap:wrap;padding:9px 4%;gap:8px}
+ body>header:has(#builder:not([hidden])) .tools{width:100%;justify-content:space-between}
+}
+@media(max-height:746px),(max-width:1080px){body>header .brand span.software{--mark:28px;padding-left:12px;margin-left:3px}}
+@media(max-width:910px){
+ body>header .brand span.software{--mark:25px;padding-left:10px;margin-left:1px}
+ body>header .tools{gap:4px}
+ body>header .brand{gap:6px}
+ body>header #mode{display:none}
+}
 @media(max-width:505px){
- #dialogTitle .brand .software{flex-basis:100%;margin:0;padding:0 0 0 48px;border:0}
+ #dialogTitle .brand span.software{--mark:24px;padding-left:10px;margin-left:0}
+ #dialogTitle .brand img{height:25px}
+ #dialogTitle .brand{gap:5px}
+ #dialogTitle .brand b{font-size:19px}
+ body>header .brand span.software{--mark:23px}
+ body>header .brand b{font-size:19px}
+ body>header .tools{gap:0}
+}
+@media(max-width:374px){
+ body>header .brand span.software{--mark:20px}
+ body>header .brand img{height:18px}
+ body>header .brand b,#dialogTitle .brand b{font-size:16px}
 }
 
 #content .gpuPlan{background:var(--soft);border-radius:16px;padding:16px;margin-bottom:12px}
 #content .gpuPlan>div{display:grid;grid-template-columns:2fr 3fr;gap:12px}
+#content .gpuPlan>div:has(label:only-child){grid-template-columns:1fr}
+#content .levelPicker{border:0;min-width:0;margin:0 0 15px;padding:0}
+.levelPicker legend{font-size:15px;font-weight:800;letter-spacing:-.02em;color:var(--ink);padding:0 0 7px}
+.levelPicker>div{display:grid;gap:7px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#content .levelPicker label{display:block;position:relative;margin:0;text-align:center;min-width:0}
+.levelPicker input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.levelPicker span{display:grid;border-radius:12px;border:1px solid var(--line);padding:10px 0;line-height:1.35;color:var(--ink);font-weight:800;font-size:16px}
+.levelPicker span small{display:block;margin-top:3px;font-weight:600;letter-spacing:-.015em;font-size:12px;opacity:.86}
+.levelPicker input:hover+span{border-color:var(--blue)}
+.levelPicker input:checked+span{color:var(--accentText);background:var(--blue);border-color:var(--blue)}
+.levelPicker input:focus-visible+span{outline:2px solid #4898ed;outline-offset:2px}
+#content #levelHint{font-size:13px;line-height:1.45;margin:8px 0 0}
+.fixedLevel{display:flex;align-items:flex-start;gap:9px;margin:0 0 12px}
+.fixedLevel svg{margin-top:3px}
+.reportHead{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.reportHead .passedLevel{display:inline-flex;gap:5px;align-items:center;border:1px solid currentColor;color:var(--green);border-radius:8px;padding:3px 8px;white-space:nowrap}
+#duration{max-width:min(275px,75vw)}
+@media(max-width:930px){#options>span{display:none}}
+@media(max-width:410px){
+ .levelPicker span{font-size:14px}
+ .levelPicker span small{font-size:11px}
+ #content .levelPicker>div{gap:4px}
+}
 #content .gpuPlan label{display:grid;gap:5px;font-size:13px;font-weight:700;min-width:0}
 .gpuPlan select{width:100%;padding:10px 6px;font-size:14px;color:var(--ink);background:var(--paper)}
 .gpuPlan output{display:block;color:var(--ink);font-weight:650}

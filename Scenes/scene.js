@@ -57,69 +57,48 @@ const metal=new T.ShaderMaterial({
 function stream(){
   let seed=762
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
-  const data=new Float32Array(21000*3)
+  // One transparent draw behind the device. A fixed seed keeps the same
+  // ribbons across theme changes, device switches and quality reductions.
+  const data=new Float32Array(2100*3)
   for(let i=0;i<data.length;i++)data[i]=rand()
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.BufferAttribute(data,3))
-  const mat=new T.ShaderMaterial({transparent:true,blending:T.AdditiveBlending,depthWrite:false,
-    uniforms:{clock:{value:0},power:{value:0},density:{value:1}},
+  const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,
+    uniforms:{clock:{value:0},density:{value:1},light:{value:0}},
     vertexShader:`
-    uniform float clock,power,density;
+    uniform float clock,density,light;
     varying vec3 tint;
     varying float alpha;
     void main(){
-      float seed=position.z, arm=step(.51,seed), x=position.x*16.-8.;
-      float t=clock*(.39+power*.22), a=x*.87-t*(1.+arm*.24)+arm*3.1416;
-      float c=position.y-.5;
-      float s=sin(a*.79+seed*3.)+cos(x*.61+arm*2.+t*.42);
-      float y=1.48*sin(a*.74+.96)+.85*c+sin(x*1.4-t*.66+c*4.)*.52;
-      float z=1.14*cos(a*.74+.96)+s*c*1.45-1.6;
-      y+=.29*sin(3.2*x+c*5.+t)+.19*cos(x*2.7+c*12.-t*.72);
-      float dispersion=pow(fract(seed*12.23),4.)*2.;
-      y+=dispersion*(fract(seed*87.)-.5); z+=dispersion*(fract(seed*49.)-.53);
-      if(seed>.935){y=position.y*7.-3.5;z=fract(seed*123.)*5.-3.;}
-      vec4 mv=modelViewMatrix*vec4(x+.25*sin(t*1.2+c*2.),y,z,1.);
-      gl_Position=projectionMatrix*mv;
-      // The spark field belongs behind the device, including in an edge view.
-      gl_Position.z=gl_Position.w*.99999;
-      float spark=pow(fract(seed*301.),7.);
-      float flash=pow(.5+.5*cos(x*2.5-seed*7.-t*3.),4.);
-      alpha=(.22+.67*spark+.32*flash)*(1.+.63*power)*(1.-smoothstep(5.,8.,abs(x)));
-      tint=mix(mix(vec3(.09,.39,1.),vec3(.91,.95,1.),position.y),mix(vec3(1.,.27,.05),vec3(1.,.87,.45),position.y),arm);
-      tint=mix(tint,vec3(.93,.99,1.),spark*.5+flash*.17);
-      gl_PointSize=clamp((1.28+spark*2.95+flash*.79)*density*12./-mv.z,1.,5.5);
+      float seed=position.z, t=clock*.18;
+      float depth=fract(seed*83.), bend=position.y-.5;
+      float x=fract(position.x+t*(.034+.044*depth))*2.08-1.04;
+      float drift=sin(x*2.93-t+seed*.5);
+      float y=.43*drift+.11*sin(x*5.7+t*.74)-.05;
+      if(seed>.6)y=.45*cos(x*3.4+t*.57)-.08;
+      y+=bend*(.18+.95*bend*bend+.19*depth)+.055*cos(t+seed*9.);
+      if(seed>.83)y=1.65*bend+.085*drift;
+      gl_Position=vec4(x,y,.99999,1.);
+      float glow=depth*depth*depth;
+      float pulse=.5+.5*sin(t*2.1+seed*187.);
+      float clear=1.-smoothstep(.62,.86,abs(y));
+      alpha=clear*(.27+.43*glow+.13*pulse);
+      vec3 moon=mix(vec3(.40,.69,1.),vec3(.95,.98,1.),pulse);
+      vec3 sky=mix(vec3(.025,.43,.92),vec3(.18,.76,1.),pulse);
+      tint=mix(moon,sky,light);
+      gl_PointSize=clamp((2.3+glow*4.3+pulse*.5)*density,1.8,9.);
     }`,
     fragmentShader:`
     varying vec3 tint; varying float alpha;
     void main(){
-      float a=1.-smoothstep(.06,.5,length(gl_PointCoord-.5));
-      gl_FragColor=vec4(tint,alpha*a);
+      float r=length(gl_PointCoord-.5);
+      float core=1.-smoothstep(.06,.25,r);
+      float halo=1.-smoothstep(.09,.5,r);
+      gl_FragColor=vec4(tint,alpha*(.78*core+.22*halo));
     }`})
   const m=new T.Points(geo,mat)
   m.frustumCulled=false
   return m
-}
-function links(){
-  const nodes=new T.Group(),edges=[],p=new T.Vector3(),q=new T.Vector3()
-  const cubes=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({transparent:true,opacity:.8}),30)
-  const matrix=new T.Matrix4()
-  for(let i=0;i<30;i++){
-    const u=i*.532, x=Math.cos(u)*4.41, y=2.315*Math.sin(u)+.33*Math.sin(u*5.5),z=Math.cos(u*2.)*1.63-1.1
-    p.set(x,y,z)
-    if(i>0&&i%5!==0)edges.push(q.clone(),p.clone())
-    q.copy(p)
-    const s=i%4===0?.139:.055
-    if(i%4===0){
-      const a=.219
-      const corners=[[-a,-a],[a,-a],[a,a],[-a,a],[-a,-a]].map(([dx,dy])=>new T.Vector3(x+dx,y+dy,z))
-      for(let j=0;j<4;j++)edges.push(corners[j],corners[j+1])
-    }
-    cubes.setMatrixAt(i,matrix.makeScale(s,s,s).setPosition(p))
-    cubes.setColorAt(i,new T.Color(i%3===1?0xffac51:blue))
-  }
-  nodes.add(cubes)
-  nodes.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(edges),new T.LineBasicMaterial({color:0xa2b4cb,transparent:true,opacity:.19})))
-  return nodes
 }
 // For WebView installations without WebGL2, retain the same 3D geometry,
 // camera, depth sorting, drag controls and rotor transforms in a point view.
@@ -170,8 +149,8 @@ function create(host){
   canvas.setAttribute('aria-label','3D-модель. Вращение мышью или стрелками, двойной щелчок возвращает исходный ракурс.')
   canvas.tabIndex=0;host.replaceChildren(canvas)
   const world=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.1,80),rig=new T.Group()
-  const dust=stream(),web=links()
-  world.add(rig,dust,web)
+  const dust=stream()
+  world.add(rig,dust)
   try {
     const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})
     if(!gl)throw Error('WebGL2')
@@ -202,7 +181,7 @@ function create(host){
     const ratio=still?Math.min(1.5,Math.max(1.32,devicePixelRatio),Math.sqrt((constrained?410000:790000)/(w*h))):
       constrained?Math.min(1,Math.sqrt((slow?145000:225000)/(w*h))):
       Math.min(1.5,Math.max(1.15,devicePixelRatio),Math.sqrt(650000/(w*h)))
-    dust.geometry.setDrawRange(0,slow?900:constrained?2500:10500)
+    dust.geometry.setDrawRange(0,slow?540:constrained?1050:2100)
     if(renderer)renderer.setSize(Math.floor(w*ratio),Math.floor(h*ratio),false)
     else {canvas.width=w;canvas.height=h}
     dust.material.uniforms.density.value=ratio
@@ -249,9 +228,7 @@ function create(host){
     else rig.rotation.set(base[0]+tilt+.049*Math.sin(time*.49),base[1]+turn+(.115+.24*energy)*Math.sin(time*.382),base[2]+.025*Math.sin(time*.32),'YXZ')
     if(fixed)rig.position.set(0,0,0)
     else rig.position.set(.085,-.146+.046*Math.sin(time*.83),0)
-    web.rotation.set(.052*Math.cos(time*.215),.143*Math.sin(time*.255)+turn*.08,time*.028)
-    dust.rotation.set(tilt*.073,.084*Math.sin(time*.23)+turn*.072,-.164)
-    dust.material.uniforms.clock.value=time;dust.material.uniforms.power.value=energy
+    dust.material.uniforms.clock.value=time
     if(renderer)renderer.render(world,camera)
     else fallback(rig,camera)
   }
@@ -298,9 +275,11 @@ function create(host){
   new ResizeObserver(fit).observe(host)
   function setTheme(dark){
     accent.setHex(dark?0xffffff:blue)
-    const cubes=web.children[0]
-    for(let i=0;i<cubes.count;i++)if(i%3!==1)cubes.setColorAt(i,accent)
-    cubes.instanceColor.needsUpdate=true
+    dust.material.uniforms.light.value=dark?0:1
+    if(fallback){
+      canvas.style.backgroundSize='100% 100%'
+      window.hardwareParticleSky?.(canvas,dark)
+    }
     invalidate()
   }
   setTheme(document.documentElement.classList.contains('dark'))

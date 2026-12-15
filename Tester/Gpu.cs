@@ -7,7 +7,7 @@ using LibreHardwareMonitor.Hardware.Gpu;
 namespace ByteBridge;
 internal sealed partial class Worker {
     void Gpu() {
-        if(!r.Plan.DxProbe&&!r.Plan.Combined)r.Results["dxMode"]=r.Plan.SelectedMode;
+        if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
         var card=GpuSelection.Preferred(cards) ?? cards[Pick(cards.Select(v=>
@@ -25,7 +25,7 @@ internal sealed partial class Worker {
         bool single=cards.Count(x=>x.Vendor==card.Vendor)==1 && win.Length==1;
         // LHM constructs its Intel GPU sensor group only with CPU discovery
         // enabled. This does not start a CPU workload.
-        var comp=new Computer{IsGpuEnabled=true,IsCpuEnabled=r.Plan.Combined||card.Vendor==0x8086};
+        var comp=new Computer{IsGpuEnabled=true,IsCpuEnabled=card.Vendor==0x8086};
         using var ml=new Nvml(r);
         try {
             comp.Open();
@@ -130,12 +130,6 @@ internal sealed partial class Worker {
             }
             var idle=Read();
             limits.Check(idle,true);
-            if(r.Plan.Combined){
-                if(!single||card.Shared||GpuSelection.Integrated(card))
-                    throw new Stop("CPU + GPU требует однозначно определённую дискретную видеокарту.",protection:true);
-                Combined(comp,card,limits,Read,Free,DuringAllocation);
-                return;
-            }
             if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
             if(r.Plan.DxProbe){
                 r.Field("Direct3D · совместимость","Три пары кадров без длительного теста. Сцены 1, 997, 1991.");
