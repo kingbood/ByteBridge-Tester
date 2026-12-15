@@ -10,7 +10,9 @@ const bundled=css.replace('Anton-Regular.ttf',uri('Anton-Regular.ttf','font/ttf'
 const script=(read('hardware.js')+'\n;\n'+read('particles.js')+'\n;\n'+read('recovery.js')+'\n;\n'+read('app.js').replace('const host=window.chrome?.webview','const host=null')).replace(/<\/script/gi,'<\\/script')
 if(script.includes('window.chrome?.webview'))throw Error("Native bridge must be disabled")
 const license=read('../../Licenses/PCPartDataset.txt')+'\n'+read('../../Licenses/Anton-OFL.txt')+'\n'+read('../../Licenses/PixelifySans-OFL.txt')+'\n'+read('../../Licenses/three.txt')+'\n'+read('../../Licenses/Manrope.txt')+'\n'+read('../../Licenses/Oswald.txt')
+const version=read('../Tester.csproj').match(/<Version>([0-9.]+)<\/Version>/)[1]
 const result=read('index.html')
+  .replace(/<span id="buildVersion">[^<]*<\/span>/,'<span id="buildVersion">v'+version+'</span>')
   .replace(/<meta http-equiv="Content-Security-Policy"[^>]+>/,'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; media-src \'self\'; img-src data:; style-src \'unsafe-inline\'; font-src data:; script-src \'unsafe-inline\'; base-uri \'none\'">')
   .replace('<script src="theme.js"></script>',()=>'<script>'+read('theme.js')+'</script>')
   .replace('<title>ByteBridge Hardware Tester</title>','<title>ByteBridge Hardware Tester · Демо 3D</title>')
