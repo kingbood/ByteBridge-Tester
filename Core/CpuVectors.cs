@@ -1,0 +1,128 @@
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+
+namespace ByteBridge;
+
+internal enum CpuStage { Fpu, Avx, Avx2, Avx512 }
+
+// No native probing or forced ISA flags. IsSupported accounts for OS support
+// for saving vector state as well as the actual or virtual CPU's capabilities.
+internal static class CpuVectors {
+    internal const int Outputs=256, Steps=1024;
+    internal static readonly CpuStage[] Available=Enum.GetValues<CpuStage>().Where(Supported).ToArray();
+    internal static bool Supported(CpuStage stage)=>stage switch {
+        CpuStage.Fpu=>true,
+        CpuStage.Avx=>Avx.IsSupported,
+        CpuStage.Avx2=>Avx2.IsSupported,
+        CpuStage.Avx512=>Avx512F.IsSupported,
+        _=>false
+    };
+    internal static string Metric(CpuStage stage)=>stage switch {
+        CpuStage.Fpu=>"cpuFpuChecks",
+        CpuStage.Avx=>"cpuAvxChecks",
+        CpuStage.Avx2=>"cpuAvx2Checks",
+        CpuStage.Avx512=>"cpuAvx512Checks",
+        _=>throw new ArgumentOutOfRangeException(nameof(stage))
+    };
+    internal static string Name(CpuStage stage)=>stage switch {
+        CpuStage.Fpu=>"FPU (FP64)",
+        CpuStage.Avx=>"AVX",
+        CpuStage.Avx2=>"AVX2",
+        CpuStage.Avx512=>"AVX-512F",
+        _=>throw new ArgumentOutOfRangeException(nameof(stage))
+    };
+
+    // Four-second slots in the normal stress interval. Never extend the
+    // requested duration to make up missed work or heat a marginal system.
+    internal static CpuStage? Select(double t,double benchStart,double margin) {
+        if(t<30 || t>=benchStart)return null;
+        var stage=Available[(int)((t-30)/4)%Available.Length];
+        double reserve=stage switch {CpuStage.Avx512=>16,CpuStage.Fpu=>8,_=>12};
+        return margin>=reserve?stage:null;
+    }
+
+    // x_j = start + j*step stays positive and <= 786432. Products and sums
+    // of squares are < 2^50. Scaling by powers of two is exact in binary64.
+    // AVX2 intentionally wraps each product and accumulator modulo 2^32.
+    static (uint start,uint step) Input(uint seed,int i) {
+        uint bits=Patterns.Mix(unchecked(seed*0x9e3779b9u+(uint)i));
+        return ((bits&0x3ffff)+1,((bits>>18)&511)+1);
+    }
+    const double Unit=1d/4096;
+    static double Expected(CpuStage stage,uint seed,int i) {
+        (long a,long d)=Input(seed,i);
+        const long n=Steps,sum=n*(n+1)/2,squares=n*(n+1)*(2*n+1)/6;
+        if(stage==CpuStage.Fpu)return (n*a+sum*d)*(1d/(1<<(int)(seed&7)));
+        long value=n*a*a+2*a*d*sum+d*d*squares;
+        return stage==CpuStage.Avx2?unchecked((uint)value):value*Unit*Unit;
+    }
+
+    internal static int FirstMismatch(CpuStage stage,uint seed,ReadOnlySpan<double> actual) {
+        if(actual.Length!=Outputs)throw new ArgumentException(nameof(actual));
+        for(int i=0;i<actual.Length;i++)
+            if(actual[i]!=Expected(stage,seed,i))return i;
+        return -1;
+    }
+    internal static int Verify(CpuStage stage,uint seed) {
+        Span<double> result=stackalloc double[Outputs];
+        Compute(stage,seed,result);
+        return FirstMismatch(stage,seed,result);
+    }
+    internal static void Compute(CpuStage stage,uint seed,Span<double> result) {
+        if(!Supported(stage))throw new PlatformNotSupportedException();
+        if(result.Length!=Outputs)throw new ArgumentException(nameof(result));
+        if(stage==CpuStage.Fpu){
+            double divisor=1<<(int)(seed&7);
+            for(int i=0;i<Outputs;i++){
+                var (a,d)=Input(seed,i);
+                double x=a,total=0;
+                for(int j=0;j<Steps;j++){
+                    x+=d;
+                    total+=Math.Sqrt(x*x)/divisor;
+                }
+                result[i]=total;
+            }
+        }else if(stage==CpuStage.Avx2){
+            Span<uint> a=stackalloc uint[8],d=stackalloc uint[8];
+            for(int i=0;i<Outputs;i+=8){
+                for(int k=0;k<8;k++)(a[k],d[k])=Input(seed,i+k);
+                var x=Vector256.LoadUnsafe(ref a[0]);
+                var step=Vector256.LoadUnsafe(ref d[0]);
+                var sum=Vector256<uint>.Zero;
+                for(int j=0;j<Steps;j++){
+                    x=Avx2.Add(x,step);
+                    sum=Avx2.Add(sum,Avx2.MultiplyLow(x,x));
+                }
+                for(int k=0;k<8;k++)result[i+k]=sum.GetElement(k);
+            }
+        }else{
+            int width=stage==CpuStage.Avx?4:8;
+            Span<double> a=stackalloc double[8],d=stackalloc double[8];
+            for(int i=0;i<Outputs;i+=width){
+                for(int k=0;k<width;k++){
+                    var (start,stride)=Input(seed,i+k);
+                    a[k]=start*Unit;d[k]=stride*Unit;
+                }
+                if(stage==CpuStage.Avx){
+                    var x=Vector256.LoadUnsafe(ref a[0]);
+                    var step=Vector256.LoadUnsafe(ref d[0]);
+                    var sum=Vector256<double>.Zero;
+                    for(int j=0;j<Steps;j++){
+                        x=Avx.Add(x,step);
+                        sum=Avx.Add(sum,Avx.Multiply(x,x));
+                    }
+                    sum.StoreUnsafe(ref result[i]);
+                }else{
+                    var x=Vector512.LoadUnsafe(ref a[0]);
+                    var step=Vector512.LoadUnsafe(ref d[0]);
+                    var sum=Vector512<double>.Zero;
+                    for(int j=0;j<Steps;j++){
+                        x=Avx512F.Add(x,step);
+                        sum=Avx512F.Add(sum,Avx512F.Multiply(x,x));
+                    }
+                    sum.StoreUnsafe(ref result[i]);
+                }
+            }
+        }
+    }
+}

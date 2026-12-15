@@ -8,9 +8,12 @@ static class PassportTests {
     public static void Run() {
         var metrics=new Dictionary<string,Dictionary<string,double>> {
             ["gpu"]=new(){["vramRetentionRounds"]=48,["vramHostCoverageKiB"]=16384,
+                ["vramAddressRounds"]=32,["vramWalkingRounds"]=24,
                 ["gpuComputeUnits"]=24,["gpuPcieMaxGen"]=4,["gpuPcieMaxWidth"]=16,
+                ["gpuPciePeakGen"]=3,["gpuPciePeakWidth"]=8,["gpuMemoryBusBits"]=192,["gpuVramPeakUsedMiB"]=7204.35,
                 ["gpuMemoryBusyPeakPct"]=99,["gpuCorePeakMv"]=1087.25},
-            ["cpu"]=new(){["cpuFp64Checks"]=1048320,["cpuFp64Errors"]=0},
+            ["cpu"]=new(){["cpuFp64Checks"]=1048320,["cpuFp64Errors"]=0,
+                ["cpuAvxChecks"]=512,["cpuAvx2Checks"]=256,["cpuAvx512Checks"]=0,["cpuFpuChecks"]=256,["cpuVectorErrors"]=0},
             ["ram"]=new(){["ramInversions"]=12,["ramRestoredMiB"]=3072},
             ["ssd"]=new(){["readOps"]=128,["readIOPS"]=867.25,["readMeanMs"]=1.15,
                 ["nvmeCriticalMinutes"]=1,["nvmeWarningMinutes"]=32,["readP50Ms"]=1.03,["readP95Ms"]=1.65,["readP99Ms"]=3.46},
@@ -60,6 +63,13 @@ static class PassportTests {
         // The 32-row cap applies to the summary only. All other metrics are
         // delivered as expandable groups in the same authenticated packet.
         var buyer=PagesJob.Parse($"bytebridge://order/gpu/{id}/{Convert.ToHexStringLower(key)}/1800/3/3840")!;
+        foreach(var job in new[]{buyer,PagesJob.Parse($"bytebridge://pages/gpu/{id}/{Convert.ToHexStringLower(key)}")!}){
+            var combined=new Report(new Plan("gpu",60){Combined=true}){Finished=DateTimeOffset.UtcNow};
+            try{
+                job.ReturnLink(JsonSerializer.SerializeToElement(combined,Wire.Opt));
+                throw new Exception("Local combined diagnostic escaped into a marketplace passport");
+            }catch(Stop){}
+        }
         var detail=Enumerable.Range(1,130).Select(i=>new[]{"GPU "+i,"42","0 %","42"}).ToArray();
         const string fragment="#bb-result/fixture";
         JsonElement? Card(int count){

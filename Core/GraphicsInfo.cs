@@ -31,9 +31,51 @@ public static class GraphicsInfo {
             (X(a,3) is not ("" or "00000000")&&X(b,3) is not ("" or "00000000")&&X(a,3)!=X(b,3));
     }
 
+    static bool ValidWidth(uint? value)=>value is 1 or 2 or 4 or 8 or 12 or 16 or 32;
     public static void PcieLimits(Report report,uint? generation,uint? width) {
         if(generation is >=1 and <=8)report.Results["gpuPcieMaxGen"]=generation.Value;
-        if(width is 1 or 2 or 4 or 8 or 12 or 16 or 32)report.Results["gpuPcieMaxWidth"]=width.Value;
+        if(ValidWidth(width))report.Results["gpuPcieMaxWidth"]=width!.Value;
+    }
+
+    // Link generation and lane count are independent peaks. Neither is the
+    // width of the GPU's memory bus. A low idle reading is normal.
+    public static void ObserveLink(Report report,uint? generation,uint? width) {
+        var m=report.Results;
+        void Record(string key,string cap,uint n) {
+            if((!m.TryGetValue(cap,out double limit)||n<=limit)&&n>m.GetValueOrDefault(key))m[key]=n;
+        }
+        if(generation is >=1 and <=8)Record("gpuPciePeakGen","gpuPcieMaxGen",generation.Value);
+        if(ValidWidth(width))Record("gpuPciePeakWidth","gpuPcieMaxWidth",width!.Value);
+    }
+
+    public static void ObserveMemory(Report report,bool dedicated,double? total,double? used) {
+        if(!dedicated||total is not (>0 and <=1048576)||used is not >=0||used>total)return;
+        var m=report.Results;
+        m["gpuVramPeakUsedMiB"]=Math.Max(m.GetValueOrDefault("gpuVramPeakUsedMiB"),Math.Round(used.Value,2));
+    }
+
+    public static void BusWidth(Report report,uint bits) {
+        if(bits is 0 or >16384||bits%8!=0)return;
+        report.Results["gpuMemoryBusBits"]=bits;
+        report.Field("Шина памяти, бит",bits);
+    }
+
+    public static void Driver(Report report,string deviceId,string date,string version) {
+        // Never expose the device-instance suffix or a user-specific driver path.
+        var rev=Regex.Match(deviceId,@"&REV_([0-9A-F]{2})(?:\\|$)",RegexOptions.IgnoreCase);
+        if(rev.Success)report.Field("Ревизия PCI",rev.Groups[1].Value.ToUpperInvariant());
+        if(date.Length>=8&&DateTime.TryParseExact(date[..8],"yyyyMMdd",System.Globalization.CultureInfo.InvariantCulture,
+             System.Globalization.DateTimeStyles.None,out var day))
+            report.Field("Дата видеодрайвера Windows",day.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));
+        if(Version.TryParse(version,out var v))report.Field("Версия видеодрайвера Windows",v);
+    }
+
+    public static void AmdMemory(Report report,ReadOnlySpan<byte> info) {
+        // ADLMemoryInfo consists of int64, char[ADL_MAX_PATH], int64 in MB/s.
+        if(info.Length<272)return;
+        long bytes=BitConverter.ToInt64(info),mbs=BitConverter.ToInt64(info[264..]);
+        if(bytes is >=1048576 and <=1099511627776)report.Field("Объём памяти по AMD ADL, МиБ",bytes>>20);
+        if(mbs is >0 and <=50000000)report.Field("Пропускная способность памяти по AMD ADL, МБ/с",mbs);
     }
 
     public static void RecordPeaks(Report report,double? memoryActivity,double? coreVolts) {
@@ -72,6 +114,36 @@ public unsafe sealed partial class OpenCl {
             report.Field("Предел одного буфера OpenCL, МиБ",buf>>20);
         if(Size(0x1023) is ulong local and >0 and <=1073741824 && UInt(0x1022) is uint type and (1 or 2))
             report.Field("Локальная память группы OpenCL, байт",local+(type==2?" (в глобальной памяти)":""));
+        if(Size(0x1004) is ulong group and >0 and <=65536)report.Field("Максимум элементов в группе OpenCL",group);
+        if(Size(0x101e) is ulong cache and >=1024 and <=1073741824 && UInt(0x101c) is 1 or 2) {
+            report.Field("Кэш глобальной памяти OpenCL, КиБ",cache>>10);
+            if(UInt(0x101d) is uint line and >0 and <=4096)report.Field("Строка кэша OpenCL, байт",line);
+        }
+        if(UInt(0x1024) is uint ecc and <=1)report.Field("Защита памяти от ошибок по OpenCL",ecc==1?"Есть":"Не заявлена");
+        // Only use vendor-specific keys when the selected device advertises
+        // the corresponding extension. Do not extrapolate physical core counts.
+        var extensions=Encoding.ASCII.GetString(read(0x1030)).TrimEnd('\0').Split(' ',StringSplitOptions.RemoveEmptyEntries);
+        void Quantity(uint key,string label,uint cap) {
+            if(UInt(key) is uint value&&value>0&&value<=cap)report.Field(label,value);
+        }
+        void Revision(uint major,uint minor,string label) {
+            if(UInt(major) is uint a and >0 and <=99 && UInt(minor) is uint b and <=99)report.Field(label,$"{a}.{b}");
+        }
+        if(card.Vendor==0x10de&&extensions.Contains("cl_nv_device_attribute_query")){
+            Revision(0x4000,0x4001,"NVIDIA Compute Capability");
+            Quantity(0x4003,"Потоков в группе Warp NVIDIA",128);
+        }
+        if(card.Vendor==0x1002&&extensions.Contains("cl_amd_device_attribute_query")){
+            Revision(0x404a,0x404b,"Версия AMD GFX IP");
+            Quantity(0x4043,"Ширина Wavefront AMD",256);
+            Quantity(0x4044,"Каналов глобальной памяти AMD",1024);
+        }
+        if(card.Vendor==0x8086&&extensions.Contains("cl_intel_device_attribute_query")){
+            Quantity(0x4252,"Секций GPU Intel",1024);
+            Quantity(0x4253,"Подсекций в секции Intel",1024);
+            Quantity(0x4254,"Блоков EU в подсекции Intel",1024);
+            Quantity(0x4255,"Потоков на блок EU Intel",1024);
+        }
         var pci=GraphicsAddress.FromOpenCl(read(0x410f),null);
         if(pci.HasValue&&card.Bus.HasValue&&pci.Value.Bus!=card.Bus.Value)
             throw new Stop("Данные PCI видеокарты изменились после выбора. Нагрузка запрещена.",protection:true);

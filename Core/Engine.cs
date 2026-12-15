@@ -125,6 +125,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         void Memory(string? phase) {
             bool checking=gpu.Verifying;
             uint errors=gpu.MemoryStep();
+            report.Results["vramAddressRounds"]=gpu.AddressRounds;
+            report.Results["vramWalkingRounds"]=gpu.WalkingRounds;
             if(checking||errors!=0) {
                 report.Results["vramHostWords"]=gpu.HostWords;
                 report.Results["vramHostCoverageKiB"]=gpu.HostCoverageKiB;

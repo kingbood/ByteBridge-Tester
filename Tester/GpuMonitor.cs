@@ -8,6 +8,8 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
     readonly ThrottleMonitor throttle=new(report);
     readonly DriverReasons driver=new(gpu);
     readonly HashSet<string> loadSources=[];
+    public GpuLink? Link {get;init;}
+    public bool Dedicated {get;init;}
 
     public Sample Read() {
         watch.Begin();
@@ -42,8 +44,12 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
             if(value is double n&&double.IsFinite(n)&&n>=0) report.Results[key]=n;
             else report.Results.Remove(key);
         }
-        Update("gpuUsedMiB",ml.Memory-ml.Free??Measure(SensorType.SmallData,"GPU Memory Used",200000));
-        Update("gpuTotalMiB",ml.Memory??Measure(SensorType.SmallData,"GPU Memory Total",200000));
+        var used=ml.Memory-ml.Free??Measure(SensorType.SmallData,"GPU Memory Used",1048576);
+        var total=ml.Memory??Measure(SensorType.SmallData,"GPU Memory Total",1048576);
+        Update("gpuUsedMiB",used);
+        Update("gpuTotalMiB",total);
+        GraphicsInfo.ObserveMemory(report,Dedicated,total,used);
+        Link?.Observe();
         Update("gpuLimitW",ml.LimitWatts());
         for(uint i=0;i<2;i++){
             Update($"fan{i}Pct",ml.FanPct(i));

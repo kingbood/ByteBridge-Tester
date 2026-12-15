@@ -38,7 +38,22 @@ static class VramTests {
             fault is {ByteOffset:8589934588UL,Mask:0x80000001u},"8 GiB fault offset and flipped bits");
         sample[2]^=1;
         Check(VramEvidence.VerifyHost(sample,offset,10,out fault)==2&&fault?.Index==offset+2,"first host fault");
-        Console.WriteLine("VRAM sample permutation, retention stripes and fault diagnostics passed");
+        uint allBits=0;
+        for(uint pass=0;pass<32*12;pass+=12) {
+            uint gray=VramEvidence.ExtraWord(last,pass+1);
+            Check(gray==~VramEvidence.ExtraWord(last,pass+3),"inverse Gray address");
+            Check(gray!=VramEvidence.ExtraWord(0,pass+1),"cross-segment addressing");
+            Check(System.Numerics.BitOperations.PopCount(gray^VramEvidence.ExtraWord(last+1,pass+1))==1,"one address bit changes");
+            uint active=VramEvidence.ExtraWord(last,pass+5);
+            Check(active==~VramEvidence.ExtraWord(0,pass+7)&&
+                System.Numerics.BitOperations.PopCount(active)==1,"uniform walking pair");
+            allBits|=active;
+        }
+        Check(allBits==uint.MaxValue,"all data bit positions");
+        for(uint i=0;i<sample.Length;i++)sample[i]=VramEvidence.ExtraWord(offset+i,3);
+        (sample[11],sample[79])=(sample[79],sample[11]);
+        Check(VramEvidence.VerifyHost(sample,offset,3,out fault,true)==2&&fault?.Index==offset+11,"swapped word addresses");
+        Console.WriteLine("VRAM sample permutation, Gray address, walking bits, retention stripes and fault diagnostics passed");
 
         if(Environment.GetCommandLineArgs().Contains("--opencl"))CheckOpenCl(OpenCl.Devices(2).First());
     }
@@ -48,10 +63,26 @@ static class VramTests {
         using(var gpu=new OpenCl(cpu,32)) {
             for(int i=0;i<48;i++)Check(gpu.MemoryStep()==0,"clean retention cycle");
             Check(gpu.RetentionRounds==1&&gpu.HostCoverageKiB==24,"complete retained round");
+            Check(gpu.AddressRounds==2&&gpu.WalkingRounds==2&&gpu.HostWords==24*256,"extra work independent of base counters");
             for(int i=0;i<44;i++)Check(gpu.MemoryStep()==0,"before phase boundary");
             gpu.BeginMemoryCycle();
             for(int i=0;i<4;i++)Check(gpu.MemoryStep()==0,"clean restart");
             Check(gpu.RetentionRounds==1&&gpu.Rounds==24,"no stale retention after reset");
+            Check(gpu.AddressRounds==4&&gpu.WalkingRounds==4,"rotated tags across cycles");
+        }
+        using(var gpu=new OpenCl(cpu,32)) {
+            for(int i=0;i<9;i++)Check(gpu.MemoryStep()==0,"interrupt after first extra segment");
+            Check(gpu.AddressRounds==0,"partial verification is not a pass");
+            gpu.BeginMemoryCycle();
+            for(int i=0;i<4;i++)Check(gpu.MemoryStep()==0,"no stale tag after reset");
+            Check(gpu.AddressRounds==0&&gpu.Rounds==3,"reset discards incomplete extra tag");
+        }
+        foreach(var (steps,label) in new[]{(8,"Адресный код Грея"),(16,"Инверсия кода Грея"),(24,"Бегущая единица"),(32,"Бегущий ноль")}) {
+            using var gpu=new OpenCl(cpu,32);
+            for(int i=0;i<steps;i++)Check(gpu.MemoryStep()==0,"before tag corruption");
+            gpu.CorruptFirstWord();
+            Check(gpu.MemoryStep()==1&&gpu.MemoryFailure is {} d&&d.Contains(label)&&d.Contains("GPU +0 Б")&&
+                d.Contains("0x0000007B")&&gpu.Rounds==steps/4,"detect injected "+label);
         }
         using(var gpu=new OpenCl(cpu,32)) {
             gpu.MemoryStep();gpu.MemoryStep();gpu.CorruptFirstWord();

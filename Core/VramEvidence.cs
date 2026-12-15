@@ -26,11 +26,25 @@ internal static class VramEvidence {
         (round%Stride + Stride - segmentStart%Stride)%Stride;
     internal static uint ProtectedCount(uint start) => (Words-1-start)/Stride+1;
 
-    internal static uint VerifyHost(ReadOnlySpan<uint> data,uint start,uint pass,out VramMismatch? first) {
+    // Interleave after complete pairs only, leaving both halves of every
+    // base inversion consecutive. Each tag is verified in a separate dispatch.
+    internal static bool ExtraAfter(uint pass) => pass%OpenCl.MemoryPatterns is 1 or 3 or 5 or 7;
+
+    internal static uint ExtraWord(uint index,uint pass) {
+        uint cycle=pass/OpenCl.MemoryPatterns;
+        uint gray=(index^(index>>1))^unchecked((cycle+1)*0x9e3779b9u);
+        uint walking=1u<<(int)(cycle&31);
+        return (pass%OpenCl.MemoryPatterns) switch {
+            1=>gray, 3=>~gray, 5=>walking, 7=>~walking,
+            _=>throw new ArgumentOutOfRangeException(nameof(pass))
+        };
+    }
+
+    internal static uint VerifyHost(ReadOnlySpan<uint> data,uint start,uint pass,out VramMismatch? first,bool extra=false) {
         first=null;
         uint errors=0;
         for(int i=0;i<data.Length;i++) {
-            uint index=start+(uint)i, expected=Patterns.Word(index,pass);
+            uint index=start+(uint)i, expected=extra?ExtraWord(index,pass):Patterns.Word(index,pass);
             if(data[i]==expected)continue;
             errors++;
             first??=new VramMismatch(index,expected,data[i]);

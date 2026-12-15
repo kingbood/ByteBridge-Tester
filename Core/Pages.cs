@@ -66,7 +66,10 @@ public sealed class PagesJob {
         "SMART" or "BIOS" or "Опрошено устройств PnP" or "VRAM, МиБ" or "ОЗУ, МиБ" or "Интерфейс"=>-2,
         "Источник отпечатка" or "PCI ID" or "VBIOS" or "Тип видеопамяти" or "Ядра" or "Потоки" or
             "Модулей" or "Ревизия" or "Ёмкость, байт" or "Прошивка"=>-1,
-        _=>Groups.Contains(name)?3:name.StartsWith("SPD ")?2:Fields.Contains(name)?0:1
+        // Detailed GPU reports can exhaust the URL budget. Keep the sources
+        // of the thermal readings ahead of optional marketing descriptions.
+        "Датчик температуры" or "Контроль троттлинга"=>0,
+        _=>Groups.Contains(name)?4:name.StartsWith("SPD ")?3:Fields.Contains(name)?1:2
     };
     static byte[] Pack(byte[] bytes) {
         using var buffer=new MemoryStream();
@@ -80,7 +83,7 @@ public sealed class PagesJob {
     static readonly JsonSerializerOptions Compact=new(JsonSerializerDefaults.Web){Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping};
     public string ReturnLink(JsonElement r) {
         Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-        if(plan==null||plan.Kind!=Kind||plan.DxProbe||(Kind!="gpu"&&plan.Seconds!=Seconds)||!plan.Valid())throw new Stop("Неверное задание.");
+        if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||(Kind!="gpu"&&plan.Seconds!=Seconds)||!plan.Valid())throw new Stop("Неверное задание.");
         var peaks=new Dictionary<string,double>();
         foreach(var sample in r.GetProperty("samples").EnumerateArray()) {
             foreach(var k in Channels) {
@@ -95,6 +98,8 @@ public sealed class PagesJob {
             .Where(x=>x.Value.ValueKind==JsonValueKind.Number&&x.Name is not
                 ("readWorstOffset" or "ramFaultOffset" or "ramFaultBits" or "ramFaultPattern" or "cpuFaultWorker" or "cpuFaultElement"))
             .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "readCoveragePct" or "dxActiveSec"?6:2));
+        // Keep new CPU instruction and GPU sensor counters in values, even
+        // when skipped (zero). Older sites reject unknown packed positions.
         var packed=Metrics.Select(k=>values.Remove(k,out var n)?(double?)n:null).ToArray();
         Array.Resize(ref packed,Array.FindLastIndex(packed,n=>n.HasValue)+1);
         var facts=r.GetProperty("facts").EnumerateObject().Where(p=>PublicField(p.Name))

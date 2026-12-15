@@ -10,6 +10,8 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
         ["ssd"]=[60], ["hdd"]=[120], ["mb"]=[0]
     };
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Combined {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool DxProbe {get;init;}
     public static readonly int[] RenderWidths=[640,960,1280,1600,1920,2560,3840];
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -19,7 +21,8 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int GpuMode {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] public int SelectedMode=>GpuMode==0?1:GpuMode;
-    public bool Valid() => (GpuMode==0||Kind=="gpu"&&!DxProbe&&GpuMode is >=1 and <=3) && (RenderWidth==0||Kind=="gpu"&&!DxProbe&&RenderWidths.Contains(RenderWidth)) && (DxProbe ? Kind=="gpu"&&Seconds==0&&!Write&&!Extended : Kind != null && Options.TryGetValue(Kind,out var list) &&
+    public bool Valid() => Combined ? Kind=="gpu"&&Seconds==60&&!Write&&!Extended&&!DxProbe&&GpuMode==0&&RenderWidth==0 :
+        (GpuMode==0||Kind=="gpu"&&!DxProbe&&GpuMode is >=1 and <=3) && (RenderWidth==0||Kind=="gpu"&&!DxProbe&&RenderWidths.Contains(RenderWidth)) && (DxProbe ? Kind=="gpu"&&Seconds==0&&!Write&&!Extended : Kind != null && Options.TryGetValue(Kind,out var list) &&
         (Extended ? (Kind is "ssd" or "hdd") && Seconds==3600 && !Write : list.Contains(Seconds) && (!Write || Kind=="ssd")));
 }
 public record Launch(string? Ticket, string? Local, PagesJob? Pages=null) {
@@ -39,7 +42,9 @@ public class Stop(string text, bool fault=false,bool protection=false) : Excepti
     public bool Fault { get; }=fault;
 }
 public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspot=null, double? MemoryC=null,
-    double? Mhz=null, double? MemoryMhz=null, double? Watts=null, double? Rpm=null, double? Load=null, double? Rate=null);
+    double? Mhz=null, double? MemoryMhz=null, double? Watts=null, double? Rpm=null, double? Load=null, double? Rate=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? CpuC=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? CpuLoad=null);
 public class Report(Plan plan) {
     public const string CurrentVersion="0.8.0";
     public string Version {get;}=CurrentVersion;
@@ -74,6 +79,7 @@ public class Report(Plan plan) {
     }
     public void Finish(string state,string reason,bool protectionStop=false) {
         Finished=DateTimeOffset.UtcNow;
+        if(Plan.Combined && state=="completed")state="diagnostic";
         if(!string.IsNullOrWhiteSpace(Vendor))Field("Производитель",Vendor);
         if(Plan.Kind is "gpu" or "cpu") {
             if(!Samples.Any(s=>s.Temp.HasValue)) Miss("Температура");

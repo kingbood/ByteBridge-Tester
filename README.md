@@ -1,4 +1,6 @@
-# ByteBridge Hardware Tester 1.1.1
+# ByteBridge Hardware Tester 1.2.0
+
+[Что изменилось в 1.2.0](Installer/release-notes.txt) · [Инструкция](docs/Manual.html)
 
 [Диагностика, датчики и границы проверок 1.1](docs/Diagnostics-1.1.md)
 

@@ -57,15 +57,38 @@ internal static class SystemOverview {
         if(!info.ContainsKey("Плата · Модель"))info["Плата · Модель"]="Нет данных SMBIOS";
         if(!info.ContainsKey("ОЗУ · Слот 1"))info["ОЗУ · Модули"]="Нет сведений о слотах SMBIOS";
         ReadPart("Видеокарты · DXGI",()=>DirectXStress.DescribeAdapters(info));
+        ReadPart("Видеокарты · Драйверы",()=>ReadDisplayDrivers(info));
         ReadPart("Накопители · Диски",()=>ReadDisks(info));
         return info;
+    }
+
+    static void ReadDisplayDrivers(Dictionary<string,string> info) {
+        // Keep WMI display modes separate from DXGI adapters: enumerations
+        // can differ on hybrid notebooks and on virtual desktops.
+        using var search=new ManagementObjectSearcher(@"root\cimv2",
+            "SELECT Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate FROM Win32_VideoController");
+        search.Options.Timeout=TimeSpan.FromSeconds(2);
+        using var rows=search.Get();
+        int index=0;
+        foreach(ManagementObject row in rows)using(row){
+            string name=Inventory.Clean(row["Name"]?.ToString());
+            string version=Inventory.Clean(row["DriverVersion"]?.ToString());
+            if(name==""||version=="")continue;
+            string text=$"{name} · {version}";
+            if(row["CurrentHorizontalResolution"] is uint w&&w>0&&row["CurrentVerticalResolution"] is uint h&&h>0){
+                text+=$" · {w} × {h}";
+                if(row["CurrentRefreshRate"] is uint hz&&hz is >1 and <=2000)text+=$" · {hz} Гц";
+            }
+            info[$"Видеокарты · Драйвер Windows {++index}"]=text;
+            if(index>=16)break;
+        }
     }
 
     static void ReadDisks(Dictionary<string,string> info) {
         int count=0;
         void Query(bool physical) {
             string query=physical?
-                "SELECT FriendlyName,Size,MediaType,BusType,PhysicalSectorSize,LogicalSectorSize,FirmwareVersion FROM MSFT_PhysicalDisk":
+                "SELECT FriendlyName,Size,MediaType,BusType,PhysicalSectorSize,LogicalSectorSize,FirmwareVersion,SpindleSpeed,HealthStatus FROM MSFT_PhysicalDisk":
                 "SELECT Model,Size,FirmwareRevision FROM Win32_DiskDrive";
             using var search=new ManagementObjectSearcher(physical?@"root\Microsoft\Windows\Storage":@"root\cimv2",query);
             search.Options.Timeout=TimeSpan.FromSeconds(4);
@@ -83,6 +106,9 @@ internal static class SystemOverview {
                     if(type!="")parts.Add(type);
                     string bus=Number("BusType") switch {1=>"SCSI",3=>"ATA",7=>"USB",8=>"RAID",10=>"SAS",11=>"SATA",12=>"SD",13=>"MMC",17=>"NVMe",_=>""};
                     if(bus!="")parts.Add(bus);
+                    if(Number("SpindleSpeed") is >0 and <100000)parts.Add($"{Number("SpindleSpeed")} об/мин");
+                    string status=Text("HealthStatus") switch {"0"=>"норма","1"=>"предупреждение","2"=>"неисправность",_=>""};
+                    if(status!="")parts.Add("состояние по Windows · "+status);
                     ulong logical=Number("LogicalSectorSize"),native=Number("PhysicalSectorSize");
                     if(logical>0&&native>0)parts.Add($"сектор лог. / физ. {logical} / {native} Б");
                 }
@@ -120,6 +146,9 @@ internal sealed unsafe partial class DirectXStress {
                     string model=Inventory.Clean(new string(desc.Description,0,128).TrimEnd('\0'));
                     string pci=$"{desc.Vendor:X4}:{desc.Device:X4}";
                     info[$"Видеокарты · Адаптер {++count}"]=$"{model} · PCI {pci} · выделено по DXGI {desc.DedicatedVideo>>20} МиБ";
+                    if(desc.Shared>0)info[$"Видеокарты · Адаптер {count} · общая память DXGI"]=$"До {desc.Shared>>20} МиБ ОЗУ";
+                    if(desc.Subsystem!=0&&desc.Subsystem!=uint.MaxValue)
+                        info[$"Видеокарты · Адаптер {count} · PCI Subsystem"]=$"{desc.Subsystem:X8} · ревизия {desc.Revision:X2}";
                 } finally {Release(current);}
             }
             if(count==0)info["Видеокарты · DXGI"]="Нет сведений об аппаратных адаптерах";

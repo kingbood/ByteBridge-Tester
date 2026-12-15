@@ -25,9 +25,27 @@ internal sealed class CpuCycle {
         // Independent double reference for binary32 results, generated once.
         expected=Patterns.Reference(0);
         report.Results["workers"]=n;
+        report.Results["cpuVectorErrors"]=0;
+        foreach(var stage in Enum.GetValues<CpuStage>()){
+            report.Results[CpuVectors.Metric(stage)]=0;
+            if(!CpuVectors.Supported(stage))
+                report.Miss($"{CpuVectors.Name(stage)} · недоступно для процессора или ОС");
+        }
     }
     public string Phase(double t)=>t<30?"ramp":t<benchStart?"stress":"bench";
     public double? Step(double t) {
+        // Even a direct batch needs a fresh, valid sensor sample. Engine.Run
+        // still checks power, temperature rise, sampling delays and duty.
+        if(report.Samples.Count==0 || !report.Results.TryGetValue("stopC",out double limit) ||
+           !double.IsFinite(limit) || !double.IsFinite(t))
+            throw new Stop("Нет данных температурной защиты CPU.",protection:true);
+        var sample=report.Samples[^1];
+        if(!double.IsFinite(sample.Sec)||t-sample.Sec is < -.001 or > 2.5)
+            throw new Stop("Нет свежей температуры CPU.",protection:true);
+        limit=Math.Min(limit,Guard.Limit("cpu"));
+        Guard.Check(sample,limit);
+        var stage=CpuVectors.Select(t,benchStart,limit-sample.Temp!.Value);
+        int vectorErrors=0,vectorSkipped=0;
         int errors=0,floatErrors=0,integerErrors=0,fp64Errors=0,fp64Skipped=0;
         // Keep the final SHA throughput measurement comparable to older runs.
         bool matrix=t<benchStart;
@@ -56,6 +74,15 @@ internal sealed class CpuCycle {
                     Fault(i,bad,"матрица FP64");
                 }
             }
+            if(stage is CpuStage mode){
+                int bad=CpuVectors.Verify(mode,unchecked((uint)(report.Passes/4+i)));
+                if(bad>=0){
+                    Interlocked.Increment(ref vectorErrors);
+                    Interlocked.Add(ref vectorSkipped,CpuVectors.Outputs-bad-1);
+                    Fault(i,bad,CpuVectors.Name(mode));
+                    return;
+                }
+            }
             Span<byte> digest=stackalloc byte[32];
             for(int j=0;j<4;j++) {
                 SHA256.HashData(blocks[i],digest);
@@ -73,7 +100,10 @@ internal sealed class CpuCycle {
         if(matrix)fp64Checks+=n*CpuMatrix.Elements-fp64Skipped;
         report.Results["cpuFp64Checks"]=fp64Checks;
         report.Results["cpuFp64Errors"]=fp64Errors;
-        report.AssertCorrect(errors+floatErrors+integerErrors+fp64Errors,first?.Describe(report)??"");
+        if(stage is CpuStage measured)
+            report.Results[CpuVectors.Metric(measured)]+=n*CpuVectors.Outputs-vectorSkipped;
+        report.Results["cpuVectorErrors"]=vectorErrors;
+        report.AssertCorrect(errors+floatErrors+integerErrors+fp64Errors+vectorErrors,first?.Describe(report)??"");
         var delta=Math.Max(Stopwatch.GetElapsedTime(st).TotalSeconds,.000001);
         report.Passes+=n*4;
         if(!matrix) {time+=delta;bytes+=n*4*blocks[0].Length;}
@@ -81,6 +111,9 @@ internal sealed class CpuCycle {
     }
     public void Finish() {
         if(time==0) throw new Stop("Нет измерений SHA-256.");
+        foreach(var stage in CpuVectors.Available)
+            if(report.Results[CpuVectors.Metric(stage)]==0)
+                report.Miss($"{CpuVectors.Name(stage)} · недостаточно температурного запаса или времени");
         report.Results["sha256MiBs"]=Math.Round(bytes/time/1048576,2);
     }
 }

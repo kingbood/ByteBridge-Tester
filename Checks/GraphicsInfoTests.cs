@@ -53,6 +53,59 @@ static class GraphicsInfoTests {
         GraphicsInfo.RecordPeaks(r,67,0.939);
         GraphicsInfo.RecordPeaks(r,38,0.833);
         Require(r.Results["gpuMemoryBusyPeakPct"]==67&&r.Results["gpuCorePeakMv"]==939,"preserve voltage and load peaks");
+        GraphicsInfo.Driver(r,nvidia,"20180323000000.000000+000","23.21.13.9135");
+        Require(r.Facts["Ревизия PCI"]=="A1"&&r.Facts["Дата видеодрайвера Windows"]=="2018-03-23"
+            &&r.Facts["Версия видеодрайвера Windows"]=="23.21.13.9135","driver details");
+        Require(!r.Facts.Values.Any(x=>x.Contains("instance")),"private PnP suffix excluded");
+        GraphicsInfo.Driver(absent,nvidia[..29],"20261232","v / path");
+        GraphicsInfo.ObserveLink(absent,255,255);
+        GraphicsInfo.BusWidth(absent,7);
+        GraphicsInfo.ObserveMemory(absent,false,1024,530);
+        GraphicsInfo.ObserveMemory(absent,true,1024,double.NaN);
+        GraphicsInfo.ObserveMemory(absent,true,1024,1035);
+        GraphicsInfo.AmdMemory(absent,new byte[271]);
+        Require(absent.Results.Count==0&&absent.Facts.Count==0,"reject malformed memory, link and driver information");
+        GraphicsInfo.ObserveLink(r,1,1);
+        GraphicsInfo.ObserveLink(r,3,8);
+        GraphicsInfo.ObserveLink(r,4,16);
+        GraphicsInfo.ObserveLink(r,2,4);
+        Require(r.Results["gpuPciePeakGen"]==3&&r.Results["gpuPciePeakWidth"]==8,"observed link within reported limits");
+        GraphicsInfo.BusWidth(r,128);
+        Require(r.Results["gpuMemoryBusBits"]==128,"memory bus separate from PCIe");
+        GraphicsInfo.ObserveMemory(r,true,2048,0);
+        Require(r.Results["gpuVramPeakUsedMiB"]==0,"idle GPU");
+        GraphicsInfo.ObserveMemory(r,true,2048,863.1357);
+        GraphicsInfo.ObserveMemory(r,true,2048,64);
+        Require(r.Results["gpuVramPeakUsedMiB"]==863.14,"dedicated memory peak");
+        byte[] adl=new byte[272];
+        BitConverter.GetBytes(8L<<30).CopyTo(adl,0);
+        BitConverter.GetBytes(224000L).CopyTo(adl,264);
+        GraphicsInfo.AmdMemory(r,adl);
+        Require(r.Facts["Объём памяти по AMD ADL, МиБ"]=="8192"&&
+            r.Facts["Пропускная способность памяти по AMD ADL, МБ/с"]=="224000","ADL byte and decimal bandwidth units");
+        data[0x1030]=Encoding.ASCII.GetBytes("cl_nv_device_attribute_query cl_amd_device_attribute_query cl_intel_device_attribute_query\0");
+        data[0x4000]=Bytes(2); data[0x4001]=Bytes(1); data[0x4003]=Bytes(32);
+        data[0x404a]=Bytes(10); data[0x404b]=Bytes(3); data[0x4043]=Bytes(64);
+        data[0x4252]=Bytes(4); data[0x4253]=Bytes(8); data[0x4254]=Bytes(16);
+        data[0x101c]=Bytes(2); data[0x101d]=Bytes(128); data[0x101e]=BitConverter.GetBytes(512UL<<10);
+        data[0x1024]=Bytes(0);
+        Report ReadVendor(uint id) {
+            var report=new Report(new Plan("gpu",1200));
+            OpenCl.Describe(card with {Vendor=id},report,key=>data.GetValueOrDefault(key,[]));
+            return report;
+        }
+        var nv=ReadVendor(0x10de);
+        Require(nv.Facts["NVIDIA Compute Capability"]=="2.1"&&nv.Facts["Потоков в группе Warp NVIDIA"]=="32"
+            &&!nv.Facts.ContainsKey("Ширина Wavefront AMD"),"GT 720M OpenCL");
+        Require(nv.Facts["Кэш глобальной памяти OpenCL, КиБ"]=="512"&&nv.Facts["Строка кэша OpenCL, байт"]=="128","cache units");
+        var amd=ReadVendor(0x1002);
+        Require(amd.Facts["Версия AMD GFX IP"]=="10.3"&&amd.Facts["Ширина Wavefront AMD"]=="64"
+            &&!amd.Facts.ContainsKey("Секций GPU Intel"),"AMD extensions");
+        var intel=ReadVendor(0x8086);
+        Require(intel.Facts["Секций GPU Intel"]=="4"&&intel.Facts["Блоков EU в подсекции Intel"]=="16"
+            &&!intel.Facts.ContainsKey("NVIDIA Compute Capability"),"Intel extensions");
+        data.Remove(0x1030);
+        Require(!ReadVendor(0x10de).Facts.ContainsKey("NVIDIA Compute Capability"),"no guessed vendor properties");
         Console.WriteLine($"{count} GPU inventory and sensor checks passed");
     }
 }

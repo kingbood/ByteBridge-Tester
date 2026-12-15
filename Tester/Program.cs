@@ -192,6 +192,7 @@ sealed partial class MainForm : Form {
                     inspector?.Cancel();
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
                     if(plan==null||(BuyerGpu&&plan!=SellerPlan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
+                        (plan.Combined&&(!LocalOnly||!m.TryGetProperty("combinedConsent",out var confirmBoth)||confirmBoth.ValueKind!=JsonValueKind.True||m.GetProperty("share").GetBoolean()))||
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
                         (plan.Extended&&(!LocalOnly||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
                         (launch.Local!=null&&plan.Kind!=launch.Local)||

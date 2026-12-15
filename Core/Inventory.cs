@@ -48,6 +48,12 @@ public static class Inventory {
             var s=Signature(X86Base.CpuId(1,0).Eax);
             info["Процессор · Семейство / модель / степпинг"]=$"{s.Family} / {s.Model} / {s.Stepping}";
         }
+        if(zero.Eax>=0x16&&info["Процессор · Производитель"]=="GenuineIntel"){
+            var nominal=X86Base.CpuId(0x16,0);
+            if(nominal.Eax is >0 and <20000)info["Процессор · Базовая частота CPUID"]=$"{nominal.Eax} МГц";
+            if(nominal.Ebx>=nominal.Eax&&nominal.Ebx is >0 and <20000)
+                info["Процессор · Максимальная частота CPUID"]=$"{nominal.Ebx} МГц";
+        }
         // Advertise only instructions the current process may actually use.
         var isa=new List<string>();
         void Add(string name,bool available){if(available)isa.Add(name);}
@@ -62,14 +68,19 @@ public static class Inventory {
     // Windows SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, RelationAll. Count
     // cache instances rather than multiplying shared caches per thread.
     public static void Topology(ReadOnlySpan<byte> bytes,Dictionary<string,string> info) {
-        int cores=0;
+        int cores=0,packages=0;
+        var classes=new SortedDictionary<byte,int>();
         var caches=new Dictionary<string,List<uint>>();
         while(bytes.Length>=8){
             uint size=U32(bytes,4);
             if(size<8||size>bytes.Length)return;
             var record=bytes[..(int)size];
             uint relation=U32(record,0);
-            if(relation==0)cores++;
+            if(relation==0){
+                cores++;
+                if(size>=10)classes[record[9]]=classes.GetValueOrDefault(record[9])+1;
+            }
+            if(relation==3)packages++;
             if(relation==2&&size>=20&&record[8] is >=1 and <=4&&U32(record,12)>0){
                 string type=U32(record,16) switch {1=>" инструкций",2=>" данных",_=>""};
                 string key=$"Кэш L{record[8]}{type}";
@@ -79,6 +90,8 @@ public static class Inventory {
             bytes=bytes[(int)size..];
         }
         if(cores>0)info["Процессор · Ядер"]=cores.ToString();
+        if(packages>0)info["Процессор · Физических процессоров"]=packages.ToString();
+        if(classes.Count>1)info["Процессор · Классы ядер Windows"]=string.Join(" · ",classes.Select(c=>$"класс {c.Key} × {c.Value}"));
         foreach(var (key,sizes) in caches.OrderBy(pair=>pair.Key)){
             info["Процессор · "+key]=string.Join(" + ",sizes.GroupBy(n=>n).Select(g=>{
                 string amount=g.Key%1048576==0?$"{g.Key/1048576} МиБ":$"{g.Key/1024} КиБ";
@@ -107,7 +120,11 @@ public static class Inventory {
         }
         uint configured=Speed(r,32,88),rated=Speed(r,21,84);
         int ranks=r.Length>27?r[27]&15:0;
-        return Join(field(16),capacity,type,field(23),field(26),
+        string form=r[14] switch {9=>"DIMM",13=>"SO-DIMM",16=>"распаяна",_=>""};
+        int width=U16(r,10),voltage=r.Length>=40?U16(r,38):0;
+        return Join(field(16),capacity,type,form,field(23),field(26),
+            width is >0 and <=512?$"данные {width} бит":"",
+            voltage is >=500 and <=5000?$"настроено {voltage} мВ":"",
             configured>0?$"настроено {configured} МТ/с":"",
             rated>0?$"паспорт {rated} МТ/с":"",ranks>0?$"рангов {ranks}":"");
     }
@@ -116,7 +133,7 @@ public static class Inventory {
     // NUL. Validate all boundaries even on firmware supplied by a VM.
     public static bool Firmware(ReadOnlySpan<byte> raw,Dictionary<string,string> info) {
         if(raw.Length<8||U32(raw,4)>raw.Length-8)return false;
-        int slots=0;
+        int slots=0,expansion=0,cooling=0,probes=0;
         var arrays=new HashSet<int>();
         var memory=new List<(int Array,string Entry)>();
         ReadOnlySpan<byte> bytes=raw.Slice(8,(int)U32(raw,4));
@@ -126,7 +143,7 @@ public static class Inventory {
             if(bytes[0]==127)break;
             int end=bytes[length..].IndexOf("\0\0"u8);
             if(end<0)return false;
-            if(bytes[0] is 0 or 1 or 2 or 4 or 16 or 17){
+            if(bytes[0] is 0 or 1 or 2 or 3 or 4 or 9 or 16 or 17 or 26 or 27 or 28 or 29){
                 byte[] r=bytes[..length].ToArray();
                 var strings=bytes.Slice(length,end);
                 if(strings.Length>65536)return false;
@@ -145,10 +162,38 @@ public static class Inventory {
                     case 2:
                         Set("Плата · Модель",Join(Field(4),Field(5)));
                         Set("Плата · Ревизия",Field(6));break;
+                    case 3 when length>=6:
+                        Set("Система · Корпус по SMBIOS",(r[5]&127) switch {
+                            3 or 4 or 6 or 7=>"Настольный",8 or 9 or 10 or 14=>"Ноутбук",13=>"Моноблок",
+                            17 or 23=>"Сервер",30=>"Планшет",31 or 32=>"Трансформер",35=>"Мини-ПК",_=>""});
+                        break;
                     case 4 when length>=25&&(r[24]&64)!=0:
-                        Set("Процессор · Разъём по SMBIOS",Field(4));break;
+                        Set("Процессор · Разъём по SMBIOS",Field(4));
+                        if(U16(r,18) is >0 and <5000)Set("Процессор · Внешняя частота SMBIOS",$"{U16(r,18)} МГц");
+                        break;
+                    case 9 when length>=9&&expansion<24:
+                        string state=r[7] switch {3=>"свободен",4=>"занят",5=>"недоступен",_=>""};
+                        int lanes=r[6] switch {8=>1,9=>2,10=>4,11=>8,12=>12,13=>16,14=>32,_=>0};
+                        Set($"Плата · Разъём {++expansion} по SMBIOS",Join(Field(4),lanes>0?$"×{lanes}":"",state));
+                        break;
                     case 16 when length>=15&&r[5]==3:
-                        if(arrays.Add(U16(r,2)))slots+=U16(r,13);break;
+                        if(arrays.Add(U16(r,2))&&U16(r,13)<65535)slots+=U16(r,13);
+                        string ecc=r[6] switch {3=>"нет",4=>"контроль чётности",5=>"ECC",6=>"многобитная ECC",7=>"CRC",_=>""};
+                        if(ecc!="")Set($"ОЗУ · Коррекция массива {arrays.Count} по SMBIOS",ecc);
+                        break;
+                    // Nominal values are specifications, never live telemetry.
+                    case 27 when length>=14&&cooling<12:
+                        var speed=U16(r,12);
+                        string fan=(r[6]&31) switch {3 or 4 or 5 or 6=>"Вентилятор",7=>"Тепловая трубка",_=>"Охлаждение"};
+                        Set($"Плата · {fan} {++cooling} по SMBIOS",Join(Field(14),
+                            speed is >0 and <32768?$"номинал {speed} об/мин":"номинал не указан"));
+                        break;
+                    case 26 or 28 or 29 when length>=22&&probes<16:
+                        var nominal=U16(r,20);
+                        if(nominal==0x8000)break;
+                        string value=r[0] switch{26=>$"{nominal} мВ",28=>$"{(short)nominal/10d:0.#} °C",_=>$"{nominal} мА"};
+                        Set($"Плата · Номинал датчика {++probes} по SMBIOS",Join(Field(4),value));
+                        break;
                     case 17 when length>=19:
                         if(memory.Count>=1024)return false;
                         memory.Add((U16(r,4),Module(r,Field)));break;
@@ -164,4 +209,17 @@ public static class Inventory {
         if(slots>32)info["ОЗУ · Отображение"]="До 32 записей SMBIOS";
         return true;
     }
+
+    // Windows Thermal Zone Information reports kelvins and, if available,
+    // tenths of a kelvin. Its system timestamp is a UTC FILETIME.
+    public static double? ZoneTemperature(ulong kelvin,ulong tenths,long timestamp,long now){
+        if(timestamp<=0||now<=0||timestamp>now+TimeSpan.TicksPerSecond||
+            now-timestamp>TimeSpan.FromSeconds(8).Ticks)return null;
+        if(kelvin!=0&&tenths!=0&&Math.Abs(kelvin-tenths/10d)>1)return null;
+        double c=(tenths!=0?tenths/10d:kelvin)-273.15;
+        return c is >0 and <150?Math.Round(c,2):null;
+    }
+
+    public static bool SensorFresh(TimeSpan age,bool disk)=>
+        age.TotalSeconds>=-1&&age.TotalSeconds<=(disk?30:10);
 }

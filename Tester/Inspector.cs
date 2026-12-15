@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Management;
 using System.Text;
 using System.Text.Json;
 using LibreHardwareMonitor.Hardware;
@@ -43,6 +44,7 @@ internal static class Inspector {
         bool complete=true;
         try {pc.IsCpuEnabled=true;} catch(Exception){complete=false;}
         try {pc.IsGpuEnabled=true;} catch(Exception){complete=false;}
+        try {pc.IsBatteryEnabled=true;} catch(Exception){complete=false;}
         try {
             // Applies only inside this separate monitoring process.
             StorageDevice.ThrottleInterval=TimeSpan.FromSeconds(5);
@@ -51,46 +53,105 @@ internal static class Inspector {
         return complete;
     }
 
-    static bool Sample(IHardware hw,List<Channel> rows,TimeSpan uptime) {
+    static bool Sample(IHardware hw,List<Channel> rows,TimeSpan uptime,int battery) {
         hw.Update();
-        var source=Inventory.Clean(hw.Name);
+        bool isBattery=hw.HardwareType==HardwareType.Battery;
+        var source=isBattery?$"Батарея {battery}":Inventory.Clean(hw.Name);
         if(source.Length==0)source=hw.HardwareType.ToString();
         bool temperature=false,stale=false;
         int before=rows.Count;
         foreach(var s in hw.Sensors){
-            // LHM 0.9.6 timestamps every fourth value. Keep only a short
-            // temperature history to detect a provider silently going stale.
-            var history=s.SensorType==SensorType.Temperature?TimeSpan.FromSeconds(30):TimeSpan.Zero;
+            // LHM 0.9.6 timestamps every fourth value. Keep a short history
+            // for changing readings only. Capacity labels can be static.
+            bool dynamic=s.SensorType is SensorType.Temperature or SensorType.Voltage or SensorType.Current
+                or SensorType.Fan or SensorType.Power or SensorType.Clock or SensorType.Load or SensorType.Throughput
+                ||s.SensorType==SensorType.Level&&s.Name=="Charge Level";
+            var history=dynamic?TimeSpan.FromSeconds(30):TimeSpan.Zero;
             if(s.ValuesTimeWindow!=history)s.ValuesTimeWindow=history;
             if(s.Value is not float v || !float.IsFinite(v))continue;
             if(s.SensorType==SensorType.Temperature){
                 // NVMe limits and Intel thermal headroom are not temperatures.
                 if(s.Name is "Warning Temperature" or "Critical Temperature" ||
                    s.Name.EndsWith("Distance to TjMax",StringComparison.OrdinalIgnoreCase))continue;
-                var ageLimit=TimeSpan.FromSeconds(hw is StorageDevice?30:10);
+            }
+            if(dynamic){
                 var latest=s.Values.LastOrDefault().Time;
                 var age=latest==default?uptime:DateTime.UtcNow-latest;
-                if(age>ageLimit||age.TotalSeconds < -1){stale=true;continue;}
+                if(!Inventory.SensorFresh(age,hw is StorageDevice)){stale=true;continue;}
             }
+            double value=v;
             string? unit=s.SensorType switch{
                 SensorType.Temperature when v is >0 and <150=>"°C",
                 SensorType.Load when v is >=0 and <=100=>"%",
-                SensorType.Power when v>=0=>"Вт",
-                SensorType.Clock when v>0=>"МГц",
-                SensorType.Voltage when v>0=>"В",
-                SensorType.Fan when v>=0=>"об/мин",
+                SensorType.Level when isBattery&&s.Name=="Charge Level"&&v is >=0 and <=100=>"%",
+                SensorType.Power when !isBattery&&v is >=0 and <=5000=>"Вт",
+                SensorType.Clock when v is >0 and <=50000=>"МГц",
+                SensorType.Voltage when v is >0 and <=100=>"В",
+                SensorType.Current when !isBattery&&v is >=0 and <=1000=>"А",
+                SensorType.Fan when v is >=0 and <=40000=>"об/мин",
+                SensorType.Throughput when v is >=0 and <1e14f=>"МиБ/с",
                 SensorType.SmallData when v>=0=>"МиБ",
                 SensorType.Data when v>=0=>"ГиБ",
                 _=>null
             };
             if(unit==null)continue;
+            if(s.SensorType==SensorType.Throughput)value/=1048576d;
             if(rows.Count>=256)return false;
             string label=Inventory.Clean(s.Name);
             if(label.Length==0)continue;
-            rows.Add(new(s.Identifier.ToString(),source,label,unit,v));
+            if(isBattery)label=label switch {
+                "Charge Level"=>"Заряд","Voltage"=>"Напряжение","Battery Temperature"=>"Температура",_=>label};
+            // LHM's battery identifier contains a device name and hardware tag.
+            string id=isBattery?$"battery-{battery}-{s.SensorType}-{s.Index}":s.Identifier.ToString();
+            rows.Add(new(id,source,label,unit,value));
             if(s.SensorType==SensorType.Temperature)temperature=true;
         }
-        return !stale&&rows.Count>before && (temperature||hw.HardwareType==HardwareType.Storage);
+        return !stale&&rows.Count>before && (temperature||isBattery||hw.HardwareType==HardwareType.Storage);
+    }
+
+    // Board temperatures reported through Windows performance counters.
+    // No Super I/O probing, EC transactions or firmware control methods.
+    sealed class Zones {
+        readonly Dictionary<string,int> names=new(StringComparer.OrdinalIgnoreCase);
+        readonly List<(int Key,ulong Kelvin,ulong Tenths,long Timestamp)> values=[];
+        TimeSpan next;
+        public bool Read(List<Channel> rows,TimeSpan elapsed){
+            if(elapsed>=next){
+                next=elapsed+TimeSpan.FromSeconds(4);
+                values.Clear();
+                try {
+                    using var search=new ManagementObjectSearcher(@"root\cimv2",
+                        "SELECT * FROM Win32_PerfRawData_Counters_ThermalZoneInformation");
+                    search.Options.Timeout=TimeSpan.FromSeconds(1);
+                    using var result=search.Get();
+                    foreach(ManagementObject row in result)using(row){
+                        string name=Inventory.Clean(row["Name"]?.ToString());
+                        if(name==""||name=="_Total")continue;
+                        if(!names.ContainsKey(name)&&names.Count<16)names.Add(name,names.Count+1);
+                        if(!names.TryGetValue(name,out int key))continue;
+                        ulong ReadNumber(string property){
+                            foreach(PropertyData p in row.Properties)
+                                if(p.Name.Equals(property,StringComparison.OrdinalIgnoreCase)&&ulong.TryParse(p.Value?.ToString(),out var n))return n;
+                            return 0;
+                        }
+                        values.Add((key,ReadNumber("Temperature"),ReadNumber("HighPrecisionTemperature"),(long)ReadNumber("Timestamp_Sys100NS")));
+                        if(values.Count>=32)break;
+                    }
+                    if(values.Count==0)next=elapsed+TimeSpan.FromMinutes(1);
+                } catch(Exception){
+                    values.Clear();
+                    next=elapsed+TimeSpan.FromMinutes(1);
+                }
+            }
+            bool valid=true;
+            long now=DateTime.UtcNow.ToFileTimeUtc();
+            foreach(var item in values){
+                var c=Inventory.ZoneTemperature(item.Kelvin,item.Tenths,item.Timestamp,now);
+                if(!c.HasValue){valid=false;continue;}
+                rows.Add(new($"acpi-{item.Key}","Тепловые зоны ACPI",$"Зона {item.Key} по Windows","°C",c.Value));
+            }
+            return valid;
+        }
     }
 
     static void Observe(StreamReader input,StreamWriter output) {
@@ -99,6 +160,9 @@ internal static class Inspector {
             var complete=OpenSensors(pc);
             var timer=Stopwatch.StartNew();
             var failedDisks=new Dictionary<IHardware,TimeSpan>();
+            var zones=new Zones();
+            var identities=new Dictionary<string,(string Source,string Label,string Unit)>();
+            var batteries=new Dictionary<IHardware,int>();
             do {
                 bool partial=!complete;
                 var rows=new List<Channel>();
@@ -107,23 +171,37 @@ internal static class Inspector {
                     rows.Add(new("ram-used","Оперативная память","Занято","%",100d*(ram.TotalMiB-ram.AvailableMiB)/ram.TotalMiB));
                     rows.Add(new("ram-free","Оперативная память","Доступно","МиБ",ram.AvailableMiB));
                 } else partial=true;
+                if(!zones.Read(rows,timer.Elapsed))partial=true;
 
                 IList<IHardware> devices;
                 try {devices=pc.Hardware;} catch(Exception){devices=[];}
                 if(devices.Count==0)partial=true;
                 foreach(var old in failedDisks.Keys.Where(d=>!devices.Contains(d)).ToArray())failedDisks.Remove(old);
                 foreach(var hw in devices){
+                    int start=rows.Count;
                     try {
                         // A throttled Update after an exception could still expose
                         // the previous disk reading. Wait for a real retry.
                         if(failedDisks.TryGetValue(hw,out var retry)&&timer.Elapsed<retry){partial=true;continue;}
-                        if(!Sample(hw,rows,timer.Elapsed))partial=true;
+                        if(hw.HardwareType==HardwareType.Battery)batteries.TryAdd(hw,batteries.Count+1);
+                        if(!Sample(hw,rows,timer.Elapsed,batteries.GetValueOrDefault(hw)))partial=true;
                         failedDisks.Remove(hw);
                     } catch(Exception){
                         partial=true;
+                        rows.RemoveRange(start,rows.Count-start);
                         if(hw is StorageDevice)failedDisks[hw]=timer.Elapsed+StorageDevice.ThrottleInterval;
                     }
                 }
+                // Never splice two sensors into one graph. If an identifier
+                // collides, omit both readings instead of taking the last one.
+                var duplicates=rows.GroupBy(r=>r.Id).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+                if(rows.RemoveAll(row=>{
+                    if(duplicates.Contains(row.Id))return true;
+                    var identity=(row.Source,row.Label,row.Unit);
+                    if(identities.TryGetValue(row.Id,out var prior))return prior!=identity;
+                    if(identities.Count>=256)return true;
+                    identities.Add(row.Id,identity);return false;
+                })>0)partial=true;
                 output.WriteLine(Wire.Json(new{sec=timer.Elapsed.TotalSeconds,rows,partial}));
             } while(input.ReadLine()=="next");
         } finally {pc.Close();}

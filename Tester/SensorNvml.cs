@@ -73,6 +73,21 @@ internal sealed class Nvml(Report report) : IDisposable {
             BusWidth=width;
         uint? ReadLimit(string name)=>Api<GetUInt>(name) is {} get&&get(dev,out var value)==0?value:null;
         GraphicsInfo.PcieLimits(report,ReadLimit("nvmlDeviceGetMaxPcieLinkGeneration"),ReadLimit("nvmlDeviceGetMaxPcieLinkWidth"));
+        string? arch=ReadLimit("nvmlDeviceGetArchitecture") switch {
+            2=>"Kepler",3=>"Maxwell",4=>"Pascal",5=>"Volta",6=>"Turing",7=>"Ampere",
+            8=>"Ada Lovelace",9=>"Hopper",10=>"Blackwell",13=>"Rubin",_=>null
+        };
+        if(arch!=null)report.Field("Архитектура NVIDIA по NVML",arch);
+        if(ReadLimit("nvmlDeviceGetNumGpuCores") is uint cores and >0 and <=1048576)
+            report.Field("Ядра GPU по NVML",cores);
+        if(Api<GetIndexedUInt>("nvmlDeviceGetMaxClockInfo") is {} clocks) {
+            if(clocks(dev,0,out uint coreMax)==0&&coreMax is >0 and <=30000)
+                report.Field("Максимальная частота графики по NVML, МГц",coreMax);
+            if(clocks(dev,2,out uint memMax)==0&&memMax is >0 and <=100000)
+                report.Field("Максимальная частота памяти по NVML, МГц",memMax);
+        }
+        if(ReadLimit("nvmlDeviceGetPowerManagementDefaultLimit") is uint watts and >0 and <=3000000)
+            report.Field("Штатный лимит мощности по NVML, Вт",watts/1000d);
         SerialHash=Wire.Id(ReadText("nvmlDeviceGetSerial"));
         Uuid=ReadText("nvmlDeviceGetUUID");
         Bios=ReadText("nvmlDeviceGetVbiosVersion");
@@ -132,6 +147,10 @@ internal sealed class Nvml(Report report) : IDisposable {
     }
     public double? Clock(uint index)=>Ready&&Api<GetIndexedUInt>("nvmlDeviceGetClockInfo") is {} get&&
         get(gpu,index,out var v)==0&&v is >0 and <100000?v:null;
+    public (uint? Generation,uint? Width) Link(){
+        uint? Current(string key)=>Ready&&Api<GetUInt>(key) is {} api&&api(gpu,out uint n)==0?n:null;
+        return (Current("nvmlDeviceGetCurrPcieLinkGeneration"),Current("nvmlDeviceGetCurrPcieLinkWidth"));
+    }
     public double? FanPct(uint index) {
         if(!Ready)return null;
         if(Api<GetIndexedUInt>("nvmlDeviceGetFanSpeed_v2") is {} fan&&fan(gpu,index,out uint pct)==0&&pct<=150)return pct;

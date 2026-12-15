@@ -7,7 +7,7 @@ using LibreHardwareMonitor.Hardware.Gpu;
 namespace ByteBridge;
 internal sealed partial class Worker {
     void Gpu() {
-        if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
+        if(!r.Plan.DxProbe&&!r.Plan.Combined)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
         var card=GpuSelection.Preferred(cards) ?? cards[Pick(cards.Select(v=>
@@ -20,12 +20,12 @@ internal sealed partial class Worker {
         r.Field("PCI Vendor",card.Vendor.ToString("X4"));
         r.Field("Глобальная память OpenCL, МиБ",card.Bytes>>20);
         var address=OpenCl.Describe(card,r);
-        var win=Optional("SELECT Name,PNPDeviceID,VideoMemoryType,DriverVersion FROM Win32_VideoController")
+        var win=Optional("SELECT Name,PNPDeviceID,VideoMemoryType,DriverVersion,DriverDate FROM Win32_VideoController")
             .Where(x=>x.Get("PNPDeviceID").Contains($"VEN_{card.Vendor:X4}",StringComparison.OrdinalIgnoreCase)).ToArray();
         bool single=cards.Count(x=>x.Vendor==card.Vendor)==1 && win.Length==1;
         // LHM constructs its Intel GPU sensor group only with CPU discovery
         // enabled. This does not start a CPU workload.
-        var comp=new Computer{IsGpuEnabled=true,IsCpuEnabled=card.Vendor==0x8086};
+        var comp=new Computer{IsGpuEnabled=true,IsCpuEnabled=r.Plan.Combined||card.Vendor==0x8086};
         using var ml=new Nvml(r);
         try {
             comp.Open();
@@ -41,8 +41,7 @@ internal sealed partial class Worker {
             if(single) {
                 if(GraphicsInfo.PciDisagrees(pnp,ml.Pci)||GraphicsInfo.PciDisagrees(pnp,gpu?.DeviceId))
                     throw new Stop("Данные PCI видеокарты и датчиков не совпадают. Нагрузка запрещена.",protection:true);
-                var version=win[0].Get("DriverVersion");
-                if(!string.IsNullOrEmpty(version))r.Field("Версия видеодрайвера Windows",version);
+                GraphicsInfo.Driver(r,win[0].Get("PNPDeviceID"),win[0].Get("DriverDate"),win[0].Get("DriverVersion"));
             }
             string? bios=null, memoryType=null;
             long? mib=(long?)Peak(gpu?.Sensors??[],SensorType.SmallData,"GPU Memory Total");
@@ -54,12 +53,12 @@ internal sealed partial class Worker {
                     r.Field("Серийный номер платы","Прочитан и скрыт");
                     if(r.UnitHash==null){r.UnitHash=ml.SerialHash;r.Field("Источник отпечатка","Номер платы");}
                 }
-                if(ml.BusWidth>0)r.Field("Шина памяти, бит",ml.BusWidth);
+                GraphicsInfo.BusWidth(r,ml.BusWidth);
                 if(ml.MaxC.HasValue)r.Field("Порог драйвера NVML, °C",ml.MaxC);
                 mib=ml.Memory??mib;
             }
             if(amd && gpu!=null && int.TryParse(gpu.Identifier.ToString().Split('/').Last(),out int idx)) {
-                (memoryType,bios)=AmdInfo.Read(idx);
+                (memoryType,bios)=AmdInfo.Read(idx,card.Shared?null:r);
             }
             if(memoryType==null&&single) {
                 memoryType=win[0].Num("VideoMemoryType") switch {3=>"VRAM (WMI)",4=>"DRAM (WMI)",5=>"SRAM (WMI)",6=>"WRAM (WMI)",8=>"SDRAM (WMI)",_=>null};
@@ -101,7 +100,9 @@ internal sealed partial class Worker {
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
             using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid){Present=Preview};
-            var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid);
+            var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
+                Dedicated=!card.Shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
+            };
             double? Free() {
                 if(card.Shared) return null;
                 // DXGI reports the remaining process budget, not physical free
@@ -128,6 +129,12 @@ internal sealed partial class Worker {
             }
             var idle=Read();
             Guard.Check(idle,limit,true);
+            if(r.Plan.Combined){
+                if(!single||card.Shared||GpuSelection.Integrated(card))
+                    throw new Stop("CPU + GPU требует однозначно определённую дискретную видеокарту.",protection:true);
+                Combined(comp,card,limit,Read,Free,DuringAllocation);
+                return;
+            }
             if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limit);
             if(r.Plan.DxProbe){
                 r.Field("Direct3D · совместимость","Три пары кадров без длительного теста. Сцены 1, 997, 1991.");
@@ -160,14 +167,20 @@ internal sealed partial class Worker {
     }
 }
 internal static class AmdInfo {
-    [DllImport("atiadlxx.dll")] static extern int ADL_Adapter_MemoryInfo_Get(int index,[Out] byte[] data);
-    [DllImport("atiadlxx.dll")] static extern int ADL_Adapter_VideoBiosInfo_Get(int index,[Out] byte[] data);
-    public static (string?,string?) Read(int idx) {
+    [DllImport("atiadlxx.dll"),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int ADL_Adapter_MemoryInfo_Get(int index,[Out] byte[] data);
+    [DllImport("atiadlxx.dll"),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int ADL_Adapter_VideoBiosInfo_Get(int index,[Out] byte[] data);
+    public static (string?,string?) Read(int idx,Report? report=null) {
         byte[] buffer=new byte[1024];
         string? ram=null,bios=null;
         string ReadText(int offset)=>Encoding.ASCII.GetString(buffer,offset,256).Split('\0')[0].Trim();
         try {
-            if(ADL_Adapter_MemoryInfo_Get(idx,buffer)==0) ram=ReadText(8);
+            if(ADL_Adapter_MemoryInfo_Get(idx,buffer)==0) {
+                ram=ReadText(8);
+                if(report!=null)GraphicsInfo.AmdMemory(report,buffer);
+                Array.Clear(buffer);
+            }
             if(ADL_Adapter_VideoBiosInfo_Get(idx,buffer)==0) bios=ReadText(256);
         } catch(Exception e) when(e is DllNotFoundException or EntryPointNotFoundException) {}
         return (ram,bios);

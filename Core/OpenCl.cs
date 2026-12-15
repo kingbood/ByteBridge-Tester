@@ -40,11 +40,25 @@ public unsafe sealed partial class OpenCl : IDisposable {
             errors[3]=actual;
         }
     }
+    // Unlike the original address-dependent walk, an entire allocation now
+    // also sees one uniform active (or cleared) bit, moved each cycle.
+    uint extra_word(uint i,uint pass) {
+        uint slot=pass%12u, cycle=pass/12u;
+        uint val=slot<5u ? (i^(i>>1))^((cycle+1u)*0x9e3779b9u) : 1u<<(cycle&31u);
+        return (slot&2u)!=0u ? ~val : val;
+    }
     __kernel void memory(__global uint* data, uint pass, uint baseIndex,
-                         uint verify, volatile __global uint* errors, uint keep) {
+                         uint op, volatile __global uint* errors, uint keep) {
         uint i=get_global_id(0);
         uint x=pattern(i+baseIndex,pass);
-        if(verify) compare_word(i,x,data[i],errors);
+        if(op==1u) compare_word(i,x,data[i],errors);
+        else if(op==2u) {
+            compare_word(i,x,data[i],errors);
+            data[i]=extra_word(i+baseIndex,pass);
+        } else if(op==3u) {
+            compare_word(i,extra_word(i+baseIndex,pass-1u),data[i],errors);
+            data[i]=x;
+        }
         else if(keep>=20u || i%20u!=keep) data[i]=x;
     }
     // The in-order queue completes all neighbour writes before this kernel.
@@ -139,6 +153,8 @@ public unsafe sealed partial class OpenCl : IDisposable {
     public long HostWords {get;private set;}
     public long HostCoverageKiB {get;private set;}
     public uint RetentionRounds {get;private set;}
+    public uint AddressRounds {get;private set;}
+    public uint WalkingRounds {get;private set;}
     public string? MemoryFailure {get;private set;}
     public OpenCl(Card card,int maxMiB=256,Action? checkMemory=null) {
         nint id=card.Id;
@@ -181,11 +197,11 @@ public unsafe sealed partial class OpenCl : IDisposable {
         return value;
     }
     int page;
-    bool verify,holdNeighbours;
+    bool verify,holdNeighbours,pendingExtra;
     public uint Rounds {get;private set;}
     // Discard any partial write/verify pair at a phase boundary. A fresh
     // cycle always writes all pages before it verifies the first one.
-    public void BeginMemoryCycle() {page=0; verify=false;holdNeighbours=false;}
+    public void BeginMemoryCycle() {page=0; verify=false;holdNeighbours=false;pendingExtra=false;}
     public bool Verifying=>verify;
     public uint IntegerStep(uint salt) {
         Arg(integer,0,output);Arg(integer,1,salt);
@@ -203,29 +219,38 @@ public unsafe sealed partial class OpenCl : IDisposable {
         nint buf=pages[page];
         uint offset=(uint)page*Words;
         uint keep=holdNeighbours&&!verify ? VramEvidence.ProtectedStart(offset,RetentionRounds):VramEvidence.Stride;
-        Arg(mem,0,buf);Arg(mem,1,Rounds);Arg(mem,2,offset);Arg(mem,3,verify?1u:0u);Arg(mem,4,errors);
+        // 0 write, 1 verify, 2 verify then fill extra, 3 verify extra then
+        // write. No extra allocation or larger dispatch. All segments must
+        // finish operation 2 before any segment can start operation 3.
+        uint op=verify?(VramEvidence.ExtraAfter(Rounds)?2u:1u):pendingExtra?3u:0u;
+        Arg(mem,0,buf);Arg(mem,1,Rounds);Arg(mem,2,offset);Arg(mem,3,op);Arg(mem,4,errors);
         Arg(mem,5,keep);
-        Run(mem,Words);
         uint mismatch=0,hostErrors=0;
         VramMismatch? hostFault=null;
-        if(verify) {
-            // GPU reads every word. Also read one rotating 1 KiB block from
-            // each segment to compare against the independent CPU generator.
-            uint idx=VramEvidence.SampleWord(offset,hostReads[page]);
+        if(verify||pendingExtra) {
+            // Read BEFORE an in-place transition. Extra tests independently
+            // recheck the same window and never inflate base sample coverage.
+            uint idx=VramEvidence.SampleWord(offset,hostReads[page]-(pendingExtra?1u:0u));
             uint* actual=stackalloc uint[SamplesPerSegment];
             Check(clEnqueueReadBuffer(queue,buf,1,idx*4,SamplesPerSegment*4,actual,0,0,0));
-            mismatch=Errors();
-            hostErrors=VramEvidence.VerifyHost(new ReadOnlySpan<uint>(actual,SamplesPerSegment),offset+idx,Rounds,out hostFault);
-            if(hostReads[page]++<VramEvidence.Blocks)HostCoverageKiB++;
-            HostWords+=SamplesPerSegment;
-        } else if(holdNeighbours) {
+            hostErrors=VramEvidence.VerifyHost(new ReadOnlySpan<uint>(actual,SamplesPerSegment),offset+idx,
+                pendingExtra?Rounds-1:Rounds,out hostFault,pendingExtra);
+            if(verify) {
+                if(hostReads[page]++<VramEvidence.Blocks)HostCoverageKiB++;
+                HostWords+=SamplesPerSegment;
+            }
+        }
+        Run(mem,Words);
+        if(verify||pendingExtra)mismatch=Errors();
+        else if(holdNeighbours) {
             Arg(retained,0,buf);Arg(retained,1,Rounds);Arg(retained,2,offset);
             Arg(retained,3,errors);Arg(retained,4,keep);
             Run(retained,VramEvidence.ProtectedCount(keep));
             mismatch=Errors();
         } else Check(clFinish(queue));
         if(mismatch!=0||hostErrors!=0) {
-            var detail=verify?$"Шаблон {Rounds%MemoryPatterns+1}/{MemoryPatterns}, CPU {hostErrors}/{SamplesPerSegment}." :
+            var detail=pendingExtra?$"{ExtraName(Rounds-1)}, CPU {hostErrors}/{SamplesPerSegment}." :
+                verify?$"Шаблон {Rounds%MemoryPatterns+1}/{MemoryPatterns}, CPU {hostErrors}/{SamplesPerSegment}." :
                 $"Удержание Modulo 20, смещение {RetentionRounds%VramEvidence.Stride}.";
             MemoryFailure=$"Сегмент {page+1}/{Segments}, проход {Rounds+1}. {detail} GPU: {mismatch}. Смещения от начала тестового буфера.";
             if(mismatch!=0) {
@@ -245,12 +270,21 @@ public unsafe sealed partial class OpenCl : IDisposable {
                 // Only protect cells after a complete, verified pass 11.
                 // A phase boundary discards any pending protection.
                 holdNeighbours=Rounds%MemoryPatterns==10;
+                pendingExtra=VramEvidence.ExtraAfter(Rounds);
                 Rounds++;
+            } else if(pendingExtra) {
+                if((Rounds-1)%MemoryPatterns<5)AddressRounds++;
+                else WalkingRounds++;
+                pendingExtra=false;
             }
             verify=!verify;
         }
         return mismatch;
     }
+    static string ExtraName(uint pass) => (pass%MemoryPatterns) switch {
+        1=>"Адресный код Грея", 3=>"Инверсия кода Грея",
+        5=>"Бегущая единица", _=>"Бегущий ноль"
+    };
     internal void CorruptFirstWord() {
         uint value=123;
         Check(clEnqueueWriteBuffer(queue,pages[0],1,0,4,&value,0,0,0));

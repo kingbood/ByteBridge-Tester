@@ -12,6 +12,8 @@ InventoryTests.Run();
 GraphicsInfoTests.Run();
 VramTests.Run();
 CpuRamTests.Run();
+VectorTests.Run();
+CombinedTests.Run();
 StorageTests.Run();
 PassportTests.Run();
 TabTests.Run().GetAwaiter().GetResult();
@@ -154,6 +156,14 @@ if(args.Contains("--opencl")) {
     for(int i=0;i<48;i++) Check(gpu.MemoryStep()==0,"VRAM after warmup");
     Check(gpu.Rounds==24,"second set of twelve");
     foreach(uint salt in new uint[]{0,129,255,12345}) Check(gpu.ComputeStep(salt,2)==0,"FMA");
+    var dual=new Report(new Plan("gpu",60){Combined=true});
+    try {
+        new CombinedCycle(dual,75,72).Run(()=>new(0,"",40),()=>new(0,"",42),
+            s=>gpu.ComputeStep(s,1),()=>{if(dual.Passes==3)throw new OperationCanceledException();},_=>{});
+        throw new Exception("Stop after three concurrent CPU + OpenCL batches");
+    } catch(OperationCanceledException) {
+        Check(dual.Passes==3&&dual.Results["combinedMatrices"]>=3&&dual.Errors==0,"CPU + OpenCL");
+    }
     gpu.MemoryStep();gpu.MemoryStep();gpu.CorruptFirstWord();
     Check(gpu.MemoryStep()==1,"detect corruption");
     Console.WriteLine($"{count} checks with OpenCL including injected error");
@@ -271,13 +281,16 @@ Console.WriteLine($"{count} checks passed");
 // Use real phase boundaries with deterministic batches. A two-second
 // synthetic run had a 400 ms SHA window that cooling could consume entirely.
 var cpuReport=new Report(new Plan("cpu",120));
+cpuReport.Results["stopC"]=82;
 var cpuCycle=new CpuCycle(cpuReport);
 foreach(var (at,phase) in new[]{(0d,"ramp"),(29.99,"ramp"),(30,"stress"),(95.99,"stress")}){
+    cpuReport.Samples.Add(new(at,phase,45));
     Check(cpuCycle.Phase(at)==phase&&cpuCycle.Step(at)>0,"CPU phase "+phase);
 }
 Reject(cpuCycle.Finish); // Stress throughput cannot substitute for a benchmark.
 long matrixElements=4L*(int)cpuReport.Results["workers"]*CpuMatrix.Elements;
 Check(cpuReport.Results["cpuFp64Checks"]==matrixElements&&cpuReport.Results["cpuFp64Errors"]==0,"CPU FP64 totals");
+cpuReport.Samples.Add(new(96,"bench",45));
 Check(cpuCycle.Phase(96)=="bench"&&cpuCycle.Step(96)>0,"CPU SHA phase");
 cpuCycle.Finish();
 Check(cpuReport.Results["sha256MiBs"]>0&&cpuReport.Results["cpuFp64Checks"]==matrixElements,"SHA window excludes matrices");

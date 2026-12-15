@@ -74,7 +74,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             if(cores>0)names.Add("ядра");
             if(package)names.Add("CPU Package");
             if(ccd)names.Add("CCD");
-            report.Field("Датчик температуры","LibreHardwareMonitor · максимум · "+string.Join(", ",names));
+            report.Field(report.Plan.Combined?"Датчик температуры CPU":"Датчик температуры","LibreHardwareMonitor · максимум · "+string.Join(", ",names));
         }
         // Only on a single Intel CPU for which LHM already obtained a valid package
         // temperature. Use its read-only PawnIO binding and the same approved register.
