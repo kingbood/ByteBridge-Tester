@@ -1,0 +1,64 @@
+name: Verify installed Windows update
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-smoke.yml']
+  workflow_run:
+    workflows: ['ByteBridge Windows release']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - name: Simulate an earlier install of this updater on a clean Windows runner
+        shell: pwsh
+        run: |
+          dotnet restore Tester --locked-mode
+          if ($LASTEXITCODE) { throw 'Restore failed' }
+          dotnet publish Tester -c Release --no-restore -o out/smoke -p:Version=0.0.1 -p:DebugType=None
+          if ($LASTEXITCODE) { throw 'Publish failed' }
+          Copy-Item Licenses out/smoke/Licenses -Recurse
+          $base = (Resolve-Path out/smoke).Path
+          $slots = Join-Path $base bb-versions
+          New-Item -ItemType Directory -Path $slots | Out-Null
+          Set-Content "$slots/channel" 'dev'
+          Set-Content "$slots/auto" 'yes'
+          $url = 'https://raw.githubusercontent.com/kingbood/ByteBridge-Tester/updates/stable.json'
+          $expected = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((Invoke-RestMethod $url).payload)) | ConvertFrom-Json).version
+          Write-Host "Expected signed update $expected"
+          $exe = Join-Path $base ByteBridge.exe
+          $parent = Start-Process $exe -PassThru
+          try {
+            for ($n=0; $n -lt 285; $n++) {
+              if (Test-Path "$slots/active") { break }
+              if ($parent.HasExited) { throw 'Application exited before switching' }
+              if ($n % 10 -eq 0) {
+                $count = (Get-ChildItem $slots -Recurse -File).Count
+                Write-Host "Staged files: $count"
+              }
+              Start-Sleep 2
+            }
+            if (!(Test-Path "$slots/active")) { throw 'No activated slot' }
+            $id = (Get-Content "$slots/active" -Raw).Trim()
+            if ($id -notmatch '^[0-9a-f]{32}$') { throw 'Invalid slot' }
+            $updated = Join-Path "$slots/$id" ByteBridge.exe
+            $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($updated).FileVersion
+            if ($version -ne "$expected.0") { throw "Unexpected version $version" }
+            Start-Sleep 5
+            if (!(Get-Process ByteBridge -ErrorAction SilentlyContinue | Where-Object Path -eq $updated)) { throw 'New process did not stay open' }
+            Write-Host "Verified Windows activation and restart: $version"
+          } finally {
+            Get-Process ByteBridge -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$base*" } | Stop-Process
+          }
