@@ -5,7 +5,7 @@ import {readFileSync,writeFileSync,existsSync,mkdirSync,statSync,createReadStrea
 import {join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const profiles={gpu:900,cpu:900,ram:900,ssd:60,hdd:120,mb:0}
+const profiles={gpu:1200,cpu:900,ram:900,ssd:60,hdd:120,mb:0}
 const sha=s=>createHash('sha256').update(s).digest('hex')
 const b64=data=>Buffer.from(data,'base64')
 const valid=(ok,status=400)=>{if(!ok)throw Object.assign(new Error('Rejected'),{status})}
@@ -21,7 +21,7 @@ function publicKey(text) {
 }
 function checkReport(r,j,now){
   if(j.kind==='gpu'){
-    valid([900,1200,1800].includes(r?.plan?.seconds)&&!r.plan.dxProbe)
+    valid([1200,1800].includes(r?.plan?.seconds)&&!r.plan.dxProbe)
     j.seconds=r.plan.seconds
   }
   valid(r?.version==='0.8.0'&&[false,undefined].includes(r.plan?.extended)&&r.plan?.kind===j.kind&&r.plan.seconds===j.seconds)
@@ -60,7 +60,12 @@ function checkReport(r,j,now){
     if(j.kind==='gpu')valid(r.results.checkedGflops>0&&['vram','stress','render','warmVram','bench'].every(p=>r.samples.some(s=>s.phase===p)))
     if(j.kind==='gpu'){
       valid(p.vramPatterns===12&&p.vramSegments===p.vramBufferMiB/16&&Number.isInteger(p.vramSegments)&&p.vramHostWords>=p.vramRounds*p.vramSegments*256&&p.vramHostWords%256===0)
-      valid([640,960,1280,1600,1920,2560,3840].includes(p.dxWidth)&&p.dxHeight===p.dxWidth*9/16&&p.dxWidth===(r.plan.renderWidth??640)&&Number.isSafeInteger(p.dxFrames)&&p.dxFrames>=60&&p.dxPixels===p.dxFrames*p.dxWidth*p.dxHeight&&p.dxFps>0&&p.dxErrors===0&&p.dxHresult==null&&p.dxActiveSec>0&&p.dxActiveSec<=p.renderSec&&p.renderSec<=j.seconds/4+3)
+      valid([1,2,3].includes(p.dxMode)&&p.dxMode===r.plan.gpuMode)
+      const dx=r.samples.filter(s=>s.phase==='render')
+      valid(dx.length>0&&dx.every(s=>(p.dxMode===1||Number.isFinite(s.load)&&s.load>=0&&s.load<=100)&&(p.dxMode!==3||s.hotspot>=5&&s.memoryC>=5)))
+      const loads=dx.map(s=>s.load).filter(Number.isFinite)
+      valid(loads.length?Math.abs(p.dxLoad-loads.reduce((sum,n)=>sum+n,0)/loads.length)<=.0051:p.dxLoad==null)
+      valid([640,960,1280,1600,1920,2560,3840].includes(p.dxWidth)&&p.dxHeight===p.dxWidth*9/16&&p.dxWidth===(r.plan.renderWidth??640)&&Number.isSafeInteger(p.dxFrames)&&p.dxFrames>=60&&p.dxPixels===p.dxFrames*p.dxWidth*p.dxHeight&&p.dxFps>0&&p.dxErrors===0&&p.dxHresult==null&&p.dxActiveSec>0&&p.dxActiveSec<=p.renderSec&&p.renderSec>=j.seconds/2&&p.renderSec<=j.seconds/2+3)
     }
     if(j.kind==='cpu')valid(p.cpuIntegerErrors===0&&p.cpuIntegerChecks===r.passes*16&&p.cpuIntegerChecks===p.cpuFloatChecks&&p.sha256MiBs>0&&p.shaErrors===0&&p.cpuFloatErrors===0&&p.cpuFloatChecks>0)
     if(j.kind==='ram')valid(p.ramPatterns===12&&r.passes>=12&&p.ramVerifiedMiB===r.passes*p.bufferMiB&&p.ramErrors===0&&p.bufferMiB>=64)

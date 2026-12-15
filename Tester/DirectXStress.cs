@@ -74,13 +74,14 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             }
         }
     }
-    public double Step()=>StepScene(frame+1);
-    internal double StepScene(uint scene) {
+    public double Step(int iterations)=>StepScene(frame+1,iterations);
+    internal double StepScene(uint scene,int iterations=96) {
+        if(iterations is <96 or >576)throw new ArgumentOutOfRangeException(nameof(iterations));
         ObjectDisposedException.ThrowIf(ctx==0,this);
         elapsed3D.Start();
         long start=Stopwatch.GetTimestamp();
         frame++;
-        uint* values=stackalloc uint[4]{scene,0,0,0};
+        uint* values=stackalloc uint[4]{scene,(uint)iterations,0,0};
         // UpdateSubresource: one 16-byte constant buffer, identical for both renders.
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
             (ctx,constants,0,0,values,0,0);

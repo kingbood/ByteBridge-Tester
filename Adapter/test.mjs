@@ -51,10 +51,10 @@ test('One-time jobs, typed reports, receipt and storage integrity',async t=>{
    await claim(j.ticket,409)
    const elapsed=['gpu','cpu','ram'].includes(kind)?a.seconds:kind==='mb'?0:2
    const started=new Date(now)
-   const report={version:'0.8.0',started,finished:new Date(now+elapsed*1000),elapsed,plan:{kind,seconds:a.seconds,write:false},
+   const report={version:'0.8.0',started,finished:new Date(now+elapsed*1000),elapsed,plan:{kind,seconds:a.seconds,write:false,...(kind==="gpu"?{gpuMode:1}:{})},
       state:'completed',model:'fixture',reason:'test',passes:16,errors:0,missing:[],configuration:'b'.repeat(64),snapshot:'a'.repeat(64),
-      facts:{SMART:'Good'},results:{stopC:40,gpuPreflightErrors:0,vramPatterns:12,vramSegments:4,vramHostWords:24576,dxFrames:600,dxPixels:138240000,dxWidth:640,dxHeight:360,dxFps:20,dxActiveSec:30,dxErrors:0,vramSec:180,stressSec:270,renderSec:225,warmVramSec:90,benchSec:135,vramRounds:24,vramInitialRounds:12,vramWarmRounds:12,vramBufferMiB:64,integerRuns:8,integerErrors:0,vramErrors:0,computeErrors:0,activeSec:99,tempSamples:elapsed,shaErrors:0,cpuFloatErrors:0,cpuIntegerChecks:256,cpuIntegerErrors:0,cpuFloatChecks:256,rampSec:30,stressSec:690,benchSec:180,fillSec:400,verifySec:400,ramPatterns:12,ramVerifiedMiB:1024,ramErrors:0,bufferMiB:64,checkedGflops:100,sha256MiBs:100,smartSamples:2,readErrors:0,readMaxMs:42,slowReads:0,readCoveragePct:.0128,sampleReadMiBs:133,sampleMiB:kind==='ssd'?128:256,pending:0,reallocated:0},
-      samples:kind==='mb'?[]:Array.from({length:elapsed+1},(_,i)=>({sec:i,temp:31,phase:i<180?'vram':i<450?'stress':i<675?'render':i<765?'warmVram':'bench'}))}
+      facts:{SMART:'Good'},results:{stopC:40,gpuPreflightErrors:0,vramPatterns:12,vramSegments:4,vramHostWords:24576,dxFrames:600,dxPixels:138240000,dxWidth:640,dxHeight:360,dxFps:20,dxActiveSec:30,dxErrors:0,dxMode:1,vramSec:120,stressSec:240,renderSec:600,warmVramSec:120,benchSec:120,vramRounds:24,vramInitialRounds:12,vramWarmRounds:12,vramBufferMiB:64,integerRuns:8,integerErrors:0,vramErrors:0,computeErrors:0,activeSec:99,tempSamples:elapsed,shaErrors:0,cpuFloatErrors:0,cpuIntegerChecks:256,cpuIntegerErrors:0,cpuFloatChecks:256,rampSec:30,stressSec:690,benchSec:180,fillSec:400,verifySec:400,ramPatterns:12,ramVerifiedMiB:1024,ramErrors:0,bufferMiB:64,checkedGflops:100,sha256MiBs:100,smartSamples:2,readErrors:0,readMaxMs:42,slowReads:0,readCoveragePct:.0128,sampleReadMiBs:133,sampleMiB:kind==='ssd'?128:256,pending:0,reallocated:0},
+      samples:kind==='mb'?[]:Array.from({length:elapsed+1},(_,i)=>({sec:i,temp:31,phase:i<120?'vram':i<360?'stress':i<960?'render':i<1080?'warmVram':'bench'}))}
    if(elapsed>0)await submit(a,report,400)
    now+=elapsed*1000
    await submit(a,{...report,errors:1},400)

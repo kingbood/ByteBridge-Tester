@@ -32,7 +32,7 @@ const uint f=1991;
 var left=new uint[pa*h];
 var right=new uint[pb*h];
 Array.Fill(right,0xffffffff);
-var probeSize=new Plan("gpu",900);
+var probeSize=new Plan("gpu",1200);
 Check(probeSize.Width==w && probeSize.Height==h,"renderer dimensions");
 
 // Build an independent frontal projection from normalized coordinates. A and B
@@ -55,7 +55,7 @@ Check(Compare(f+1,out pos)==w*h && pos==0,"stale frame");
 var probe=new Plan("gpu",0){DxProbe=true};
 Check(probe.Valid()&&!(probe with{Seconds=900}).Valid()&&!(probe with{Kind="cpu"}).Valid()&&
     !(probe with{Extended=true}).Valid()&&!(probe with{Write=true}).Valid(),"probe scope");
-Check(!Wire.Json(new Plan("gpu",900)).Contains("dxProbe"),"legacy wire");
+Check(!Wire.Json(new Plan("gpu",1200)).Contains("dxProbe"),"legacy wire");
 unsafe {
     fixed(uint* ap=left,bp=right) {
         byte* a=(byte*)ap,b=(byte*)bp;
@@ -124,7 +124,7 @@ Console.WriteLine($"OK · {checks} CPU graphics checks, no GPU workload");
 // Exercise every render size, including the last pixel of a 4K frame.
 foreach(int width in Plan.RenderWidths){
     int height=width*9/16;
-    foreach(int seconds in new[]{900,1200,1800})
+    foreach(int seconds in new[]{1200,1800})
         Check((new Plan("gpu",seconds){RenderWidth=width}).Valid(),"legal GPU profile");
     uint[] pair=new uint[width*height];
     for(int y=0;y<height;y++)for(int x=0;x<width;x++){
@@ -144,10 +144,10 @@ foreach(int width in Plan.RenderWidths){
         Check(bad.Errors==1&&bad.First==pair.Length-1&&bad.Different==0,"edge of scaled frame");
     }}
 }
-foreach(int seconds in new[]{0,120,300,600,899,901,2100})Check(!new Plan("gpu",seconds).Valid(),"reject unlisted duration");
-foreach(int width in new[]{-1,1024,3839,4096})Check(!new Plan("gpu",900){RenderWidth=width}.Valid(),"reject arbitrary width");
+foreach(int seconds in new[]{0,120,300,600,899,900,901,2100})Check(!new Plan("gpu",seconds).Valid(),"reject unlisted duration");
+foreach(int width in new[]{-1,1024,3839,4096})Check(!new Plan("gpu",1200){RenderWidth=width}.Valid(),"reject arbitrary width");
 Report Incident(int different,int invalid){
-    var r=new Report(new Plan("gpu",900)){Errors=1};
+    var r=new Report(new Plan("gpu",1200)){Errors=1};
     r.Results["dxPairMismatch"]=different;r.Results["dxRuleMismatch"]=invalid;
     r.Finish("fault","D3D");
     return r;
@@ -155,7 +155,7 @@ Report Incident(int different,int invalid){
 Check(Incident(0,1) is {Severity:"review",State:"incomplete",Errors:1},"rule-only stop is ungraded");
 Check(Incident(1,0) is {Severity:"critical",State:"fault"},"pair mismatch stops");
 Check(Incident(1,1).Severity=="critical","pair mismatch takes priority");
-var hotReport=new Report(new Plan("gpu",900));
+var hotReport=new Report(new Plan("gpu",1200));
 try{Guard.Check(new Sample(1,"render",80),80);}catch(Stop e){hotReport.Finish("incomplete",e.Message,e.Protection);}
 Check(hotReport.Severity=="critical","thermal shutdown");
 var warnReport=new Report(new Plan("gpu",1800));
@@ -163,4 +163,56 @@ warnReport.Results["rateChangePct"]=-6;
 warnReport.Samples.Add(new Sample(1770,"bench",65));
 warnReport.Finish("completed","ok");
 Check(warnReport.Severity=="warning"&&warnReport.Results["minute30"]==65,"nonfatal warning and minute 30");
+Check(RenderControl.Suggest(["Intel(R) HD Graphics 4000","NVIDIA GeForce GT 720M"])==1,"GT mobile default");
+Check(RenderControl.Suggest(["Intel Iris Xe Graphics","NVIDIA GeForce GTX 1080 Ti"])==3,"GTX preference");
+Check(RenderControl.Suggest(["NVIDIA GeForce RTX 4070"])==3,"RTX preference");
+Check(RenderControl.Suggest(["NVIDIA GeForce RTX 4090","AMD Radeon RX 560"])==1,"multiple cards");
+Check(RenderControl.Suggest([])==1,"unknown default");
+foreach(int sec in new[]{1200,1800}){
+    var a=RenderControl.Schedule(sec);
+    Check(a.Vram+a.Compute+a.Render+a.Warm+a.Bench==sec&&a.Render>=600,"mandatory DirectX window");
+}
+Check(!new Plan("gpu",1200){GpuMode=4}.Valid()&&!new Plan("gpu",0){DxProbe=true,GpuMode=2}.Valid()&&
+      !new Plan("cpu",900){GpuMode=1}.Valid()&&new Plan("gpu",1200).SelectedMode==1,"plan constraints");
+Sample Cool(double t)=>new Sample(t,"render",55,65,60,Load:20);
+bool Blocked(int mode,Sample sample,bool idle=false){
+    try{
+        if(idle)RenderControl.CheckStart(mode,sample,80);
+        else new RenderControl(mode).Observe(sample,80);
+        return false;
+    }catch(Stop e){return e.Protection;}
+}
+foreach(var (mode,cap,maxIter,target) in new[]{(1,.78,96,50),(2,.90,288,76),(3,.96,576,92)}){
+    var regulator=new RenderControl(mode);
+    Check(regulator.Duty==.18&&regulator.Iterations==96,"low start");
+    for(int i=0;i<60;i++){
+        var before=regulator.Duty;
+        regulator.Observe(Cool(i*1.5),80);
+        Check(regulator.Duty<=cap&&regulator.Duty<=before+.04001,"bounded ramp");
+    }
+    Check(regulator.Duty==cap&&regulator.Iterations==maxIter,"profile ceiling");
+    regulator.Observe(Cool(90) with{Load=target},80);
+    Check(regulator.Duty==cap&&regulator.Iterations==maxIter,"maintain target");
+    regulator.Observe(Cool(92) with{Load=99},80);
+    Check(regulator.Duty<cap,"reduce above target");
+    regulator.PairCompleted(.081);
+    Check(regulator.Iterations==96,"slow pair");
+    foreach(var hot in new[]{Cool(95) with{Temp=73},Cool(95) with{Hotspot=83},Cool(95) with{MemoryC=81}}){
+        var test=new RenderControl(mode);
+        for(int i=0;i<50;i++)test.Observe(Cool(i*1.5),80);
+        test.Observe(hot,80);
+        double reduced=test.Duty;
+        Check(test.Cooling&&reduced<cap&&test.Iterations==96,"heat overrides target");
+        test.Observe(Cool(99),80);
+        Check(test.Cooling&&test.Duty<=reduced,"hold before recovery");
+        test.Observe(Cool(102),80);
+        Check(!test.Cooling&&test.Duty>reduced,"bounded recovery");
+    }
+    foreach(var bad in new[]{Cool(1) with{Temp=null},Cool(1) with{Temp=80},Cool(1) with{Hotspot=92},Cool(1) with{MemoryC=88},Cool(1) with{Temp=double.NaN}})
+        Check(Blocked(mode,bad),"hard thermal stop");
+    Check(Blocked(mode,Cool(1) with{Load=null})==(mode>1),"load sensor requirement");
+    Check(Blocked(mode,Cool(1) with{MemoryC=null})==(mode==3),"memory sensor requirement");
+    Check(Blocked(mode,Cool(1) with{Hotspot=null})==(mode==3),"hotspot requirement");
+    Check(Blocked(mode,Cool(1) with{Temp=69},true)==(mode==3),"starting headroom");
+}
 Console.WriteLine($"Total {checks} graphics and safety checks passed");

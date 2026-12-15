@@ -7,6 +7,7 @@ using LibreHardwareMonitor.Hardware.Gpu;
 namespace ByteBridge;
 internal sealed partial class Worker {
     void Gpu() {
+        if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
         var card=GpuSelection.Preferred(cards) ?? cards[Pick(cards.Select(v=>
@@ -117,7 +118,9 @@ internal sealed partial class Worker {
                 GpuMemoryBudget.Check(memory.AvailableMiB,memory.CommitMiB);
                 CheckSpace();
             }
-            Guard.Check(Read(),limit,true);
+            var idle=Read();
+            Guard.Check(idle,limit,true);
+            if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limit);
             if(r.Plan.DxProbe){
                 r.Field("Direct3D · совместимость","Три пары кадров без длительного теста. Сцены 1, 997, 1991.");
                 var clock=System.Diagnostics.Stopwatch.StartNew();

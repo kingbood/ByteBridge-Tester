@@ -339,3 +339,13 @@ a.recovery-link{color:#1263bb!important;text-decoration:underline;text-underline
 .gpuPlan output{display:block;color:var(--ink);font-weight:650}
 #content .gpuPlan p{font-size:13px;margin:6px 0 0}
 @media(max-width:420px){#content .gpuPlan>div{grid-template-columns:1fr;gap:0}}
+
+.gpuModes{border:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:0;min-width:0;margin:3px 0}
+.gpuModes legend{font-weight:750;color:var(--ink);font-size:13px;margin:0 0 6px}
+#content .gpuModes label{position:relative;display:block;margin:0;text-align:center;font-size:12px}
+.gpuModes input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.gpuModes span{display:block;border-radius:10px;padding:10px 0;background:var(--paper);border:1px solid var(--line)}
+.gpuModes strong{display:block;margin-top:3px;font-size:15px}
+.gpuModes input:checked+span{color:white;background:#126ac5;border-color:#126ac5}
+.gpuModes input:focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
+@media(max-width:500px){.gpuModes{grid-template-columns:1fr}.gpuModes span{display:flex;align-items:center;justify-content:space-between;padding:6px 12px}.gpuModes strong{margin:0}}

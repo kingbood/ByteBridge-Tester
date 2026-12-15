@@ -46,6 +46,10 @@ foreach(var kind in Plan.Options.Keys) {
     var link=Launch.Parse([$"bytebridge://pages/{kind}/{id}/{secret}"]).Pages!;
     Check(job.Id==link.Id&&job.Kind==link.Kind,"same task after installation");
     var example=new Report(new Plan(kind,link.Seconds)){Model="Пример",UnitHash="private-serial",Elapsed=link.Seconds};
+    if(kind=="gpu"){
+        example.Results["dxMode"]=2;
+        example.Results["dxLoad"]=76.36;
+    }
     example.Field("VRAM, МиБ",8192);example.Field("SN","private");
     example.Samples.Add(new(12,"load",57,71,55,1910,8400,137,1235,65,null));
     example.Samples.Add(new(21,"load",69,70,53,1890,8390,183,1200,89,null));
@@ -63,6 +67,10 @@ foreach(var kind in Plan.Options.Keys) {
     plain=Decode(plain);
     using var parsed=JsonDocument.Parse(plain);
     Check(parsed.RootElement.GetProperty("peaks").GetProperty("temp").GetDouble()==69&&!Encoding.UTF8.GetString(plain).Contains("private"),"peaks / privacy");
+    if(kind=="gpu"){
+        var values=parsed.RootElement.GetProperty("values");
+        Check(values.GetProperty("dxMode").GetInt32()==2&&values.GetProperty("dxLoad").GetDouble()==76.36,"GPU mode and measured average in encrypted passport");
+    }
     foreach(int seconds in Plan.Options[kind]) Check(new Plan(kind,seconds).Valid(),kind);
     Check(Launch.Parse([$"ByteBridge-{kind}.exe"]).Local==kind,"setup");
     Check(Launch.Parse([$"bytebridge://local/{kind}"]).Local==kind,"link");
@@ -219,14 +227,15 @@ thermal.Samples.Add(new(0,"idle",40));
 for(int i=0;i<900;i++)thermal.Samples.Add(new(i,i<180?"vram":i<450?"stress":i<675?"render":i<765?"warmVram":"bench",i<600?55:70,Rate:i<400?100:75));
 thermal.Finish("completed","");
 Check(thermal.Results["idleC"]==40&&thermal.Results["marginC"]==10&&thermal.Results["minute15"]==70&&thermal.Results["rateChangePct"]==-25,"measured trend");
-foreach(string k in new[]{"gpu","cpu","ram"})Check(Plan.Options[k][0]==900,"15 minute default");
+Check(Plan.Options["gpu"][0]==1200,"20 minute GPU default");
+foreach(string k in new[]{"cpu","ram"})Check(Plan.Options[k][0]==900,"15 minute default");
 if(args.Contains("--profile")) {
     // PoCL on a CPU, with simulated sensor input. Never identify this as an actual GPU report.
-    int duration=args.Contains("--long")?900:90;
+    int duration=args.Contains("--long")?1800:1200;
     var test=new Report(new("gpu",duration)){Model="PoCL CPU simulation"};
     using var card=new OpenCl(OpenCl.Devices(2).First(),32);
     var log="";
-    new Engine(test,s=>{if(s.Phase!=log)Console.WriteLine($"{s.Sec}s {log=s.Phase}");},()=>{}).Gpu(card,()=>new(0,"",55),80,()=>{
+    new Engine(test,s=>{if(s.Phase!=log)Console.WriteLine($"{s.Sec}s {log=s.Phase}");},()=>{}).Gpu(card,()=>new(0,"",55),80,_=>{
         // Only the scheduler and the OpenCL kernels are exercised here, not DirectX.
         var pairs=test.Results["dxFrames"]=test.Results.GetValueOrDefault("dxFrames")+1;
         test.Results["dxPixels"]=pairs*230400;

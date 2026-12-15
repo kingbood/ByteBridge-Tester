@@ -6,6 +6,7 @@ namespace ByteBridge;
 // All workloads return to the thermal controller after one bounded unit of work.
 public sealed class Engine(Report report, Action<Sample> notify, Action checkPower) {
     readonly Stopwatch clock = new();
+    readonly RenderControl? control=report.Plan.Kind=="gpu"&&!report.Plan.DxProbe?new(report.Plan.SelectedMode):null;
     public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false) {
         void CheckDimm(Sample value) {
             if(report.Plan.Kind=="ram"&&value.MemoryC is double dimm) {
@@ -18,6 +19,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         report.Samples.Add(last); notify(last); checkPower();
         CheckDimm(last);
         if(!gentle || last.Temp.HasValue) Guard.Check(last,limit,true);
+        if(control!=null)RenderControl.CheckStart(report.Plan.SelectedMode,last,limit);
         bool hasCore=last.Temp.HasValue, hasHot=last.Hotspot.HasValue, hasMem=last.MemoryC.HasValue;
         double next=0, activity=0, tm=0, sampleAt=0, waitCredit=0;
         double? rate=null;
@@ -49,6 +51,11 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 if((hasHot&&current.Hotspot==null)||(hasMem&&current.MemoryC==null)) throw new Stop("Потерян дополнительный термодатчик.",protection:true);
                 if(current.Temp.HasValue && last.Temp.HasValue && current.Temp-last.Temp>15 && current.Temp>limit-10)
                     throw new Stop("Быстрый рост температуры у порога остановки.",protection:true);
+                if(control!=null && phase=="render"){
+                    control.Observe(current,limit);
+                    report.Results["dxCooling"]=control.Cooling?1:0;
+                    if(control.Cooling)report.Results["dxCoolingSamples"]=report.Results.GetValueOrDefault("dxCoolingSamples")+1;
+                }
                 hasCore|=current.Temp.HasValue;hasHot|=current.Hotspot.HasValue;hasMem|=current.MemoryC.HasValue;
                 next=stamp+.75;last=current;
                 if(stamp>=report.Plan.Seconds) break;
@@ -73,6 +80,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             var begin=clock.Elapsed.TotalSeconds;
             if(begin-sampleAt>2.5) throw new Stop("Нет свежей температуры.",protection:true);
             measuredPhase=stage(begin);
+            if(measuredPhase=="render"&&control!=null) duty=duty<.78?Math.Min(duty,control.Duty):control.Duty;
             try {
                 rate=step(begin);
                 double cost=clock.Elapsed.TotalSeconds-begin;
@@ -84,13 +92,26 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         }
         report.Results["activeSec"]=Math.Round(activity,3);
     }
-    public void Gpu(OpenCl gpu,Func<Sample> read,double limit,Func<double> render) {
+    public void Gpu(OpenCl gpu,Func<Sample> read,double limit,Func<int,double> render) {
         report.Results["vramBufferMiB"]=gpu.MiB;
         report.Results["vramPatterns"]=OpenCl.MemoryPatterns;
         report.Results["vramSegments"]=gpu.Segments;
-        string Phase(double t)=>(t/report.Plan.Seconds) switch {
-            <0.20=>"vram", <0.50=>"stress", <0.75=>"render", <0.85=>"warmVram", _=>"bench"
-        };
+        var schedule=RenderControl.Schedule(report.Plan.Seconds);
+        double? renderStart=null,renderEnd=null;
+        string Phase(double t) {
+            if(t<schedule.Vram)return "vram";
+            if(t<schedule.Vram+schedule.Compute)return "stress";
+            renderStart??=t;
+            if(t-renderStart.Value<schedule.Render)return "render";
+            // Include sensor polling and cooling in elapsed stage time.
+            // dxActiveSec separately records render and comparison work.
+            if(renderEnd==null){
+                renderEnd=t;
+                report.Results["renderSec"]=Math.Round(t-renderStart.Value,6);
+                report.Results["dxCooling"]=0;
+            }
+            return t<report.Plan.Seconds-schedule.Bench?"warmVram":"bench";
+        }
         int batches=1; bool preflight=true;
         double time=0,renderTime=0;long runs=0, dispatches=0, integers=0;
         uint? warmStart=null;
@@ -113,7 +134,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         void CheckRender() {
             // Count only frames for which both renders were read and compared.
             double frames=report.Results.GetValueOrDefault("dxFrames");
-            if(renderTime<=0 || frames<Math.Ceiling(Math.Min(60,report.Plan.Seconds/8d)) ||
+            if(renderEnd==null || renderTime<=0 || frames<Math.Ceiling(Math.Min(60,report.Plan.Seconds/8d)) ||
                !report.Results.TryGetValue("dxErrors",out var errors) || errors!=0 ||
                report.Results.GetValueOrDefault("dxPixels")!=frames*report.Plan.Width*report.Plan.Height)
                 throw new Stop("Не удалось проверить достаточно пар кадров Direct3D 11.");
@@ -133,7 +154,10 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             if(phase=="render") {
                 if(integers==0||runs==0) throw new Stop("Не завершён вычислительный этап OpenCL.");
                 var start=Stopwatch.GetTimestamp();
-                double pairsPerSecond=render();
+                int iterations=control!.Iterations;
+                double pairsPerSecond=render(iterations);
+                control.PairCompleted(Stopwatch.GetElapsedTime(start).TotalSeconds);
+                report.Results["dxMaxIterations"]=Math.Max(iterations,report.Results.GetValueOrDefault("dxMaxIterations"));
                 renderTime+=Stopwatch.GetElapsedTime(start).TotalSeconds;
                 report.Results["dxActiveSec"]=Math.Round(renderTime,6);
                 return pairsPerSecond;

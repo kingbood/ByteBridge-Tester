@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace ByteBridge;
 public record Plan(string Kind, int Seconds, bool Write = false, bool Extended = false) {
     public static readonly Dictionary<string,int[]> Options = new() {
-        ["gpu"]=[900,1200,1800], ["cpu"]=[900,120,300,600], ["ram"]=[900,300,600],
+        ["gpu"]=[1200,1800], ["cpu"]=[900,120,300,600], ["ram"]=[900,300,600],
         ["ssd"]=[60], ["hdd"]=[120], ["mb"]=[0]
     };
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -16,7 +16,10 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     public int RenderWidth {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] public int Width=>RenderWidth==0?640:RenderWidth;
     [System.Text.Json.Serialization.JsonIgnore] public int Height=>Width/16*9;
-    public bool Valid() => (RenderWidth==0||Kind=="gpu"&&!DxProbe&&RenderWidths.Contains(RenderWidth)) && (DxProbe ? Kind=="gpu"&&Seconds==0&&!Write&&!Extended : Kind != null && Options.TryGetValue(Kind,out var list) &&
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int GpuMode {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public int SelectedMode=>GpuMode==0?1:GpuMode;
+    public bool Valid() => (GpuMode==0||Kind=="gpu"&&!DxProbe&&GpuMode is >=1 and <=3) && (RenderWidth==0||Kind=="gpu"&&!DxProbe&&RenderWidths.Contains(RenderWidth)) && (DxProbe ? Kind=="gpu"&&Seconds==0&&!Write&&!Extended : Kind != null && Options.TryGetValue(Kind,out var list) &&
         (Extended ? (Kind is "ssd" or "hdd") && Seconds==3600 && !Write : list.Contains(Seconds) && (!Write || Kind=="ssd")));
 }
 public record Launch(string? Ticket, string? Local, PagesJob? Pages=null) {

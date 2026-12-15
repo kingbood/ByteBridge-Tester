@@ -18,7 +18,7 @@ const assert=require('node:assert/strict')
  await p.click('#dialogActions .secondary')
  assert.deepEqual(await p.evaluate(()=>actions.at(-1)),{action:'updateChoice',accept:false})
  await send({type:'updateEnd',manual:false})
- await send({type:'init',options:{gpu:[900]},build:'0.11.0',installed:'stable',channel:'stable'})
+ await send({type:'init',options:{gpu:[1200,1800]},build:'0.11.0',installed:'stable',channel:'stable'})
  for(const dark of [true,false]){
   for(const width of [1192,800,400]){
    await p.setViewportSize({width,height:760})

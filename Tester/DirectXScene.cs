@@ -9,7 +9,7 @@ internal sealed unsafe partial class DirectXStress {
     // iterative material on the mesh, or a deterministic pixel code off the mesh.
     // The alpha plane contains a frame/position code and surface/depth flags.
     const string Scene="""
-        cbuffer Constants : register(b0) { uint frame; uint3 padding; };
+        cbuffer Constants : register(b0) { uint frame; uint workIterations; uint2 padding; };
         struct Vertex {
             float4 position : SV_Position;
             float3 normal : NORMAL;
@@ -63,7 +63,7 @@ internal sealed unsafe partial class DirectXStress {
             float3 halfVector=normalize(light+float3(0,0,-1));
             float3 q=4.0*p.local+0.66*n;
             float3 waves=0;
-            [loop] for(int i=0;i<96;i++) {
+            [loop] for(uint i=0u;i<workIterations;i++) {
                 float3 phase=sin(q.yzx*1.41+t+float(i)*0.033);
                 q=0.68*q+phase+0.35*cos(q.zxy*1.9-t);
                 waves+=phase*phase;
