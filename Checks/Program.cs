@@ -137,6 +137,9 @@ if(args.Contains("--opencl")) {
     Check(gpu.MemoryStep()==1,"detect corruption");
     Console.WriteLine($"{count} checks with OpenCL including injected error");
 }
+Check(Specifications.Nvidia("GeForce RTX 2080")?.MaxC==88&&Specifications.Nvidia("GeForce RTX 2070")?.MaxC==89,"20 series reference");
+Check(Specifications.Nvidia("NVIDIA GeForce RTX 2060 SUPER")?.MaxC==89,"2060 Super reference");
+Check(Specifications.Nvidia("NVIDIA GeForce RTX 4060 Laptop GPU")==null,"mobile GPU isolation");
 Check(Specifications.Nvidia("NVIDIA GeForce GTX 780")?.Memory=="GDDR5","legacy GPU");
 Check(Specifications.Nvidia("NVIDIA GeForce RTX 5090")?.Memory=="GDDR7","new GPU");
 Check(Specifications.Nvidia("GeForce RTX 5090 Laptop GPU")==null,"avoid desktop data on mobile");

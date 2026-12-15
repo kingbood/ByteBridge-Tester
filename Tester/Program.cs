@@ -34,7 +34,7 @@ sealed class Bridge : IDisposable {
         client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){BaseAddress=url,Timeout=TimeSpan.FromSeconds(15),MaxResponseContentBufferSize=65536};
     }
     public async Task<Assignment> Claim(string ticket) {
-        using var resp=await client.PostAsJsonAsync("v1/claim",new{ticket,publicKey=Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())});
+        using var resp=await client.PostAsJsonAsync("v1/claim",new{ticket,build=Assembly.GetExecutingAssembly().GetName().Version!.ToString(3),publicKey=Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())});
         if(resp.StatusCode!=System.Net.HttpStatusCode.OK) throw new Stop("Билет не принят или истёк. Запросите проверку повторно.");
         var a=await resp.Content.ReadFromJsonAsync<Assignment>();
         if(a==null||!new Plan(a.Kind,a.Seconds).Valid()||a.Challenge?.Length!=64||a.Job?.Length!=36||string.IsNullOrEmpty(a.Listing)) throw new Stop("Сервер вернул неизвестный профиль.");
