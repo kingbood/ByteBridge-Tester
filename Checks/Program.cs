@@ -10,6 +10,16 @@ static byte[] Decode(byte[] plain) {
 }
 int count=0;
 void Check(bool v,string label) { if(!v) throw new Exception(label); count++; }
+{
+    var integrated=new Card(1,"Intel(R) HD Graphics 4000",0x8086,0,null,"");
+    var mobile=new Card(2,"GeForce GT 720M",0x10de,0,1,"");
+    Check(GpuSelection.Preferred([integrated,mobile])==mobile,"HD 4000 + GT 720M");
+    Check(GpuSelection.Preferred([mobile,integrated with {Shared=true}])==mobile,"shared memory");
+    Check(GpuSelection.Preferred([integrated])==integrated,"single integrated");
+    Check(GpuSelection.Preferred([mobile,mobile with {Bus=2}])==null,"multiple discrete");
+    Check(GpuSelection.Preferred([mobile,integrated with {Name="Intel Arc A750"}])==null,"Arc discrete");
+}
+
 void Reject(Action f) {
     try { f(); } catch(Exception e) when(e is Stop or ArgumentException) {count++;return;}
     throw new Exception("A guard failed");

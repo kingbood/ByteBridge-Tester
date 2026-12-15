@@ -2,6 +2,7 @@
 <html lang="ru" class="dark"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; script-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'">
+<script src="theme.js"></script>
 <title>ByteBridge Hardware Tester</title>
 <link rel="icon" href="favicon.svg"><link rel="stylesheet" href="style.css">
 <script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="app.js"></script>
@@ -31,17 +32,6 @@
 <main>
 <nav id="tabs" aria-label="Комплектующие"></nav>
 <section class="head"><h1 id="heading">Проверка видеокарты</h1><div id="options"></div></section>
-<div class="modelbar">
- <label for="appearance">3D-иллюстрация</label>
- <input type="search" id="findModel" aria-label="Поиск 3D-модели" placeholder="Поиск по моделям" hidden>
- <select id="appearance" aria-label="Внешний вид модели"></select>
- <select id="view" aria-label="Ракурс видеокарты" hidden>
-  <option value="orbit">Свободный вид</option><option value="front">Спереди</option>
-  <option value="rear">Сзади</option><option value="top">Сверху</option>
-  <option value="bottom">Снизу</option><option value="ports">Видеовыходы</option><option value="end">Торец</option>
- </select>
- <span id="matches" aria-live="polite"></span>
-</div>
 <div class="grid">
 <section class="scene">
  <div class="scenehead"><div><div class="eyebrow" id="chipLabel"></div><h2 id="model"></h2></div><div class="scene-tools"><button id="reset" class="icon" title="Исходный ракурс" aria-label="Исходный ракурс"></button><button id="zoom" class="icon" title="Приблизить или отдалить" aria-label="Приблизить или отдалить"></button><button id="motion" class="icon" aria-label="Приостановить анимацию"></button></div></div>
@@ -85,7 +75,7 @@
   <button class="link" id="memoryDiagnostic" hidden>Диагностика памяти Windows</button>
   <button class="link" id="logs" hidden>Журналы</button>
   <button class="link" id="manual" hidden>Инструкция</button>
-  <span>v0.8.9</span>
+  <span>v0.9.0</span>
  </div>
 </div>
 </main>

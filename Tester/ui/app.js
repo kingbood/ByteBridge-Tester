@@ -98,60 +98,24 @@ function theme(dark) {
  $('theme').innerHTML=icon(dark?'sun':'moon',21)
  $('theme').title=dark?'Светлая тема':'Тёмная тема'
 }
-theme(true)
-try{theme(localStorage.getItem('bb.tester.theme')!=='light')}catch{}
+theme(document.documentElement.classList.contains('dark'))
 $('theme').onclick=()=>{
  const dark=!document.documentElement.classList.contains('dark')
  theme(dark)
  try{localStorage.setItem('bb.tester.theme',dark?'dark':'light')}catch{}
 }
 $('more').innerHTML='Подробнее'+icon('right',15)
-// The visual picker is local only. It never writes to the selected device,
-// native plan, report, fingerprint, or return link.
 const {models,resolve}=window.bbModels
-$('view').onchange=()=>scene?.view($('view').value)
-$('picture').addEventListener('bbview',e=>{$('view').value=e.detail})
-let visualTicket=0
-function visuals(d=null,preferred=null){
- $('view').hidden=kind!=='gpu'
- const menu=$('appearance'),search=$('findModel')
- const found=d?resolve(kind,d):null
- const choices=found?(found.item?[found.item,...found.options.filter(x=>x!==found.item)]:found.options):models.filter(x=>x.kind===kind)
- let current=found?.item||(!d&&preferred)||null
- const norm=t=>t.toUpperCase().replace(/[^A-Z0-9]/g,'')
- const keys=choices.map(x=>norm(x.name))
- function filter(){
-   const terms=search.value.split(/\s+/).map(norm).filter(Boolean)
-   const visible=terms.length?choices.filter((x,i)=>terms.every(t=>keys[i].includes(t))):choices
-   menu.replaceChildren(new Option('Общая модель',''),...visible.map(x=>new Option(x.name,x.id)))
-   if(current&&!visible.includes(current))menu.add(new Option(current.name,current.id),1)
-   menu.value=current?.id||''
-   menu.disabled=!choices.length
-   setText('matches',search.hidden?'':visible.length+' / '+choices.length)
-   return visible
- }
- search.value='';search.hidden=choices.length<8
- search.oninput=filter
- search.onkeydown=e=>{
-  if(e.key==='Enter'){e.preventDefault();const hits=filter();if(hits.length){menu.value=hits[0].id;menu.onchange()}}
- }
- filter()
- function show(item){
-   const ticket=++visualTicket
-   current=item
-   const loader=$('modelWait')
-   loader.hidden=false
-   const build=()=>{
-    if(ticket!==visualTicket)return
-    try{scene.select(kind,item)}
-    catch(error){console.warn(error);scene.select(kind);menu.value='';current=null}
-    finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{if(ticket===visualTicket)loader.hidden=true}))}
-   }
-   if(d||!item)build()
-   else requestAnimationFrame(()=>requestAnimationFrame(build))
- }
- menu.onchange=()=>show(choices.find(x=>x.id===menu.value)||null)
- show(current)
+let previewModel=null,visualTicket=0
+function visuals(device=null,example=null){
+ const ticket=++visualTicket
+ previewModel=demo?example:null
+ const model=device?resolve(kind,device).item:previewModel
+ const loader=$('modelWait')
+ loader.hidden=false
+ try{scene.select(kind,model)}
+ catch(error){console.warn(error);scene.select(kind)}
+ finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{if(ticket===visualTicket)loader.hidden=true}))}
 }
 function setup(k,preferred=null) {
  kind=k;state='idle';result=null;device={};samples=[];idx=0;transfer='';write=false
@@ -307,7 +271,7 @@ function start() {
    return
  }
  const names={gpu:'NVIDIA GeForce RTX 4070',cpu:'AMD Ryzen 7 7700',ram:'ОЗУ · 32 ГиБ',ssd:'NVMe SSD · 1 ТБ',hdd:'HDD · 2 ТБ',mb:'Системная плата B650'}
- const chosen=models.find(x=>x.id===$('appearance').value)
+ const chosen=previewModel
  const example=chosen||models.find(x=>x.kind===kind)
  receive({type:'identified',model:example?.name||names[kind],facts:{'Режим':'Пример интерфейса'}})
  if(example)visuals(null,example)
@@ -515,7 +479,7 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal('ByteBridge Hardware Tester','<p><b>Версия 0.8.9 · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''))
+$('help').onclick=()=>modal('ByteBridge Hardware Tester','<p><b>Версия 0.9.0 · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''))
 // Keep the incoming test plan untouched. No device activity during onboarding.
 const tour=$('tour'),seenKey='bb.tester.presentation.v1'
 $('watch').innerHTML=icon('play',17)

@@ -9,7 +9,9 @@ internal sealed partial class Worker {
     void Gpu() {
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
-        var card=cards[Pick(cards.Select(v=>$"{v.Name} · {v.Bytes>>20} МиБ · PCI {v.Bus?.ToString()??"?"}").ToArray())];
+        var card=GpuSelection.Preferred(cards) ?? cards[Pick(cards.Select(v=>
+            $"{v.Name} · {(GpuSelection.Integrated(v)?"встроенная графика":"GPU")} · {v.Bytes>>20} МиБ"+
+            (v.Bus.HasValue?$" · PCI {v.Bus}":"")).ToArray())];
         bool nv=card.Vendor==0x10de;
         bool amd=card.Vendor==0x1002;
         r.Vendor=nv?"NVIDIA":amd?"AMD":"Intel"; r.Model=card.Name;
