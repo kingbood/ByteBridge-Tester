@@ -7,7 +7,7 @@ import wordmark from '../Tester/ui/wordmark.svg'
 
 // Reuse the header vector, including the two cutouts and the twelve fan blades.
 const paths=new SVGLoader().parse(wordmark).paths
-const mark=new T.ShapeGeometry(paths.flatMap(path=>SVGLoader.createShapes(path)),8)
+const mark=new T.ShapeGeometry(paths.flatMap(path=>SVGLoader.createShapes(path)),5)
 mark.translate(-50,-37,0).rotateX(Math.PI)
 mark.setIndex(Array.from(mark.index.array).reverse())
 mark.computeVertexNormals()
@@ -20,29 +20,36 @@ const metal=new T.ShaderMaterial({
   vertexColors:true,uniforms:{accent:{value:accent},brandBlue:{value:new T.Color(blue)}},
   vertexShader:`
   varying vec3 base,N,V;
+  varying float vane,logo;
+  uniform vec3 brandBlue;
   void main(){
     vec4 p=modelViewMatrix*vec4(position,1.);
     N=normalMatrix*normal; V=-p.xyz; base=color;
+    vane=1.-step(.002,distance(color,vec3(.03434,.05613,.08866)));
+    logo=1.-step(.001,distance(color,brandBlue));
     gl_Position=projectionMatrix*p;
   }`,
   fragmentShader:`
   varying vec3 base,N,V;
-  uniform vec3 accent,brandBlue;
-  float lamp(vec3 r,vec3 axis,float w){return exp(-abs(dot(r,normalize(axis))-.33)*w);}
+  varying float vane,logo;
+  uniform vec3 accent;
+  float lamp(vec3 r,vec3 axis,float w){
+    float t=abs(dot(r,normalize(axis))-.33)*w;
+    return 1./(1.+t+t*t*.85);
+  }
   void main(){
     vec3 n=normalize(N),v=normalize(V),r=reflect(-v,n);
-    float edge=pow(1.-max(0.,dot(n,v)),3.);
+    float rim=1.-max(0.,dot(n,v)),edge=rim*rim*rim;
     float key=.28+.73*max(0.,dot(n,normalize(vec3(-.4,.88,.68))));
     vec3 panel=vec3(.78,.89,1.)*lamp(r,vec3(-.35,1.,.04),10.)+
       vec3(.41,.51,.64)*lamp(r,vec3(-1.,-.12,.04),13.)+
       vec3(1.,.59,.23)*lamp(r,vec3(.88,.02,.1),15.);
     vec3 col=base*key+panel*(base*.58+sqrt(base)*.41)+edge*vec3(.15,.19,.24);
-    float vane=1.-step(.002,distance(base,vec3(.03434,.05613,.08866)));
-    float strip=pow(max(0.,dot(r,normalize(vec3(.21,-.37,.91)))),22.);
+    float strip=max(0.,dot(r,normalize(vec3(.21,-.37,.91))));
+    strip*=strip;strip*=strip;float narrow=strip;strip*=strip;strip*=strip;strip*=narrow;
     col=mix(col,col*(.27+.79*key)+vec3(.39,.44,.51)*strip,vane);
 
-    col+=.006*(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.54)-.5);
-    if(distance(base,brandBlue)<.001)col=accent;
+    col=mix(col,accent,logo);
     gl_FragColor=vec4(max(col,vec3(0.)),1.);
     #include <colorspace_fragment>
   }`
@@ -73,6 +80,8 @@ function stream(){
       if(seed>.935){y=position.y*7.-3.5;z=fract(seed*123.)*5.-3.;}
       vec4 mv=modelViewMatrix*vec4(x+.25*sin(t*1.2+c*2.),y,z,1.);
       gl_Position=projectionMatrix*mv;
+      // The spark field belongs behind the device, including in an edge view.
+      gl_Position.z=gl_Position.w*.99999;
       float spark=pow(fract(seed*301.),7.);
       float flash=pow(.5+.5*cos(x*2.5-seed*7.-t*3.),4.);
       alpha=(.22+.67*spark+.32*flash)*(1.+.63*power)*(1.-smoothstep(5.,8.,abs(x)));
@@ -92,6 +101,8 @@ function stream(){
 }
 function links(){
   const nodes=new T.Group(),edges=[],p=new T.Vector3(),q=new T.Vector3()
+  const cubes=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({transparent:true,opacity:.8}),30)
+  const matrix=new T.Matrix4()
   for(let i=0;i<30;i++){
     const u=i*.532, x=Math.cos(u)*4.41, y=2.315*Math.sin(u)+.33*Math.sin(u*5.5),z=Math.cos(u*2.)*1.63-1.1
     p.set(x,y,z)
@@ -103,9 +114,10 @@ function links(){
       const corners=[[-a,-a],[a,-a],[a,a],[-a,a],[-a,-a]].map(([dx,dy])=>new T.Vector3(x+dx,y+dy,z))
       for(let j=0;j<4;j++)edges.push(corners[j],corners[j+1])
     }
-    const node=new T.Mesh(new T.BoxGeometry(s,s,s),new T.MeshBasicMaterial({color:[blue,0xffac51,blue][i%3],transparent:true,opacity:.8}))
-    node.position.copy(p);nodes.add(node)
+    cubes.setMatrixAt(i,matrix.makeScale(s,s,s).setPosition(p))
+    cubes.setColorAt(i,new T.Color(i%3===1?0xffac51:blue))
   }
+  nodes.add(cubes)
   nodes.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(edges),new T.LineBasicMaterial({color:0xa2b4cb,transparent:true,opacity:.19})))
   return nodes
 }
@@ -169,7 +181,7 @@ function create(host){
     if(canvas.getContext('2d')===null){canvas=canvas.cloneNode();host.replaceChildren(canvas)}
     fallback=software(canvas);canvas.dataset.renderer='software3d'
   }
-  let constrained=false,lateFrames=0,kind,rotors=[],time=0,last=0,spin=0,energy=0,load=0,paused=false,drag=null,
+  let constrained=false,slow=false,lateFrames=0,kind,rotors=[],time=0,last=0,spin=0,energy=0,load=0,paused=false,drag=null,
     turn=0,tilt=0,zoom=1,dirty=true,started=false,timer,frame,contextLost=false
   let fixed=false
   const views={front:[0,0],rear:[Math.PI,0],top:[Math.PI/2,0],bottom:[-Math.PI/2,0],ports:[0,Math.PI/2],end:[0,-Math.PI/2]}
@@ -186,8 +198,11 @@ function create(host){
     canvas.dataset.quality=constrained?"reduced":"full"
     const w=host.clientWidth,h=host.clientHeight
     if(!w||!h)return
-    const ratio=constrained?Math.min(.94,Math.sqrt(275000/(w*h))):
-      Math.min(1.6,Math.max(1.32,devicePixelRatio),Math.sqrt(790000/(w*h)))
+    const still=paused&&!drag&&!load
+    const ratio=still?Math.min(1.5,Math.max(1.32,devicePixelRatio),Math.sqrt((constrained?410000:790000)/(w*h))):
+      constrained?Math.min(1,Math.sqrt((slow?145000:225000)/(w*h))):
+      Math.min(1.5,Math.max(1.15,devicePixelRatio),Math.sqrt(650000/(w*h)))
+    dust.geometry.setDrawRange(0,slow?900:constrained?2500:10500)
     if(renderer)renderer.setSize(Math.floor(w*ratio),Math.floor(h*ratio),false)
     else {canvas.width=w;canvas.height=h}
     dust.material.uniforms.density.value=ratio
@@ -244,15 +259,16 @@ function create(host){
     if(document.hidden||contextLost||started||(paused&&!dirty))return
     started=true
     // Bound the visual workload independently of the test clock.
-    const fps=fallback||constrained?8:load>0?18:24
+    // Keep stress measurements independent from idle/interactive animation.
+    // Do not limit a low-memory computer to eight frames during manipulation.
+    const fps=load>0?(constrained||fallback?8:16):drag?(fallback?24:60):fallback?14:constrained?24:30
     timer=setTimeout(()=>{frame=requestAnimationFrame(now=>{
       started=false
       if(document.hidden||contextLost)return
-      if(!paused&&!constrained&&last>0){
-        lateFrames=now-last>117?lateFrames+1:Math.max(0,lateFrames-1)
+      if(!paused&&!load&&!slow&&last>0){
+        lateFrames=now-last>(constrained?98:73)?lateFrames+1:Math.max(0,lateFrames-1)
         if(lateFrames>=5){
-          constrained=true
-          dust.geometry.setDrawRange(0,8100)
+          slow=constrained;constrained=true;lateFrames=0
           fit()
         }
       }
@@ -263,9 +279,12 @@ function create(host){
   }
   function invalidate(){dirty=true;schedule()}
   function suspend(){clearTimeout(timer);cancelAnimationFrame(frame);last=0;started=false}
-  canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY,turn,tilt];canvas.setPointerCapture(e.pointerId)}
+  canvas.onpointerdown=e=>{
+    drag=[e.clientX,e.clientY,turn,tilt];canvas.setPointerCapture(e.pointerId)
+    if(!load){suspend();if(paused)fit();else invalidate()}
+  }
   canvas.onpointermove=e=>{if(drag){turn=drag[2]+(e.clientX-drag[0])*.012;tilt=drag[3]+(e.clientY-drag[1])*.011;invalidate()}}
-  canvas.onlostpointercapture=()=>drag=null
+  canvas.onlostpointercapture=()=>{drag=null;if(paused&&!load)fit()}
   canvas.ondblclick=reset
   canvas.onkeydown=e=>{
     if(e.key==='Home')reset()
@@ -279,16 +298,20 @@ function create(host){
   new ResizeObserver(fit).observe(host)
   function setTheme(dark){
     accent.setHex(dark?0xffffff:blue)
-    web.children.forEach((node,i)=>{if(node.isMesh&&i%3!==1)node.material.color.copy(accent)})
+    const cubes=web.children[0]
+    for(let i=0;i<cubes.count;i++)if(i%3!==1)cubes.setColorAt(i,accent)
+    cubes.instanceColor.needsUpdate=true
     invalidate()
   }
   setTheme(document.documentElement.classList.contains('dark'))
   return {select,reset,view,setTheme,lowMemory:()=>{
-    constrained=true;dust.geometry.setDrawRange(0,3200);fit();invalidate()
+    constrained=true;fit();invalidate()
   },zoom:()=>{zoom=zoom>1?1:1.34;invalidate()},update(stop,active,value){
-    if(paused!==stop)last=0
+    const changed=paused!==stop
+    if(changed)last=0
     paused=stop;load=active?clamp(.24+(Number.isFinite(value)?value:57)*.0076,0,1):0
-    if(!paused)invalidate()
+    if(changed)fit()
+    else if(!paused)invalidate()
   }}
 }
 window.createHardwareScene=create

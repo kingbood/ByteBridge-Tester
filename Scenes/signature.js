@@ -2,6 +2,7 @@
 // The rear photos have the PCIe connector at the top. Flip about X to compare.
 import * as T from 'three'
 import {builder} from './parts.js'
+import profiles from './impellers.json' with {type:'json'}
 const black=0x090b0f,graphite=0x24262c,slate=0x3c4047,trim=0x636972,steel=0x939ba5,
  white=0xe6e9eb,gold=0xd6a547,copper=0xc66f35,red=0xe43224,pi=Math.PI,tau=2*pi
 // Width, shell height excluding connector, depth, fan centres, radius,
@@ -40,24 +41,14 @@ function sheet(outline,holes,depth,bevel=0){
  s.holes=holes.map(path)
  return new T.ExtrudeGeometry(s,{depth,bevelEnabled:bevel>0,bevelSegments:1,bevelSize:bevel,bevelThickness:bevel})
 }
-// Variable pitch impellers. The tip sweep and the leading edge profile
-// are independent of blade count. Adjacent TORX blades alternate in section.
-function impeller(r,n,curve,wide,reverse){
- const vertices=[],idx=[],rows=14,cols=8
- for(let i=0;i<=rows;i++)for(let j=0;j<=cols;j++){
-  const u=i/rows,v=j/cols
-  const rad=r*(.218+.781*u-(.016+.065*v**3)*u**8)
-  const angle=(curve*(u*u-.21*u)+(1.28-.39*u)*tau/n*v*wide)*(reverse?-1:1)
-  const height=r*(.108*v+.052*Math.sin(pi*v)-.042*u*v-.035*u**4+(j===0||j===cols?-.014:0))
-  vertices.push(rad*Math.cos(angle),rad*Math.sin(angle),height)
-  const a=i*(cols+1)+j,b=a+cols+1
-  if(i<rows&&j<cols)idx.push(a,b,a+1,b,b+1,a+1)
- }
+// Hand-drawn blade sections share winding and connectivity. The centre TUF
+// rotor mirrors the section in Y, with its own front-facing triangle order.
+function detail(vertices,faces,scale,mirror=false){
  const g=new T.BufferGeometry()
  g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
- // Keep the winding facing the viewer on counter-rotating impellers.
- const back=idx.slice().reverse()
- g.setIndex(reverse?back:idx);g.computeVertexNormals()
+ g.setIndex(faces)
+ g.scale(scale,mirror?-scale:scale,scale)
+ g.computeVertexNormals()
  return g
 }
 export function signature(body,moving,m){
@@ -78,10 +69,10 @@ export function signature(body,moving,m){
   }
  }
  function pipe(c,r,pts){
-  part(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p=>new T.Vector3(...p))),32,r,10,false),c)
+  part(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p=>new T.Vector3(...p))),pts.length===4?10:21,r,7,false),c)
  }
  function screw(x,y,z,side=1,r=2.2){
-  disc(black,x,y,z,r+.8,.38,16);disc(steel,x,y,z+side*.27,r,.5,16)
+  disc(black,x,y,z,r+.8,.38,10);disc(steel,x,y,z+side*.27,r,.5,10)
   for(const a of [.35,.35+pi/2])box(black,x,y,z+side*.55,r*1.35,r*.26,.16,0,a)
  }
  // PCB, edge key and short last contact, voltage regulators and die carrier.
@@ -95,10 +86,10 @@ export function signature(body,moving,m){
  box(steel,die,cy,7,48,48,4)
  for(let i=0;i<(jet?9:6);i++){
   const y=14+i*(H-28)/(jet?8:5)
-  box(slate,die-43,y,8,10,8,6,.5)
+  box(slate,die-43,y,8,10,8,6)
   box(black,die-54,y,6,6,7,2)
-  part(new T.CylinderGeometry(3,3,7,12),steel,die-64,y,8,pi/2)
-  disc(graphite,die-64,y,11.6,2.4,.15,10)
+  part(new T.CylinderGeometry(3,3,7,8),steel,die-64,y,8,pi/2)
+  disc(graphite,die-64,y,11.6,2.4,.15,8)
  }
  // Exposed heatpipes returning into the fin stack.
  const longitudinal=msi||jet
@@ -117,7 +108,7 @@ export function signature(body,moving,m){
  }
  for(const x of centres){
   for(const a of [0,pi/3,2*pi/3])box(graphite,x,cy,base+1,2*R+2,3.2,2,0,a+.15)
-  disc(black,x,cy,base+3,R*.29,4)
+  disc(black,x,cy,base+3,R*.29,4,20)
  }
  // Recessed PCIe power socket, keyed cavities and pins.
  function socket(x,cols){
@@ -246,7 +237,7 @@ export function signature(body,moving,m){
  // Mouldings and panel lines for each cooler, traced in the front plane.
  const cut=jet?14:dark?12:dual?6:tuf?4:2
  const outline=rect(2,1,W-3,H-2,cut)
- const bores=centres.map(x=>arc(x,cy,R+1.5,0,355,71))
+ const bores=centres.map(x=>arc(x,cy,R+1.5,0,352.5,47))
  const shell=tuf?0x494950:silver?0x393b40:dual?0x36393e:0x15181c
  part(sheet(outline,bores,7,.6),shell,0,0,D-8.8)
  const arcFront=(i,a,b,extra=3)=>arc(centres[i],cy,R+extra,a,b)
@@ -349,9 +340,9 @@ export function signature(body,moving,m){
  }
  // Side edges of the shroud leave the cooler visible between struts.
  for(const x of [4,W-4])for(let i=0;i<8;i++)
-  box(graphite,x,cy+(i-3.5)*10,D-12,5,3,12,.46)
+  box(graphite,x,cy+(i-3.5)*10,D-12,5,3,12)
  for(const x of [13,W/2,W-17]){
-  for(const y of [4,H-4])box(slate,x,y,base+2,9,4,16,.44)
+  for(const y of [4,H-4])box(slate,x,y,base+2,9,4,16)
  }
  const stripe=tuf?slate:jet?white:graphite
  box(stripe,W/2,H-2,D-9,W-13,5,16,.72)
@@ -367,19 +358,21 @@ export function signature(body,moving,m){
  // Hub printing is attached to the rotor, not a stationary floating label.
  centres.forEach((x,i)=>{
   const rotor=builder(),rev=tuf&&i===1,r=R*(dual||tuf?.964:.99)
+  const blade=detail(profiles.blades[id],rev?profiles.reverseFaces:profiles.faces,r/profiles.radius,rev)
+  const narrow=silver&&detail(profiles.blades.ventus3060Narrow,profiles.faces,r/profiles.radius)
   for(let j=0;j<n;j++){
-   const curve=jet?.68:pulse?.75:silver?.56:dark?.52:dual?.46:.49
-   rotor.part(impeller(r,n,curve,silver&&j%2?.86:1,rev),0x344354,0,0,0,0,0,tau*j/n)
+   rotor.part(narrow&&j%2?narrow:blade,0x344354,0,0,0,0,0,tau*j/n)
   }
-  if(tuf||dual)rotor.part(new T.CylinderGeometry(R,R,4,80,1,true),graphite,0,0,1,pi/2)
+  if(tuf||dual)rotor.part(new T.CylinderGeometry(R,R,4,48,1,true),graphite,0,0,1,pi/2)
   if(dark)for(let k=0;k<3;k++){
    rotor.part(new T.CylinderGeometry(r,r,3,24,1,true,k*tau/3,.69*tau/3),slate,0,0,1,pi/2)
   }
   const hub=r*(pulse?.33:jet?.279:dual?.32:.315)
-  rotor.disc(black,0,0,0,hub,11,48)
-  rotor.disc(dual?trim:graphite,0,0,5.51,hub-.7,.45,48)
-  rotor.ring(pulse?red:steel,0,0,5.85,hub-1,.43,52)
-  for(let j=0;j<4;j++)rotor.ring(slate,0,0,5.8,hub-2-j*.68,.11,42)
+  rotor.disc(black,0,0,0,hub,11,32)
+  rotor.disc(dual?trim:graphite,0,0,5.51,hub-.7,.45,32)
+  rotor.ring(pulse?red:steel,0,0,5.85,hub-1,.43,36)
+  const grooves=profiles.machining
+  for(let j=0;j<4;j++)rotor.part(detail(grooves.vertices,grooves.faces,(hub-1.85-j*.68)/100),slate,0,0,5.8)
   if(tuf&&i!==1){
    for(const a of [-1,1])for(let k=0;k<2;k++){
     const u=k*4.6+.7

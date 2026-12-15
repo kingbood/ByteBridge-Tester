@@ -1,4 +1,4 @@
-# ByteBridge Hardware Tester 1.1.0
+# ByteBridge Hardware Tester 1.1.1
 
 [Диагностика, датчики и границы проверок 1.1](docs/Diagnostics-1.1.md)
 
