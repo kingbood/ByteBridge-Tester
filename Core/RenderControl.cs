@@ -43,10 +43,11 @@ public sealed class RenderControl {
             @"(?i)\bNVIDIA\b.*\b(?:GTX|RTX)\s*\d") ? 3 : 1;
     }
 
-    public static void CheckStart(int mode,Sample s,double limit) {
+    public static void CheckStart(int mode,Sample s,double limit,GpuThermals? limits=null) {
+        limits?.Check(s,true);
         Guard.Check(s,limit,true);
         CheckSensors(mode,s);
-        if(mode==3&&(s.Temp>=limit-12||s.Hotspot>=80||s.MemoryC>=76))
+        if(mode==3&&(limits?.Margin(s)<=12||s.Temp>=limit-12||s.Hotspot>=80||s.MemoryC>=76))
             throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }
 
@@ -57,10 +58,11 @@ public sealed class RenderControl {
             throw new Stop("Нет показаний загрузки GPU для выбранного режима. Нагрузка заблокирована.",protection:true);
     }
 
-    public void Observe(Sample s,double limit) {
+    public void Observe(Sample s,double limit,GpuThermals? limits=null) {
+        limits?.Check(s);
         Guard.Check(s,limit);
         CheckSensors(mode,s);
-        double margin=Math.Min(limit-s.Temp!.Value,Math.Min(92-(s.Hotspot??0),88-(s.MemoryC??0)));
+        double margin=limits?.Margin(s)??Math.Min(limit-s.Temp!.Value,Math.Min(92-(s.Hotspot??0),88-(s.MemoryC??0)));
         bool rising=double.IsFinite(previousMargin)&&previousMargin-margin>=3;
         previousMargin=margin;
         if(margin<=12||rising)holdUntil=s.Sec+5;

@@ -211,7 +211,9 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  assert.deepEqual((await action()).plan,{kind:'gpu',seconds:1200,write:false,renderWidth:640,gpuMode:1})
  assert(await n.isDisabled('#logs'))
  const samples=[{phase:'vram',sec:30},{phase:'stress',sec:240,rate:5432},{phase:'render',sec:495,rate:37}]
- for(const sample of samples)await deliver({type:'sample',sample})
+ const limits={stopC:73,hotspotStopC:86,vramStopC:82}
+ for(const sample of samples)await deliver({type:'sample',sample:{...sample,temp:68},counters:limits})
+ assert.match(await n.innerText('#safety'),/Снижаем нагрузку.*GPU 73 °C.*Hotspot 86 °C.*VRAM 82 °C/)
  assert.match(await n.innerText('.step.live'),/DirectX 11/)
  assert.match(await n.innerText('#metrics'),/пар\/с/)
  await n.click('#more')
@@ -220,9 +222,10 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  const gpu={gpuPreflightErrors:0,vramPatterns:12,vramHostWords:8,vramInitialRounds:16,vramErrors:0,
    integerRuns:12,integerErrors:0,computeErrors:0,dxFrames:75,dxWidth:640,dxHeight:360,dxPixels:75*640*360,dxErrors:0,dxFps:37,dxActiveSec:2}
  await deliver({type:'done',report:{state:'fault',reason:'Ошибка сверки',model:'GPU <test>',elapsed:495,errors:3,samples,
-   results:{...gpu,dxErrors:3,dxHresult:-1,displayResets:1}}})
+   results:{...limits,...gpu,dxErrors:3,dxHresult:-1,displayResets:1}}})
  assert.equal(await n.locator('#content test').count(),0)
  assert.match(await n.innerText('#content'),/0xFFFFFFFF/)
+ assert.match(await n.innerText('#content'),/Hotspot 86 °C/)
  assert.match(await n.innerText('#content'),/Сбросы видеодрайвера/)
  assert.match(await n.innerText('#content'),/Не повторяйте нагрузку/)
  assert.equal(await n.locator('#steps .failed').count(),1)

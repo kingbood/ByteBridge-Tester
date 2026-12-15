@@ -13,6 +13,28 @@ internal sealed unsafe partial class DirectXStress {
         public uint FanRPM,Power,Temperature;
         public byte PowerStateOverride;
     }
+    [StructLayout(LayoutKind.Sequential)] struct AdapterCaps {
+        public uint PhysicalAdapterIndex;
+        public ulong MaxMemoryBandwidth,MaxPcieBandwidth;
+        public uint MaxFanRpm,TemperatureMax,TemperatureWarning;
+    }
+    internal static (int? Warning,int? Maximum) WindowsLimits(long? luid) {
+        if(luid is null or 0||sizeof(AdapterCaps)!=40)return default;
+        try {
+            OpenAdapter adapter=new(){Low=(uint)luid.Value,High=(int)(luid.Value>>32)};
+            if(D3DKMTOpenAdapterFromLuid(&adapter)!=0)return default;
+            try {
+                uint count=0;
+                QueryInfo query=new(){Handle=adapter.Handle,Type=30,Data=&count,Size=sizeof(uint)};
+                if(D3DKMTQueryAdapterInfo(&query)!=0||count!=1)return default;
+                AdapterCaps caps=default;
+                query=new(){Handle=adapter.Handle,Type=63,Data=&caps,Size=(uint)sizeof(AdapterCaps)};
+                if(D3DKMTQueryAdapterInfo(&query)!=0)return default;
+                return (GpuThermals.DeciC(caps.TemperatureWarning),GpuThermals.DeciC(caps.TemperatureMax));
+            } finally { D3DKMTCloseAdapter(&adapter.Handle); }
+        } catch(EntryPointNotFoundException) { return default; }
+    }
+
     internal static (double? Temp,double? Rpm,double? MemoryMhz) WindowsSensors(long? luid) {
         if(luid is null or 0)return default;
         try {

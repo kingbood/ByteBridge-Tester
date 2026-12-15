@@ -37,6 +37,7 @@ const profiles={
 }
 const keys={cpuC:['Температура CPU','°C','#ed7946','cpu'],cpuLoad:['Загрузка CPU','%','#2b81de','cpu'],temp:['Температура','°C','#ed7946','temp'],hotspot:['Hotspot','°C','#ed7946','temp'],load:['Загрузка','%','#2b81de','load'],mhz:['Частота ядра','МГц','#8262de','mhz'],watts:['Мощность','Вт','#0ca78e','watts'],rpm:['Вентилятор','об/мин','#5685ce','load'],memoryMhz:['Частота памяти','МГц','#7654d9','mhz'],memoryC:['Память','°C','#ed7946','temp'],rate:['Скорость','МиБ/с','#2795aa','mhz'],sec:['Время','с','#7493ab','time'],passes:['Проходы','','#427ed6','check'],errors:['Ошибки','','#e58638','help']}
 const labels={
+  hotspotStopC:'Остановка по Hotspot, °C',vramStopC:'Остановка по видеопамяти, °C',
   cpuFpuChecks:'Сверено результатов FPU',cpuAvxChecks:'Сверено результатов AVX',cpuAvx2Checks:'Сверено результатов AVX2',cpuAvx512Checks:'Сверено результатов AVX-512F',cpuVectorErrors:'Ошибки FPU и AVX',
   gpuPciePeakGen:'PCIe · поколение под нагрузкой, пик',gpuPciePeakWidth:'PCIe · линий под нагрузкой, пик',gpuMemoryBusBits:'Шина видеопамяти, бит',gpuVramPeakUsedMiB:'Занято VRAM, пик, МиБ',
   vramAddressRounds:'Проходы VRAM с кодом Грея',vramWalkingRounds:'Проходы VRAM с бегущим битом',
@@ -176,8 +177,8 @@ function updateHud(live,s){
  (dx&&!demo?'<div>'+modeLabels[gpuMode]+' · '+(v.dxCooling?'Снижаем нагрузку':modeTargets[gpuMode])+'</div>':'')+
  (dx?'<div class="hudFps"><strong>'+unit(v.sceneFps)+'</strong> FPS · '+unit(v.sceneMs,' мс')+'</div><div>Мин '+unit(v.sceneMin)+' · Макс '+unit(v.sceneMax)+' · Сред '+unit(v.sceneAvg)+'</div><div>'+unit(v.sceneFrames,' кадров')+' · '+unit(v.dxFrames,' пар')+' · '+time(v.sceneElapsed||0)+'</div>':
  '<div>'+(v.sceneFrames?unit(v.sceneAvg,' FPS в среднем')+' · '+unit(v.sceneFrames,' кадров'):'FPS появится на этапе 3D')+'</div>')+
- row('GPU',s.temp,100,' °C','#ffab60')+row('Hotspot',s.hotspot,100,' °C','#ff8262')+row('Нагрузка',s.load,100,'%','#65baff')+
- row('VRAM °C',s.memoryC,100,' °C','#ffab60')+row('VRAM',n(used)&&total?Math.round(100*used/total):null,100,'%','#68dfae',n(used)?' · '+display(used)+' МиБ':'')+
+ row('GPU',s.temp,v.stopC||100,' °C','#ffab60',n(v.stopC)?' / '+v.stopC:'')+row('Hotspot',s.hotspot,v.hotspotStopC||100,' °C','#ff8262',n(v.hotspotStopC)&&n(s.hotspot)?' / '+v.hotspotStopC:'')+row('Нагрузка',s.load,100,'%','#65baff')+
+ row('VRAM °C',s.memoryC,v.vramStopC||100,' °C','#ffab60',n(v.vramStopC)&&n(s.memoryC)?' / '+v.vramStopC:'')+row('VRAM',n(used)&&total?Math.round(100*used/total):null,100,'%','#68dfae',n(used)?' · '+display(used)+' МиБ':'')+
  fan(0)+fan(1)+row('Питание',s.watts,v.gpuLimitW,' Вт','#b99bff',v.gpuLimitW&&n(s.watts)?' · '+Math.round(100*s.watts/v.gpuLimitW)+'% лим.':'')+
  '<div class="hudId">Ядро '+unit(s.mhz,' МГц')+' · VRAM '+unit(s.memoryMhz,' МГц')+'</div><small>FPS со сверкой и паузами · — нет данных</small>'
 }
@@ -197,6 +198,14 @@ function render(){
  $('combinedTest').hidden=$('dxDiagnostic').hidden=!(local()&&kind==='gpu'&&state==='idle')
  $('memoryDiagnostic').hidden=!(local()&&kind==='ram'&&state==='idle')
  $('safety').innerHTML=icon('shield',17)+(kind==='mb'?'Программа не меняет настройки BIOS.':extended()?'Без записи. За час может быть прочитана только часть диска.':kind==='hdd'?'Без записи на диск. Тест охватывает только выборку секторов.':kind==='ssd'?'Пробная запись включается только с вашего согласия.':kind==='ram'?'Тест охватывает только выделенную память.':'Контроль температуры и автоматическая остановка нагрузки.')
+ if(kind==='gpu'&&!demo&&(run||end)){
+   const v=end?result.results||{}:gpuStats
+   if(Number.isFinite(v.hotspotStopC)&&Number.isFinite(v.vramStopC)&&Number.isFinite(v.stopC)){
+     const reserve=Math.min(v.stopC-(last?.temp??0),v.hotspotStopC-(last?.hotspot??0),v.vramStopC-(last?.memoryC??0))
+     const hint=run&&reserve<=12?(reserve<=0?'Предел достигнут · ':'Снижаем нагрузку · '):''
+     $('safety').innerHTML=icon('shield',17)+hint+'Пороги остановки · GPU '+v.stopC+' °C · Hotspot '+v.hotspotStopC+' °C · VRAM '+v.vramStopC+' °C'
+   }
+ }
  document.body.classList.toggle('running',run)
  scene.update(paused||in3d||$('inspector').open,run,last?.load)
  $('tabs').querySelectorAll('button').forEach(b=>b.disabled=locked||run)
@@ -497,9 +506,9 @@ function evidence(r){
  }).join('')
  let sensors=''
  if(kind!=='mb'){
-   const fields=['idleC','meanC','tempSamples','stopC','marginC','minTjMarginC','sensorLosses','throttleReads','thermalFlags','powerFlags','slowdownFlags','clockChangePct','earlyRate','lateRate','rateChangePct']
+   const fields=['idleC','meanC','tempSamples','stopC','hotspotStopC','vramStopC','marginC','minTjMarginC','sensorLosses','throttleReads','thermalFlags','powerFlags','slowdownFlags','clockChangePct','earlyRate','lateRate','rateChangePct']
    const measured=Object.fromEntries(fields.filter(k=>x[k]!=null).map(k=>[k,x[k]]))
-   const source=Object.fromEntries(Object.entries(r.facts||{}).filter(([k])=>['Датчик температуры','Контроль троттлинга'].includes(k)))
+   const source=Object.fromEntries(Object.entries(r.facts||{}).filter(([k])=>['Датчик температуры','Контроль троттлинга','Термозащита GPU'].includes(k)))
    const flagged=x.sensorLosses>0||x.thermalFlags>0||x.slowdownFlags>0
    const drift=['cpu','gpu'].includes(kind)?'<p>Скорость и частота сравниваются в первую и последнюю минуты вычислительной нагрузки. Снижение частоты само по себе не доказывает троттлинг.</p>':''
    sensors=disclosure('Датчики и ограничения нагрузки',rows({...source,...measured})+drift+'<b>Максимумы по замерам</b>'+readings(),
@@ -580,7 +589,10 @@ function report(){
  const tools=demo?'':'<div class="tools"><button class="link" id="reportDetails">'+(r.missing?.length?'Ограничения · '+r.missing.length:'Подробности')+icon('right',14)+'</button><button class="link" id="reportLogs">Журналы</button><button class="link" id="reportManual">Инструкция</button></div>'
  const planInfo=r.plan?.combined?'<p>Локальная диагностика · 60 с · без оценки и паспорта</p>':kind==='gpu'&&!r.plan?.dxProbe&&r.plan?.seconds?'<p><b>Профиль GPU</b> · '+esc(r.plan.seconds/60)+' мин · '+modeLabels[r.plan.gpuMode||1]+' · DirectX 11 · '+esc(r.plan.renderWidth||640)+' × '+esc((r.plan.renderWidth||640)*9/16)+'</p>':''
  const level=r.severity==='review'?'<p>Оба кадра одинаковы. Одна точка нарушила правило модели. Проверка приостановлена без оценки. Сохраните отчёт и снимки для разбора. Автоматического продолжения нет.</p>':r.severity==='critical'?'<p>Нагрузка остановлена. Не повторяйте тест до выяснения причины. Оценка не выставлена.</p>':r.severity==='warning'?'<p>Проверка завершена с замечаниями. '+(r.results?.rateChangePct<=-5?'Скорость снизилась на '+esc(Math.abs(r.results.rateChangePct))+'%. ':'')+(r.missing?.length?'Список недоступных показателей есть в подробностях.':'')+'</p>':''
- const measured=kind==='gpu'?directXLoadSummary(r):''
+ const limits=r.results||{}
+ const protection=kind==='gpu'&&Number.isFinite(limits.hotspotStopC)&&Number.isFinite(limits.vramStopC)?
+    '<p><b>'+esc(r.facts?.['Термозащита GPU']||'Термозащита GPU')+'</b><br>Пороги остановки · GPU '+esc(limits.stopC)+' °C · Hotspot '+limits.hotspotStopC+' °C · VRAM '+limits.vramStopC+' °C</p>':''
+ const measured=kind==='gpu'?protection+directXLoadSummary(r):''
  const memoryInfo=kind==='gpu'&&r.results?.vramBufferMiB&&r.results?.vramLimit?'<p>Буфер VRAM · '+esc(r.results.vramBufferMiB)+' МиБ. Ограничение — '+['','свободная ОЗУ','запас выделения Windows','доступная видеопамять','общая память или неизвестный бюджет','предел тестера','половина памяти OpenCL'][r.results.vramLimit]+'. Проверен только выделенный буфер.'+(r.results.vramLimit<=2?' Чтобы увеличить буфер, закройте лишние программы и вкладки до запуска. Оставьте вкладку объявления открытой.':'')+'</p>':''
  modal(title,(incomplete?summary+cardHtml():cardHtml()+summary)+planInfo+measured+memoryInfo+level+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
    '<p>Результат относится к этой проверке и не гарантирует дальнейшую исправность.</p>',actions)
@@ -631,9 +643,9 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.2.0')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.2.1')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
- modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.2.0')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.2.1')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
  <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{

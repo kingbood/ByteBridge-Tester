@@ -1,0 +1,59 @@
+using ByteBridge;
+static class GpuThermalTests {
+    public static void Run() {
+        int count=0;
+        void Require(bool good,string label) {if(!good)throw new Exception(label);count++;}
+        void Protected(Action work,string label) {
+            try {work();throw new Exception(label);}
+            catch(Stop e) when(e.Protection){count++;}
+        }
+        GpuThermals Profile(string name,GpuPlatform platform=GpuPlatform.Desktop,int? warning=null,
+            int? damage=null,uint? core=null,uint? memory=null,bool dual=false,string vendor="NVIDIA") {
+            var r=new Report(new Plan("gpu",dual?60:1200){Combined=dual}){Model=name,Vendor=vendor};
+            var policy=new GpuThermals(r,platform,warning,damage,core,memory);
+            Require(r.Results["stopC"]==policy.Core&&r.Results["hotspotStopC"]==policy.Hotspot&&r.Results["vramStopC"]==policy.Memory,"record actual caps");
+            return policy;
+        }
+        foreach(var name in new[]{"NVIDIA GeForce GT 720M","GTX 980M","RTX 4080 Laptop GPU","RTX 2080 Max-Q","Radeon RX 6800M","Radeon RX 7600S","Intel Arc A770M","GeForce MX350"})
+            Require(GpuThermals.Detect(name,1,[3],false)==GpuPlatform.Mobile,name);
+        Require(GpuThermals.Detect("RX 7900 XT",1,[0x8a],false)==GpuPlatform.Mobile,"locked chassis");
+        Require(GpuThermals.Detect("RTX 4070",1,[3],true)==GpuPlatform.Mobile,"battery wins");
+        Require(GpuThermals.Detect("RTX 4070",0,[],false)==GpuPlatform.Unknown,"unknown");
+        Require(GpuThermals.Detect("RTX 4070",1,[3],false)==GpuPlatform.Desktop,"tower");
+        Require(GpuThermals.DeciC(859)==85&&GpuThermals.DeciC(0)==null&&GpuThermals.DeciC(85)==null&&GpuThermals.DeciC(uint.MaxValue)==null,"no unit confusion");
+        Require(Profile("GeForce RTX 5070").Core==75&&Profile("RTX 5080").Core==78&&Profile("RTX 5090").Core==80,"desktop SKU");
+        Require(Profile("RTX 4070",GpuPlatform.Mobile).Core==73,"no desktop fallback on notebook");
+        Require(Profile("GT 720M",GpuPlatform.Mobile,warning:82).Core==72,"notebook OEM");
+        Require(Profile("RTX 5090",core:81).Core==74,"NVML wins");
+        Require(Profile("Sapphire Radeon",warning:78,damage:110,vendor:"AMD").Core==71,"driver warning wins");
+        Require(Profile("Arc",warning:95,damage:85,vendor:"Intel").Core==73,"stricter of conflicting caps");
+        Require(Profile("Unknown",damage:115).Core==76,"damage threshold cannot authorize high load");
+        var p=Profile("GT 720M",GpuPlatform.Mobile,memory:87);
+        Require(p.Core==73&&p.Hotspot==86&&p.Memory==77,"mobile VRAM limit");
+        var safe=new Sample(0,"render",46,55,50,Load:40);
+        p.Check(safe,true);
+        foreach(var bad in new[]{safe with{Temp=73},safe with{Hotspot=86},safe with{MemoryC=77},safe with{Hotspot=105},safe with{Temp=null},safe with{Temp=double.NaN}}) {
+            Protected(()=>p.Check(bad),"probe");
+            Protected(()=>new RenderControl(1).Observe(bad,p.Core,p),"3D");
+            var r=new Report(new Plan("gpu",1200));
+            int reads=0;
+            Protected(()=>new Engine(r,_=>{},()=>{},p).Run(()=>reads++==0?safe:bad,p.Core,_=>"vram",_=>throw new Exception("dispatched after trip")),"OpenCL");
+        }
+        Protected(()=>p.Check(safe with{MemoryC=69},true),"VRAM start");
+        Protected(()=>RenderControl.CheckStart(3,safe with{Hotspot=74},p.Core,p),"intensive headroom");
+        Protected(()=>p.CheckRise(safe,safe with{Hotspot=77}),"rapid auxiliary rise");
+        var throttled=new RenderControl(2);
+        throttled.Observe(safe with{MemoryC=72},p.Core,p);
+        Require(throttled.Cooling&&!throttled.CanCreditSleep&&GpuThermals.DutyCeiling(5)<=.12,"back off before trip");
+        var dual=Profile("RTX 4070",GpuPlatform.Mobile,dual:true);
+        var both=new CombinedCycle(new Report(new Plan("gpu",60){Combined=true}),75,dual.Core,dual);
+        Protected(()=>both.Check(safe,safe with{Hotspot=82},5,safe),"combined mobile");
+        foreach(var platform in Enum.GetValues<GpuPlatform>())
+            foreach(bool combined in new[]{false,true})
+                for(int t=40;t<=145;t++){
+                    var limits=Profile("RX",platform,t,t,(uint)t,(uint)t,combined,"AMD");
+                    Require(limits.Core<=t-7&&limits.Memory<=t-7&&limits.Core<=(combined?72:80)&&limits.Hotspot<=(combined?85:92)&&limits.Memory<=(combined?80:88),"never weaken global protection");
+                }
+        Console.WriteLine($"{count} GPU thermal profile, adapter, chassis, reserve and cutoff checks passed");
+    }
+}

@@ -54,7 +54,7 @@ public sealed class PagesJob {
         return clean.Length<=max?clean:clean[..(max-1)]+"…";
     }
     static readonly HashSet<string> Fields=["PCI ID","Прошивка","VRAM, МиБ","Тип видеопамяти","VBIOS","OpenCL · драйвер","Глобальная память OpenCL, МиБ","Ядра","Потоки","Сокет","Модулей","Настроено 1, MT/s","Ёмкость, байт","Интерфейс","SMART","Ревизия","BIOS","Установленный процессор","Слоты RAM по SMBIOS","Установлено модулей",
-        "Шина памяти, бит","Порог драйвера NVML, °C","Предел NVIDIA, °C","Память по справочнику NVIDIA (не замер)",
+        "Шина памяти, бит","Термозащита GPU","Порог драйвера NVML, °C","Предел NVIDIA, °C","Память по справочнику NVIDIA (не замер)",
         "Производитель","Источник отпечатка","Серийный номер платы","Частота WMI, МГц","Кэш L2, КиБ","Кэш L3, КиБ",
         "ОЗУ, МиБ","Опрошено устройств PnP","PCI Vendor","HealthStatus Windows","Датчик температуры","Контроль троттлинга","Direct3D","Direct3D · первое расхождение","VRAM · место расхождения","Память GPU","PawnIO","Термодатчики DIMM"];
     static readonly string[] Groups=["Устройства PCI / PCIe","Контроллеры SATA","USB","Сеть","Аудио"];
@@ -68,7 +68,7 @@ public sealed class PagesJob {
             "Модулей" or "Ревизия" or "Ёмкость, байт" or "Прошивка"=>-1,
         // Detailed GPU reports can exhaust the URL budget. Keep the sources
         // of the thermal readings ahead of optional marketing descriptions.
-        "Датчик температуры" or "Контроль троттлинга"=>0,
+        "Термозащита GPU" or "Датчик температуры" or "Контроль троттлинга"=>0,
         _=>Groups.Contains(name)?4:name.StartsWith("SPD ")?3:Fields.Contains(name)?1:2
     };
     static byte[] Pack(byte[] bytes) {

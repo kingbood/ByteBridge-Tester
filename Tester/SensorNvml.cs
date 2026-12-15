@@ -10,7 +10,7 @@ internal sealed class Nvml(Report report) : IDisposable {
     bool started;
     public bool Ready=>gpu!=0;
     public long? Memory,Free;
-    public uint? MaxC;
+    public uint? MaxC,MemoryMaxC;
     public string? Pci,Bios,Uuid,SerialHash;
     public uint BusWidth;
     [StructLayout(LayoutKind.Sequential)] struct Mem { public ulong total,free,used; }
@@ -94,11 +94,10 @@ internal sealed class Nvml(Report report) : IDisposable {
         UpdateMemory();
         if(Api<GetIndexedUInt>("nvmlDeviceGetTemperatureThreshold") is {} threshold) {
             foreach(uint k in new uint[]{1,3})
-                if(threshold(dev,k,out uint temp)==0 && temp is >40 and <125)
+                if(threshold(dev,k,out uint temp)==0 && temp is >=40 and <=145)
                     MaxC=Math.Min(MaxC??temp,temp);
-            if(threshold(dev,2,out uint mem)==0 && mem is >40 and <125) {
-                memoryLimit=Math.Min(88,mem-7);
-                report.Field("Порог остановки VRAM, °C",memoryLimit);
+            if(threshold(dev,2,out uint mem)==0 && mem is >=40 and <=145) {
+                MemoryMaxC=mem;
             }
         }
     }
@@ -134,10 +133,6 @@ internal sealed class Nvml(Report report) : IDisposable {
         return FieldTemperature(308);
     }
     public double? MemoryTemperature()=>Ready?FieldTemperature(82):null;
-    double memoryLimit=88;
-    public void CheckMemory(double? temperature) {
-        if(temperature>=memoryLimit) throw new Stop($"Достигнут предел температуры VRAM {memoryLimit:0} °C.");
-    }
     public ThrottleFlags? Reasons() {
         if(!Ready)return null;
         var current=Api<GetFlags>("nvmlDeviceGetCurrentClocksEventReasons");

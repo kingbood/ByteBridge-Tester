@@ -2,13 +2,13 @@ using LibreHardwareMonitor.Hardware;
 
 namespace ByteBridge;
 internal sealed partial class Worker {
-    void Combined(Computer comp,Card card,double limit,Func<Sample> read,Func<double?> free,Action check) {
+    void Combined(Computer comp,Card card,GpuThermals limits,Func<Sample> read,Func<double?> free,Action check) {
         var cpus=comp.Hardware.Where(h=>h.HardwareType==HardwareType.Cpu).ToArray();
         if(cpus.Length!=1)throw new Stop("Для нагрузочного теста требуется один установленный процессор.");
         using var processor=new ProcessorMonitor(r,comp);
         var idle=processor.Read();
         double cpuLimit=processor.HasMargin||cpus[0].Name.Contains("Ryzen",StringComparison.OrdinalIgnoreCase)?75:60;
-        var cycle=new CombinedCycle(r,cpuLimit,limit);
+        var cycle=new CombinedCycle(r,cpuLimit,limits.Core,limits);
         Guard.Check(idle,cpuLimit,true);
         r.Field("CPU",cpus[0].Name);
         r.Field("CPU + GPU","Один поток FP64 и вычисления OpenCL · 60 с · без оценки БП");

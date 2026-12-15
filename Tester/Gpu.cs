@@ -73,14 +73,12 @@ internal sealed partial class Worker {
             if(string.IsNullOrEmpty(memoryType)||memoryType.Contains("WMI")) r.Miss("Точный стандарт GDDR / HBM");
             r.Miss("Вся физическая VRAM, включая память, занятую Windows");
             if(r.UnitHash==null) r.Miss("Уникальный идентификатор экземпляра");
-            double limit=Guard.Limit("gpu",ml.MaxC);
-            if(nv&&Specifications.Nvidia(card.Name) is { } spec) {
-                r.Field("Память по справочнику NVIDIA (не замер)",spec.Memory);
-                if(spec.MaxC.HasValue) {
-                    r.Field("Предел NVIDIA, °C",spec.MaxC);
-                    limit=Math.Min(limit,Guard.Limit("gpu",spec.MaxC));
-                }
-            }
+            var system=Optional("SELECT PCSystemType FROM Win32_ComputerSystem");
+            var chassis=Optional("SELECT ChassisTypes FROM Win32_SystemEnclosure")
+                .SelectMany(row=>row.Get("ChassisTypes").Split(',')).Select(t=>int.TryParse(t,out int n)?n:0);
+            var battery=System.Windows.Forms.SystemInformation.PowerStatus.BatteryChargeStatus;
+            bool hasBattery=battery!=BatteryChargeStatus.Unknown&&!battery.HasFlag(BatteryChargeStatus.NoSystemBattery);
+            var platform=GpuThermals.Detect(card.Name,system.Count==1?(int)system[0].Num("PCSystemType"):0,chassis,hasBattery);
             Identify();Phase("driver");
             Power();
             if(!card.Luid.HasValue && !card.Bus.HasValue &&
@@ -100,6 +98,9 @@ internal sealed partial class Worker {
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
             using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid){Present=Preview};
+            var caps=DirectXStress.WindowsLimits(dx.Luid??card.Luid);
+            var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC);
+            Identify();
             var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
                 Dedicated=!card.Shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
             };
@@ -128,26 +129,26 @@ internal sealed partial class Worker {
                 CheckSpace();
             }
             var idle=Read();
-            Guard.Check(idle,limit,true);
+            limits.Check(idle,true);
             if(r.Plan.Combined){
                 if(!single||card.Shared||GpuSelection.Integrated(card))
                     throw new Stop("CPU + GPU требует однозначно определённую дискретную видеокарту.",protection:true);
-                Combined(comp,card,limit,Read,Free,DuringAllocation);
+                Combined(comp,card,limits,Read,Free,DuringAllocation);
                 return;
             }
-            if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limit);
+            if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
             if(r.Plan.DxProbe){
                 r.Field("Direct3D · совместимость","Три пары кадров без длительного теста. Сцены 1, 997, 1991.");
                 var clock=System.Diagnostics.Stopwatch.StartNew();
                 try{
                     foreach(uint scene in new uint[]{1,997,1991}){
                         DuringAllocation();
-                        Guard.Check(Read(),limit,true);
+                        limits.Check(Read(),true);
                         dx.StepScene(scene);
                         Power();
                         var sample=Read() with{Sec=clock.Elapsed.TotalSeconds,Phase="render"};
                         r.Samples.Add(sample);
-                        Guard.Check(sample,limit);
+                        limits.Check(sample);
                     }
                 }finally{r.Elapsed=clock.Elapsed.TotalSeconds;}
                 return;
@@ -162,7 +163,7 @@ internal sealed partial class Worker {
             using var workload=new OpenCl(card,budget.Size,DuringAllocation);
             r.Results["vramLimit"]=workload.MiB<budget.Size?6:budget.Reason;
             WarmSensors(comp);
-            Engine().Gpu(workload,Read,limit,dx.Step);
+            Engine(limits).Gpu(workload,Read,limits.Core,dx.Step);
         } finally {comp.Close();}
     }
 }

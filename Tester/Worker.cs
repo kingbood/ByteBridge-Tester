@@ -20,13 +20,13 @@ internal sealed partial class Worker(Report r) {
     }
     void Identify()=>Send(new{type="identified",r.Model,r.Vendor,r.Facts});
     void Phase(string phase)=>Send(new{type="phase",phase});
-    Engine Engine()=>new(r,s=>Send(new{type="sample",sample=s,counters=r.Results,r.Passes}),()=>{
+    Engine Engine(GpuThermals? gpuLimits=null)=>new(r,s=>Send(new{type="sample",sample=s,counters=r.Results,r.Passes}),()=>{
         Power();
         if(r.Plan.Kind=="gpu") {
             var memory=SystemMemory.Read();
             GpuMemoryBudget.Check(memory.AvailableMiB,memory.CommitMiB);
         }
-    });
+    },gpuLimits);
     public static void MainLoop() {
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
         // A worker won't touch hardware until the parent binds the Windows job and writes the plan.
@@ -79,7 +79,7 @@ internal sealed partial class Worker(Report r) {
         var result=new List<Row>();
         foreach(ManagementObject obj in items) using(obj) {
             var row=new Row();
-            foreach(PropertyData p in obj.Properties) if(p.Value is not null) row[p.Name]=p.Value.ToString()?.Trim()??"";
+            foreach(PropertyData p in obj.Properties) if(p.Value is not null) row[p.Name]=p.Value is ushort[] types&&p.Name=="ChassisTypes"?string.Join(",",types):p.Value.ToString()?.Trim()??"";
             result.Add(row);
         }
         return result;

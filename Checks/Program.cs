@@ -10,6 +10,7 @@ static byte[] Decode(byte[] plain) {
 }
 InventoryTests.Run();
 GraphicsInfoTests.Run();
+GpuThermalTests.Run();
 VramTests.Run();
 CpuRamTests.Run();
 VectorTests.Run();

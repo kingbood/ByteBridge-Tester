@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace ByteBridge;
 
 // All workloads return to the thermal controller after one bounded unit of work.
-public sealed class Engine(Report report, Action<Sample> notify, Action checkPower) {
+public sealed class Engine(Report report, Action<Sample> notify, Action checkPower,GpuThermals? gpuLimits=null) {
     readonly Stopwatch clock = new();
     readonly RenderControl? control=report.Plan.Kind=="gpu"&&!report.Plan.DxProbe?new(report.Plan.SelectedMode):null;
     public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false) {
@@ -13,12 +13,13 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 if(dimm>=65) throw new Stop("Температура модуля ОЗУ достигла 65 °C.",protection:true);
             }
         }
+        if(gpuLimits!=null)limit=Math.Min(gpuLimits.Core,limit);
         report.Results["stopC"]=limit;
         var last=read() with {Phase="idle",Sec=0};
         report.Samples.Add(last); notify(last); checkPower();
         CheckDimm(last);
         if(!gentle || last.Temp.HasValue) Guard.Check(last,limit,true);
-        if(control!=null)RenderControl.CheckStart(report.Plan.SelectedMode,last,limit);
+        if(control!=null)RenderControl.CheckStart(report.Plan.SelectedMode,last,limit,gpuLimits);
         bool hasCore=last.Temp.HasValue, hasHot=last.Hotspot.HasValue, hasMem=last.MemoryC.HasValue;
         double next=0, activity=0, tm=0, sampleAt=0, waitCredit=0;
         double? rate=null;
@@ -46,12 +47,16 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 tm=stamp; report.Elapsed=Math.Round(stamp,3);
                 report.Samples.Add(current);notify(current);
                 CheckDimm(current);
+                if(gpuLimits!=null) {
+                    gpuLimits.Check(current);
+                    gpuLimits.CheckRise(last,current);
+                }
                 if(!gentle || hasCore || current.Temp.HasValue) Guard.Check(current,limit);
                 if((hasHot&&current.Hotspot==null)||(hasMem&&current.MemoryC==null)) throw new Stop("Потерян дополнительный термодатчик.",protection:true);
                 if(current.Temp.HasValue && last.Temp.HasValue && current.Temp-last.Temp>15 && current.Temp>limit-10)
                     throw new Stop("Быстрый рост температуры у порога остановки.",protection:true);
                 if(control!=null && phase=="render"){
-                    control.Observe(current,limit);
+                    control.Observe(current,limit,gpuLimits);
                     report.Results["dxCooling"]=control.Cooling?1:0;
                     if(control.Cooling)report.Results["dxCoolingSamples"]=report.Results.GetValueOrDefault("dxCoolingSamples")+1;
                 }
@@ -74,8 +79,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             }
             double duty=gentle?.06:Guard.Duty(sec,last.Temp!.Value,limit);
             if(!gentle && report.Plan.Kind=="gpu") {
-                if(last.Hotspot is double hot) duty=Math.Min(duty,Guard.Duty(sec,hot,92));
-                if(last.MemoryC is double memory) duty=Math.Min(duty,Guard.Duty(sec,memory,88));
+                if(last.Hotspot is double hot) duty=Math.Min(duty,Guard.Duty(sec,hot,gpuLimits?.Hotspot??92));
+                if(last.MemoryC is double memory) duty=Math.Min(duty,Guard.Duty(sec,memory,gpuLimits?.Memory??88));
             }
             if(report.Plan.Kind=="ram"&&last.MemoryC is double dimm)
                 duty=Math.Min(duty,Guard.Duty(sec,dimm,65));
@@ -83,6 +88,11 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             if(begin-sampleAt>2.5) throw new Stop("Нет свежей температуры.",protection:true);
             measuredPhase=stage(begin);
             if(measuredPhase=="render"&&control!=null) duty=duty<.78?Math.Min(duty,control.Duty):control.Duty;
+            if(gpuLimits!=null) {
+                double margin=gpuLimits.Margin(last);
+                duty=Math.Min(duty,GpuThermals.DutyCeiling(margin));
+                if(margin<=12)waitCredit=Math.Max(0,waitCredit);
+            }
             if(waitCredit<0&&(measuredPhase!="render"||control?.CanCreditSleep!=true||duty<control.Duty))waitCredit=0;
             try {
                 rate=step(begin);
@@ -183,6 +193,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 Verify("integerErrors",gpu.IntegerStep((uint)runs),"Целочисленная сверка GPU с CPU");
                 report.Results["integerRuns"]=++integers;
             }
+            if(gpuLimits!=null&&gpuLimits.Margin(report.Samples[^1])<=12)batches=1;
             var st=Stopwatch.GetTimestamp();
             Verify("computeErrors",gpu.ComputeStep((uint)runs++,batches),"Вычисления OpenCL");
             var seconds=Stopwatch.GetElapsedTime(st).TotalSeconds;

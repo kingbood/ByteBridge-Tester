@@ -37,7 +37,6 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         var temp=ThermalWatch.Maximum(core,ThermalWatch.Maximum(nvC,wddm));
         if(ml.Ready)throttle.Observe("NVIDIA NVML",ml.Reasons());
         else throttle.Observe(driver.Source,driver.Read());
-        ml.CheckMemory(memory);
 
         double? Measure(SensorType type,string name,double max)=>ThermalWatch.Metric(sensors,type,n=>n==name,max);
         void Update(string key,double? value){

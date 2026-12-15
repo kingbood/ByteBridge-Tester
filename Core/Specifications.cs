@@ -8,7 +8,13 @@ public static class Specifications {
         return key switch {
             "GTX 750 TI"=>("GDDR5",null),
             "GTX 780"=>("GDDR5",95),
-            "GTX 1660 SUPER"=>("GDDR6",null),
+            "GTX 1660 SUPER"=>("GDDR6",93),
+            "GTX 1660 TI"=>("GDDR6",95),
+            "GTX 1660"=>("GDDR5",95),
+            "GTX 1650 SUPER"=>("GDDR6",90),
+            // Lowest published value across the memory variants of these boards.
+            "GTX 1650"=>("GDDR5 или GDDR6",90),
+            "GTX 1630"=>("GDDR6",90),
             "RTX 2060" or "RTX 2080" or "RTX 2070 SUPER"=>("GDDR6",88),
             "RTX 2060 SUPER" or "RTX 2070" or "RTX 2080 SUPER" or "RTX 2080 TI"=>("GDDR6",89),
             "RTX 3050" or "RTX 3070"=>("GDDR6",93),

@@ -7,7 +7,9 @@ namespace ByteBridge;
 public sealed class CombinedCycle {
     readonly Report report;
     readonly double cpuLimit,gpuLimit;
-    public CombinedCycle(Report report,double cpuLimit,double gpuLimit) {
+    readonly GpuThermals? limits;
+    public CombinedCycle(Report report,double cpuLimit,double gpuLimit,GpuThermals? limits=null) {
+        this.limits=limits;
         if(!report.Plan.Combined||!report.Plan.Valid()||!double.IsFinite(cpuLimit)||!double.IsFinite(gpuLimit)
             ||cpuLimit<30||gpuLimit<30)throw new ArgumentException();
         this.report=report;
@@ -19,13 +21,14 @@ public sealed class CombinedCycle {
         bool idle=previous is null;
         try { Guard.Check(cpu,cpuLimit,idle); }
         catch(Stop e) {throw new Stop("CPU · "+e.Message,protection:true);}
+        limits?.Check(gpu,idle);
         try { Guard.Check(gpu,gpuLimit,idle); }
         catch(Stop e) {throw new Stop("GPU · "+e.Message,protection:true);}
         if(previous?.Hotspot!=null&&gpu.Hotspot==null||previous?.MemoryC!=null&&gpu.MemoryC==null)
             throw new Stop("Потерян дополнительный термодатчик GPU.",protection:true);
         double margin=Math.Min(cpuLimit-cpu.Temp!.Value,gpuLimit-gpu.Temp!.Value);
-        if(gpu.Hotspot is double hot)margin=Math.Min(margin,85-hot);
-        if(gpu.MemoryC is double vram)margin=Math.Min(margin,80-vram);
+        if(gpu.Hotspot is double hot)margin=Math.Min(margin,(limits?.Hotspot??85)-hot);
+        if(gpu.MemoryC is double vram)margin=Math.Min(margin,(limits?.Memory??80)-vram);
         if(margin<=(idle?8:0))
             throw new Stop("Недостаточный запас по температуре CPU + GPU.",protection:true);
         if(previous!=null && (cpu.Temp-previous.CpuC>=12||gpu.Temp-previous.Temp>=12||

@@ -7,7 +7,7 @@ using System.Text.Json;
 static class PassportTests {
     public static void Run() {
         var metrics=new Dictionary<string,Dictionary<string,double>> {
-            ["gpu"]=new(){["vramRetentionRounds"]=48,["vramHostCoverageKiB"]=16384,
+            ["gpu"]=new(){["hotspotStopC"]=86,["vramStopC"]=82,["vramRetentionRounds"]=48,["vramHostCoverageKiB"]=16384,
                 ["vramAddressRounds"]=32,["vramWalkingRounds"]=24,
                 ["gpuComputeUnits"]=24,["gpuPcieMaxGen"]=4,["gpuPcieMaxWidth"]=16,
                 ["gpuPciePeakGen"]=3,["gpuPciePeakWidth"]=8,["gpuMemoryBusBits"]=192,["gpuVramPeakUsedMiB"]=7204.35,
