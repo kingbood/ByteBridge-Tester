@@ -366,3 +366,9 @@ a.recovery-link{color:#1263bb!important;text-decoration:underline;text-underline
 .bc-pair{border-top:1px solid var(--line-card);padding:6px 0}
 .bc-label{text-align:center;margin:0 0 3px;letter-spacing:.035em;font-weight:700}
 .bc-note{border-top:1px solid var(--line-card);margin-top:5px;padding-top:10px}
+.bc-card .bc-full{color:inherit;background:transparent;border:0;border-top:1px solid var(--line-card);margin:14px 0 0;padding:12px 0 0}
+.bc-card .bc-full>summary{cursor:pointer;display:list-item;padding:12px 8px;border-radius:10px;font:800 14px/1.35 Manrope,Arial,sans-serif;color:white;background:#093362;text-align:center}
+.bc-full .bc-note{border:0}
+.bc-card .bc-title{margin:18px 0 8px;font-size:17px;font-weight:800}
+.bc-card .bc-group .bc-label{overflow-wrap:anywhere;letter-spacing:0;text-transform:none;font-size:13px;font-weight:600}
+.bc-group .bc-row{font-size:clamp(11px,3.35cqw,14px)}

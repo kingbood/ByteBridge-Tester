@@ -23,7 +23,7 @@ public static class TabReturn {
             request.CancelAfter(TimeSpan.FromSeconds(2));
             try{
                 var stream=client.GetStream();
-                var bytes=new byte[8192];
+                var bytes=new byte[delivered?65536:8192];
                 int n=0;
                 while(n<bytes.Length){
                     int len=await stream.ReadAsync(bytes.AsMemory(n),request.Token);
@@ -56,6 +56,7 @@ public static class TabReturn {
                 string body=preflight||delivered?"":fragment;
                 var response="HTTP/1.1 "+(preflight?"204 No Content":"200 OK")+"\r\n"+
                     "Access-Control-Allow-Origin: "+origin+"\r\nAccess-Control-Allow-Methods: GET\r\n"+
+                    "Access-Control-Expose-Headers: X-ByteBridge-Card\r\nX-ByteBridge-Card: 2\r\n"+
                     "Access-Control-Allow-Headers: X-ByteBridge-Job\r\nAccess-Control-Allow-Private-Network: true\r\n"+
                     "Cache-Control: no-store\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: "+body.Length+"\r\n\r\n"+body;
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(response),request.Token);

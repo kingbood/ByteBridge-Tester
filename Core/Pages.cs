@@ -25,13 +25,13 @@ public sealed class PagesJob {
     internal System.Text.Json.JsonElement? Comparison(string token,string fragment){
         try{
             var data=Convert.FromBase64String(token);
-            if(data.Length<29||data.Length>5000)return null;
+            if(data.Length<29||data.Length>45000)return null;
             var plain=new byte[data.Length-28];
             using var aes=new AesGcm(key,16);
             aes.Decrypt(data.AsSpan(0,12),data.AsSpan(12,plain.Length),data.AsSpan(data.Length-16),plain,
                 Encoding.UTF8.GetBytes("bb-compare-v1/"+fragment));
             var card=JsonSerializer.Deserialize<JsonElement>(plain);
-            if(card.ValueKind==JsonValueKind.Object&&card.TryGetProperty("rows",out var rows)&&rows.ValueKind==JsonValueKind.Array&&rows.GetArrayLength()<=20)return card;
+            if(card.ValueKind==JsonValueKind.Object&&card.TryGetProperty("rows",out var rows)&&rows.ValueKind==JsonValueKind.Array&&rows.GetArrayLength()<=32)return card;
         }catch(Exception e)when(e is CryptographicException or JsonException or FormatException){}
         return null;
     }
