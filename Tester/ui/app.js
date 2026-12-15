@@ -248,7 +248,7 @@ function consent(){
    ram:'Проверим выделенный буфер по 12 шаблонам. Без датчика CPU возможна только малая выборка с неполным итогом. В Windows нельзя проверить всю ОЗУ или найти неисправную планку по отдельности.',
    cpu:'Постепенно увеличим нагрузку. Сверим вычисления FP32, целые числа и SHA-256. При перегреве или потере основного датчика нагрузка прекратится.'
  }[kind]||(extended()?'После SMART начнём читать диск последовательно без записи. По истечении часа остановимся, даже если прочитана только часть диска. Доля покрытия будет в отчёте.':'Сначала прочитаем SMART, затем проверим скорость чтения выборки секторов.')
- modal('Перед запуском',`${conf.updateStatus?'<p role="status">'+esc(conf.updateStatus)+'</p>':''}<div class="notice"><b>${conf.buyer?'Сверка с паспортом продавца · ':''}${profiles[kind][0]} · ${duration()}</b><br>${desc}</div>
+ modal('Перед запуском',`${conf.updateStatus?'<p role="status">'+esc(conf.updateStatus)+(/не удалось/i.test(conf.updateStatus)?' '+helpLink(BBRecovery.byId('update')):'')+'</p>':''}<div class="notice"><b>${conf.buyer?'Сверка с паспортом продавца · ':''}${profiles[kind][0]} · ${duration()}</b><br>${desc}</div>
  ${kind!=='mb'?'<p>Сохраните работу, закройте игры, проверьте охлаждение и питание. На неисправной системе возможны зависание и потеря данных. Оставайтесь у компьютера.</p>':''}
  <p>В отчёт войдут модель, характеристики, хеш доступного идентификатора, показания датчиков и результаты${kind==='mb'?'':', включая число аппаратных ошибок в журнале Windows за время теста'}. Файлы, экран и звук не собираются.</p>
  ${disk()?'<p><b>Сначала сохраните резервную копию на другом носителе.</b> Если диск уже сбоит, откажитесь от нагрузки.</p>':''}
@@ -397,20 +397,13 @@ function stageEvidence(r){
  }
  return stages
 }
-function guidance(r){
- if(r.state==='completed'||demo)return ''
- const x=r.results||{},reason=r.reason||''
- if(disk())return 'Сохраните важные файлы на другом носителе. При ошибках SMART или чтения прекратите нагрузку и обратитесь к специалисту.'
- if(r.state==='fault'||x.gpuPreflightErrors>0||x.dxErrors>0||r.errors>0)
-   return 'Не повторяйте нагрузку до выяснения причины. Сохраните отчёт JSON и журнал. Несовпадение может быть связано с оборудованием, драйвером или программой.'
- if(x.wheaEvents>0||x.displayResets>0)return 'Сохраните отчёт и проверьте системный журнал Windows. События относятся ко всему компьютеру и могут быть не связаны с выбранной деталью.'
- if(x.dxHresult!=null)return 'Сохраните код DirectX и журнал. Проверьте драйвер производителя и доступность Direct3D 11 для выбранного адаптера.'
- if(/температур|нагрев|троттлинг|датчик/i.test(reason)||x.sensorLosses||x.thermalFlags)
-   return 'Дайте устройству остыть. Проверьте охлаждение и доступность датчиков по инструкции. Не отключайте температурную защиту.'
- if(/памят|ОЗУ/i.test(reason))return 'Сохраните работу и закройте лишние приложения. Если свободной ОЗУ всё равно мало, отложите тест.'
- if(kind==='mb')return 'Сверьте список устройств в диспетчере устройств Windows. Проверьте разъёмы отдельно.'
- return 'Сохраните JSON и найдите подробности в журнале. Проверьте условия запуска в инструкции.'
+function helpLink(entry){
+ return 'Что делать дальше, смотрите в <a class="recovery-link" data-recovery="'+entry.id+'" href="#bb-help-'+entry.id+'" aria-label="Инструкции · '+esc(entry.title)+'">инструкции</a>.'
 }
+document.addEventListener('click',e=>{
+ const a=e.target.closest('a[data-recovery]')
+ if(a)BBRecovery.open(e,a.dataset.recovery)
+})
 function disclosure(title,body,detail='',tone='',open=false){
  return '<details '+(open?'open ':'')+'class="'+tone+'"><summary><span>'+esc(title)+'</span><small>'+detail+'</small></summary>'+body+'</details>'
 }
@@ -450,11 +443,11 @@ function report(){
  const incomplete=r.state!=='completed',fault=r.state==='fault'
  const title=demo?'Пример отчёта':fault?'Ошибка проверки':!incomplete?'Отчёт о проверке':
    r.elapsed>0||r.passes||r.results?.gpuPreflightErrors?'Проверка неполная':'Проверка не началась'
- const next=guidance(r)
+ const next=incomplete&&!demo?BBRecovery.resolve(r):null
  const summary='<div class="notice '+(incomplete?'warning':'')+'"><b>'+esc(r.model||profiles[kind][0])+'</b><p>'+esc(r.reason)+'</p>'+
    (kind!=='mb'&&r.elapsed>0?'<span>Выполнено '+time(r.elapsed)+(disk()?' · лимит ':' из ')+time(seconds)+'</span>':'')+'</div>'
- const followup=next?'<p><b>Что делать дальше</b><br>'+esc(next)+'</p>':''
- const transport=transfer==='retry'?'<p>Отправка не удалась. Сохраните локальный отчёт перед повторной отправкой.</p>':
+ const followup=next?'<p><b>'+esc(next.steps[0])+'</b><br>'+helpLink(next)+'</p>':''
+ const transport=transfer==='retry'?'<p>Отправка не удалась. Сохраните локальный отчёт перед повторной отправкой. '+helpLink(BBRecovery.byId(conf.pages?'return':'send'))+'</p>':
    conf.pages&&['browser','copied'].includes(transfer)?'<p>Если Windows открыла другой браузер, скопируйте ссылку и откройте её в исходном профиле. '+(transfer==='copied'?'Ссылка скопирована.':'')+'</p>':''
  const tools=demo?'':'<div class="tools"><button class="link" id="reportDetails">'+(r.missing?.length?'Ограничения · '+r.missing.length:'Подробности')+icon('right',14)+'</button><button class="link" id="reportLogs">Журналы</button><button class="link" id="reportManual">Инструкция</button></div>'
  modal(title,summary+followup+transport+tools+(demo?readings():evidence(r))+
@@ -479,7 +472,7 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal('ByteBridge Hardware Tester','<p><b>Версия 0.10.0 · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''))
+$('help').onclick=()=>modal('ByteBridge Hardware Tester','<p><b>Версия 0.10.1 · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''))
 // Keep the incoming test plan untouched. No device activity during onboarding.
 const tour=$('tour'),seenKey='bb.tester.presentation.v1'
 $('watch').innerHTML=icon('play',17)
@@ -555,12 +548,12 @@ function receive(m){
    break
   case 'cancelled':
    if(dialog.open)dialog.close()
-   setup(kind);setText('status','Проверка остановлена. Итоговый отчёт не отправлен.');break
+   setup(kind);$('status').innerHTML='Проверка остановлена. Итоговый отчёт не отправлен. '+helpLink(BBRecovery.byId('cancel'));break
   case 'problem':
    $('bootWait').hidden=true
    if(m.fatal||!conf.options){setText('mode','Нет подключения');setText('status',m.reason);setText('action','Запуск недоступен');$('action').disabled=true}
    else if(state==='running')setup(kind)
-   modal('Проверка недоступна','<p>'+esc(m.reason)+'</p>');break
+   modal('Проверка недоступна','<p>'+esc(m.reason)+'</p><p>'+helpLink(BBRecovery.resolve(m))+'</p>');break
  }
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dialog.open&&state==='running')cancel()})

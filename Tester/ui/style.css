@@ -315,3 +315,7 @@ html:not(.dark) header .brand img{filter:brightness(0) saturate(100%) invert(38%
 
 #bootWait{position:fixed;z-index:100;background:var(--bg)}
 #modelWait{background:var(--paper);z-index:1}
+
+a.recovery-link{color:#1263bb!important;text-decoration:underline;text-underline-offset:3px;font-weight:700}
+.dark a.recovery-link{color:#83bcff!important}
+#status:has(.recovery-link){white-space:normal;height:auto}

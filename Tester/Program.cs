@@ -13,12 +13,29 @@ using Microsoft.Web.WebView2.WinForms;
 namespace ByteBridge;
 
 static class Program {
+    // WebView may be unavailable, so startup help must not depend on HTML.
+    internal static void StartupHelp(string message,string code,string steps) {
+        using var form=new Form { Text="ByteBridge · "+code, StartPosition=FormStartPosition.CenterScreen,
+            AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink, Padding=new Padding(20),
+            FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false };
+        var panel=new FlowLayoutPanel {AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
+        panel.Controls.Add(new Label {AutoSize=true,Text=message});
+        var link=new LinkLabel {AutoSize=true,Text="Что делать дальше, смотрите в инструкции.",LinkColor=Color.FromArgb(18,99,187)};
+        link.LinkArea=new LinkArea(link.Text.IndexOf("инструкции",StringComparison.Ordinal),"инструкции".Length);
+        link.LinkClicked+=(_,_)=>MessageBox.Show(form,steps,"ByteBridge · "+code);
+        panel.Controls.Add(link);
+        var close=new Button {Text="Закрыть",AutoSize=true,DialogResult=DialogResult.Cancel};
+        panel.Controls.Add(close);
+        form.CancelButton=close;
+        form.Controls.Add(panel);
+        form.ShowDialog();
+    }
     [STAThread] static void Main(string[] args) {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         if(args is ["--worker"]) {Worker.MainLoop();return;}
         ApplicationConfiguration.Initialize();
         try {Application.Run(new MainForm(Launch.Parse(args)));}
-        catch(ArgumentException) {MessageBox.Show("Ссылка не распознана. Откройте проверку заново из объявления.","ByteBridge");}
+        catch(ArgumentException) {StartupHelp("Ссылка не распознана.", "BB-LINK","1. Откройте исходное объявление или заказ.\n2. Нажмите «Проверить» и разрешите браузеру открыть ByteBridge.\n3. Если ошибка повторяется, обновите тестер с сайта и запросите новое задание. Не пересылайте ссылки на проверку.");}
     }
 }
 sealed record Assignment(string Job,string Challenge,string Kind,int Seconds,string Listing,bool Live=false,string Purpose="sale");
@@ -127,10 +144,10 @@ sealed class MainForm : Form {
             view.NavigationStarting+=(_,e)=>e.Cancel=e.Uri!=Home||initialized;
             view.NewWindowRequested+=(_,e)=>e.Handled=true;
             view.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
-            view.ProcessFailed+=(_,_)=>{StopWorker();currentLog?.Interrupt("webview_failed");Close();};
+            view.ProcessFailed+=(_,_)=>{StopWorker();currentLog?.Interrupt("webview_failed");if(!IsDisposed && Visible){Hide();Program.StartupHelp("Интерфейс перестал отвечать. Проверка остановлена.","BB-VIEW","1. Проверьте, остался ли отчёт в журнале.\n2. Перезапустите Windows и проверьте обновления WebView2.\n3. При повторном сбое сохраните события приложения из журнала Windows и обратитесь в поддержку.");}Close();};
             view.WebMessageReceived+=Message;
             view.Navigate(Home);
-        } catch {MessageBox.Show("Не удалось открыть интерфейс. Установите Microsoft Edge WebView2 Runtime с сайта Microsoft и повторите запуск.","ByteBridge");Close();}
+        } catch {Program.StartupHelp("Не удалось открыть интерфейс.","BB-WEBVIEW","1. Закройте тестер.\n2. Проверьте Microsoft Edge WebView2 Runtime в установленных приложениях Windows. Восстановите его или установите с официального сайта Microsoft.\n3. Перезагрузите компьютер. Если окно по-прежнему не открывается, передайте поддержке версию Windows и код BB-WEBVIEW.");Close();}
     }
     void Send(object msg) {
         if(!IsDisposed&&web.CoreWebView2!=null) web.CoreWebView2.PostWebMessageAsJson(Wire.Json(msg));
@@ -200,7 +217,10 @@ sealed class MainForm : Form {
                 case "save" when saved.HasValue:
                     using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
                         if(dialog.ShowDialog(this)==DialogResult.OK)
-                            await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(saved.Value,new JsonSerializerOptions{WriteIndented=true}));
+                            try { await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(saved.Value,new JsonSerializerOptions{WriteIndented=true})); }
+                            catch(Exception error) when (error is IOException or UnauthorizedAccessException) {
+                                throw new Stop("Не удалось сохранить файл отчёта. "+error.GetType().Name);
+                            }
                     }
                     break;
             }
