@@ -117,4 +117,5 @@ Array.Clear(left);
 Array.Clear(right);
 Check(Compare(f,out pos)==w*h,"both frames blank");
 
+Check(SeamRegression.Verify(),"closed torus at snapped subpixel precision, scene 1991");
 Console.WriteLine($"OK · {checks} CPU graphics checks, no GPU workload");

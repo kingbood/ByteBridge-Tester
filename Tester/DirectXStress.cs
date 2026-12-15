@@ -44,6 +44,10 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             } finally { Release(adapter); }
             Prepare();
             report.Field("Direct3D","11 · FL 11.0 · 3D-тор · 640 × 360 · двойной рендер вне экрана");
+            if(report.Plan.DxProbe){
+                report.Field("Версия тестера",typeof(DirectXStress).Assembly.GetName().Version?.ToString(3));
+                report.Field("Direct3D · сетка","Тор 128 × 48 · замкнутые индексы по двум осям");
+            }
             report.Results["dxWidth"]=Width;
             report.Results["dxHeight"]=Height;
         } catch(Exception e) when(e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) {
@@ -91,6 +95,12 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             var b=Read(second,start);
             try {
                 check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch);
+                // Read-only diagnostic sample. Never override the comparison.
+                if(report.Plan.DxProbe && scene==1991){
+                    uint pixelA=((uint*)(a.Data+130*a.RowPitch))[224];
+                    uint pixelB=((uint*)(b.Data+130*b.RowPitch))[224];
+                    report.Field("Direct3D · сцена 1991",$"(224, 130) · A {ColorText(pixelA)} · B {ColorText(pixelB)}");
+                }
                 if(check.Errors!=0){
                     try{
                         copyA=CopyPixels(a.Data,a.RowPitch);

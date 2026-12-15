@@ -500,7 +500,7 @@ $('manual').onclick=()=>send('manual')
 $('logs').onclick=()=>send('logs')
 $('dxDiagnostic').onclick=()=>{
  if(!local()||kind!=='gpu'||state!=='idle')return
- modal('Совместимость DirectX 11','<p>Программа отрисует и сравнит три пары кадров. Это краткая нагрузка на видеокарту. Сохраните работу и подключите питание.</p><p><b>Если предыдущий тест выявил ошибку, не запускайте проверку до выяснения причины.</b></p><p>При расхождении кадры сохранятся на компьютере. Результат останется локальным, без оценки и паспорта.</p>',[
+ modal('Совместимость DirectX 11','<p>Программа проверит три пары кадров, включая сцену № 1991 с исправленным швом. Это краткая нагрузка на видеокарту. Сохраните работу и подключите питание.</p><p><b>При перегреве, зависаниях или искажениях изображения не запускайте проверку. Если ошибка повторится, сохраните JSON и прекратите диагностику.</b></p><p>При расхождении кадры сохранятся на компьютере. Результат останется локальным, без оценки и паспорта.</p>',[
    ['Отмена',null,'secondary'],['Проверить три пары',()=>{
      if(!local()||kind!=='gpu'||state!=='idle')return
      probing=true;state='running';samples=[];result=null;idx=0;render()
@@ -599,7 +599,7 @@ function receive(m){
    conf=m;locked=!!m.kind
    let seen=false
    try{seen=localStorage.getItem(seenKey)==='1'}catch{}
-   setText('mode',demo?'Демо · без нагрузки':conf.portable?'Локальная диагностика':conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')
+   setText('mode',demo?'Демо · без нагрузки':conf.portable?'Диагностика '+conf.build:conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')
    $('mode').className=demo?'preview':conf.online?'connected':''
    if(demo?location.hash==='#intro':!seen)showTour(true)
    else enter()

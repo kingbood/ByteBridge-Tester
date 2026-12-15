@@ -28,8 +28,12 @@ internal sealed unsafe partial class DirectXStress {
             }
             id-=3u;
             uint cell=id/6u, i=id%6u;
-            float u=float(cell%128u + ((i==1u || i==2u || i==4u) ? 1u : 0u)) * (6.28318530718/128.0);
-            float v=float(cell/128u + ((i==2u || i==4u || i==5u) ? 1u : 0u)) * (6.28318530718/48.0);
+            // Close both seams in integer space. Evaluating sin/cos at 2*pi
+            // and at 0 can snap a shared vertex to different subpixels.
+            uint column=cell%128u + ((i==1u || i==2u || i==4u) ? 1u : 0u);
+            uint row=cell/128u + ((i==2u || i==4u || i==5u) ? 1u : 0u);
+            float u=float(column%128u) * (6.28318530718/128.0);
+            float v=float(row%48u) * (6.28318530718/48.0);
             float time=float(frame%65536u)*0.014;
             float2 radial=float2(cos(u+time),sin(u+time));
             float3 normal=float3(radial*cos(v),sin(v));
