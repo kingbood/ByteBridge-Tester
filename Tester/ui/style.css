@@ -308,3 +308,19 @@ html:not(.dark) .hudRow em{filter:saturate(1.35) brightness(.77)}
 html:not(.dark) header .brand b i{color:#1f73c2}
 html:not(.dark) header .brand img{filter:brightness(0) saturate(100%) invert(38%) sepia(89%) saturate(944%) hue-rotate(176deg) brightness(89%) contrast(89%)}
 @media(min-width:901px){header .brand{gap:9px}header .brand img{height:35px}}
+
+.bbWaiting{display:grid;place-items:center;position:absolute;inset:0;pointer-events:none;z-index:5;color:#1f73c2}
+.bbWaiting[hidden]{display:none}
+.bbWaiting svg{width:78px;height:auto}
+.dark .bbWaiting{color:#f8f1e7}
+.bbFan{animation:bbFanSpin .72s linear infinite;transform-origin:0 0}
+@keyframes bbFanSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.bbFan{animation:none}}
+
+#bootWait{position:fixed;z-index:100;background:var(--bg)}
+#modelWait{background:var(--paper);z-index:1}
+#findModel{min-width:0;width:180px;padding:8px 11px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:9px;font:inherit}
+#matches{color:var(--muted);font-variant-numeric:tabular-nums}
+#appearance{width:min(410px,100%);min-width:0}
+.modelbar{gap:8px}
+@media(max-width:600px){#appearance{max-width:100%}#findModel{width:50%}}

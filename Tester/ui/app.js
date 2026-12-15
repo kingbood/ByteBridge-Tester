@@ -109,25 +109,46 @@ $('more').innerHTML='Подробнее'+icon('right',15)
 // The visual picker is local only. It never writes to the selected device,
 // native plan, report, fingerprint, or return link.
 const {models,resolve}=window.bbModels
+let visualTicket=0
 function visuals(d=null,preferred=null){
- const menu=$('appearance')
+ const menu=$('appearance'),search=$('findModel')
  const found=d?resolve(kind,d):null
  const choices=found?(found.item?[found.item,...found.options.filter(x=>x!==found.item)]:found.options):models.filter(x=>x.kind===kind)
- const current=found?.item||(!d&&preferred)||null
- menu.replaceChildren(new Option('Общая модель',''),...choices.map(x=>new Option(x.name,x.id)))
- menu.value=current?.id||''
- menu.disabled=!choices.length
- function show(item,source){
-   try{scene.select(kind,item)}
-   catch(error){console.warn(error);scene.select(kind);menu.value='';source='generic'}
-   setText('modelSource',({
-    pci:'Серия по PCI ID платы',model:'По названию процессора',series:'Иллюстрация серии',example:'Пример исполнения · версия не подтверждена',
-    generic:choices.length?'Исполнение неизвестно · можно выбрать вид':'Для устройства нет точной модели',
-    manual:'Выбрано вручную · только внешний вид',gallery:'Предпросмотр без нагрузки'
-   })[source])
+ let current=found?.item||(!d&&preferred)||null
+ const norm=t=>t.toUpperCase().replace(/[^A-Z0-9]/g,'')
+ const keys=choices.map(x=>norm(x.name))
+ function filter(){
+   const terms=search.value.split(/\s+/).map(norm).filter(Boolean)
+   const visible=terms.length?choices.filter((x,i)=>terms.every(t=>keys[i].includes(t))):choices
+   menu.replaceChildren(new Option('Общая модель',''),...visible.map(x=>new Option(x.name,x.id)))
+   if(current&&!visible.includes(current))menu.add(new Option(current.name,current.id),1)
+   menu.value=current?.id||''
+   menu.disabled=!choices.length
+   setText('matches',search.hidden?'':visible.length+' / '+choices.length)
+   return visible
  }
- menu.onchange=()=>show(choices.find(x=>x.id===menu.value)||null,'manual')
- show(current,found?.source||'gallery')
+ search.value='';search.hidden=choices.length<8
+ search.oninput=filter
+ search.onkeydown=e=>{
+  if(e.key==='Enter'){e.preventDefault();const hits=filter();if(hits.length){menu.value=hits[0].id;menu.onchange()}}
+ }
+ filter()
+ function show(item){
+   const ticket=++visualTicket
+   current=item
+   const loader=$('modelWait')
+   loader.hidden=false
+   const build=()=>{
+    if(ticket!==visualTicket)return
+    try{scene.select(kind,item)}
+    catch(error){console.warn(error);scene.select(kind);menu.value='';current=null}
+    finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{if(ticket===visualTicket)loader.hidden=true}))}
+   }
+   if(d||!item)build()
+   else requestAnimationFrame(()=>requestAnimationFrame(build))
+ }
+ menu.onchange=()=>show(choices.find(x=>x.id===menu.value)||null)
+ show(current)
 }
 function setup(k,preferred=null) {
  kind=k;state='idle';result=null;device={};samples=[];idx=0;transfer='';write=false
@@ -491,7 +512,7 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal('ByteBridge Hardware Tester','<p><b>Версия 0.8.7 · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''))
+$('help').onclick=()=>modal('ByteBridge Hardware Tester','<p><b>Версия 0.8.8 · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''))
 // Keep the incoming test plan untouched. No device activity during onboarding.
 const tour=$('tour'),seenKey='bb.tester.presentation.v1'
 $('watch').innerHTML=icon('play',17)
@@ -531,6 +552,7 @@ function receive(m){
    }
    break
   case 'init':
+   $('bootWait').hidden=true
    conf=m;locked=!!m.kind
    let seen=false
    try{seen=localStorage.getItem(seenKey)==='1'}catch{}
@@ -568,6 +590,7 @@ function receive(m){
    if(dialog.open)dialog.close()
    setup(kind);setText('status','Проверка остановлена. Итоговый отчёт не отправлен.');break
   case 'problem':
+   $('bootWait').hidden=true
    if(m.fatal||!conf.options){setText('mode','Нет подключения');setText('status',m.reason);setText('action','Запуск недоступен');$('action').disabled=true}
    else if(state==='running')setup(kind)
    modal('Проверка недоступна','<p>'+esc(m.reason)+'</p>');break

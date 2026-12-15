@@ -1,3 +1,5 @@
+import {variants} from './variants.js'
+import ids from './pci.json' with {type:'json'}
 // Display-only profiles. No seller input, report fields or diagnostic decisions.
 const prefix=chip=>chip.startsWith('1')?'GTX':/^[67]/.test(chip)?'RX':'RTX'
 const gpu=(id,maker,board,chip,housing,count,details={})=>({
@@ -35,8 +37,11 @@ export const models=[
  {id:'barracuda',kind:'hdd',name:'Seagate BarraCuda · 3.5″',match:/\bST(?:1000DM010|2000DM008|4000DM004|8000DM004)\b/i},
  {id:'b550m',kind:'mb',name:'MSI B550M PRO-VDH WIFI',match:/\bB550M PRO-VDH WIFI(?: \(MS-7C95\))?$/i}
 ]
-const makers={'1043':'ASUS','1462':'MSI','1458':'Gigabyte','1569':'Palit','1DA2':'Sapphire'}
-const devices={
+models.push(...variants())
+const named=new Map(models.filter(m=>m.kind==='gpu').map(m=>[m.name.toUpperCase(),m]))
+const amd={'731F':/^(56|57)/,'7340':/^55/,'73A5':/^6950/,'73AF':/^6900/,'73BF':/^6[89]/,'73DF':/^67/,'73EF':/^6650/,'73FF':/^6600/,'743F':/^6[45]/,'744C':/^7900/,'747E':/^7[78]/,'7480':/^7600/,'7550':/^9070/,'7590':/^9060/}
+const makers={'1849':'ASRock','1043':'ASUS','1462':'MSI','1458':'Gigabyte','1569':'Palit','1DA2':'Sapphire'}
+const devices={...ids,
  '1F06':'2060 SUPER','1F42':'2060 SUPER','1F47':'2060 SUPER','2882':'4060','2808':'4060',
  '2803':'4060 TI','2805':'4060 TI','2788':'4060 TI','2503':'3060','2504':'3060','2487':'3060',
  '2509':'3060','2486':'3060 TI','2489':'3060 TI','248E':'3060 TI','2484':'3070','2488':'3070',
@@ -57,23 +62,26 @@ export function resolve(kind,{model='',facts={},vendor=''}={}){
   const pci=/VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})(?:&SUBSYS_([0-9A-F]{4})([0-9A-F]{4}))?/.exec(String(facts['PCI ID']).toUpperCase())
   const id=pci&&boards[pci[1]+':'+pci[2]+':'+pci[3]+pci[4]]
   const board=list.find(x=>x.id===id)
-  const chip=text.match(/(RTX|GTX|RX)[ -]?(\d{4})\s*(TI SUPER|TI|SUPER|XT)?\b/)
-  const key=chip?[chip[2],chip[3]].filter(Boolean).join(' '):board?.chip.toUpperCase()||(pci&&devices[pci[2]])
+  const exact=named.get(text)
+  const chip=text.match(/(RTX|GTX|RX)[ -]?(\d{4})\s*(TI SUPER|TI|SUPER|XTX|XT|GRE)?\b/)
+  const key=exact?exact.chip.toUpperCase():chip?[chip[2],chip[3]].filter(Boolean).join(' '):board?.chip.toUpperCase()||(pci&&devices[pci[2]])
   if(!key||board&&key!==board.chip.toUpperCase())return none
   if(pci){
    if(pci[1]==='1002'){
-    if(!(pci[2]==='73FF'&&/^6600( XT)?$/.test(key)||pci[2]==='7480'&&key==='7600'))return none
+    if(!amd[pci[2]]?.test(key))return none
    }else if(pci[1]!=='10DE'||devices[pci[2]]!==key)return none
   }
-  const brand=list.find(x=>(text+' '+vendor).toUpperCase().includes(x.maker.toUpperCase()))?.maker
+  const brand=exact?.maker||list.find(x=>!['AMD','NVIDIA'].includes(x.maker)&&(text+' '+vendor).toUpperCase().includes(x.maker.toUpperCase()))?.maker
   const maker=makers[pci?.[4]]
   if(brand&&maker&&brand!==maker)return none
   const options=list.filter(x=>x.chip.toUpperCase()===key&&(!chip||x.prefix===chip[1])&&(!(maker||brand)||x.maker===(maker||brand)))
   if(board&&options.includes(board))return {item:board,options,source:'pci'}
-  const family=options.find(x=>series[x.housing].test(text))
+  if(exact&&options.includes(exact))return {item:exact,options,source:'series'}
+  const family=options.find(x=>!x.line&&series[x.housing]?.test(text))
   if(family&&(maker||brand))return {item:family,options,source:'series'}
   if(/\b(TUF|DUAL|VENTUS|STRIX|GAMING|JETSTREAM|AERO|EAGLE|WINDFORCE|PULSE|NITRO|MECH|PHOENIX|STORMX)\b/.test(text))return none
-  if((brand||maker)&&options.length===1)return {item:options[0],options,source:'example'}
+  const candidate=options.find(x=>!x.line)||options.find(x=>x.housing!=='water')
+  if((brand||maker)&&candidate)return {item:candidate,options,source:'example'}
   return {...none,options}
  }
  if(kind==='cpu'){

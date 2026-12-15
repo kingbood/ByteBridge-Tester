@@ -44,7 +44,7 @@ test('CPU suffixes, storage SKU, SMBIOS and mixed RAM',()=>{
 test('all profile geometries and rotors are finite',()=>{
  for(const item of models){
   const built=assembly(item.kind,null,item)
-  assert.equal(built.parts.length,1+(item.count||0))
+  assert.equal(built.parts.length,1+(item.count||0)+(item.housing==='astral'?1:0))
   assert.ok(built.labels.length)
   for(const {geometry} of built.parts){
    geometry.computeBoundingSphere()

@@ -6,21 +6,60 @@
 <link rel="icon" href="favicon.svg"><link rel="stylesheet" href="style.css">
 <script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="app.js"></script>
 </head>
-<body>
+<body><div id="bootWait" class="bbWaiting" role="status" aria-label="Загрузка"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 74" fill="currentColor">
+<path fill-rule="evenodd" d="M1 1H25A20 20 0 0 1 39 36A21 21 0 0 1 25 73H1ZM52 1H77A20 20 0 0 1 90 36A21 21 0 0 1 77 73H52ZM62 11V31H77A10 10 0 0 0 77 11ZM62 42V63H77A10.5 10.5 0 0 0 77 42ZM8 21a15 15 0 1 0 30 0a15 15 0 1 0 -30 0ZM8 53a15 15 0 1 0 30 0a15 15 0 1 0 -30 0Z"/>
+<g transform="translate(23 21)"><g class="bbFan"><circle r="3.6"/>
+<path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+</g></g>
+<g transform="translate(23 53)"><g class="bbFan"><circle r="3.6"/>
+<path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+</g></g>
+</svg>
+</div>
 <header><div class="brand"><img src="wordmark.svg" height="27" alt=""><b>Byte<i>Bridge</i></b><span class="software">Hardware Tester</span></div>
 <div class="tools"><span id="mode">Подключение…</span><button id="watch" class="icon" title="Интерактивная презентация" aria-label="Интерактивная презентация" disabled></button><button id="theme" class="icon" aria-label="Сменить тему"></button><button class="icon" aria-label="О программе" id="help"></button></div></header>
 <main>
 <nav id="tabs" aria-label="Комплектующие"></nav>
 <section class="head"><h1 id="heading">Проверка видеокарты</h1><div id="options"></div></section>
 <div class="modelbar">
- <label for="appearance">3D-модель</label>
+ <label for="appearance">3D-иллюстрация</label>
+ <input type="search" id="findModel" aria-label="Поиск 3D-модели" placeholder="Поиск по моделям" hidden>
  <select id="appearance" aria-label="Внешний вид модели"></select>
- <span id="modelSource" aria-live="polite"></span>
+ <span id="matches" aria-live="polite"></span>
 </div>
 <div class="grid">
 <section class="scene">
  <div class="scenehead"><div><div class="eyebrow" id="chipLabel"></div><h2 id="model"></h2></div><div class="scene-tools"><button id="reset" class="icon" title="Исходный ракурс" aria-label="Исходный ракурс"></button><button id="zoom" class="icon" title="Приблизить или отдалить" aria-label="Приблизить или отдалить"></button><button id="motion" class="icon" aria-label="Приостановить анимацию"></button></div></div>
- <div id="picture"></div><img id="dxLive" hidden alt="Проверенный кадр Direct3D 11">
+ <div id="modelWait" hidden class="bbWaiting" role="status" aria-label="Загрузка"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 74" fill="currentColor">
+<path fill-rule="evenodd" d="M1 1H25A20 20 0 0 1 39 36A21 21 0 0 1 25 73H1ZM52 1H77A20 20 0 0 1 90 36A21 21 0 0 1 77 73H52ZM62 11V31H77A10 10 0 0 0 77 11ZM62 42V63H77A10.5 10.5 0 0 0 77 42ZM8 21a15 15 0 1 0 30 0a15 15 0 1 0 -30 0ZM8 53a15 15 0 1 0 30 0a15 15 0 1 0 -30 0Z"/>
+<g transform="translate(23 21)"><g class="bbFan"><circle r="3.6"/>
+<path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+</g></g>
+<g transform="translate(23 53)"><g class="bbFan"><circle r="3.6"/>
+<path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+<path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
+</g></g>
+</svg>
+</div><div id="picture"></div><img id="dxLive" hidden alt="Проверенный кадр Direct3D 11">
  <aside id="gpuHud" hidden><button id="gpuToggle"></button><div id="gpuReadings"></div></aside>
  <div class="scenebottom"><span id="sceneStatus"></span><span class="orbit">↔ &nbsp; Вращайте мышью</span><span id="sceneInfo"></span></div>
 </section>
@@ -41,7 +80,7 @@
   <button class="link" id="memoryDiagnostic" hidden>Диагностика памяти Windows</button>
   <button class="link" id="logs" hidden>Журналы</button>
   <button class="link" id="manual" hidden>Инструкция</button>
-  <span>v0.8.7</span>
+  <span>v0.8.8</span>
  </div>
 </div>
 </main>
