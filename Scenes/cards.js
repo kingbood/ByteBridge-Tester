@@ -1,3 +1,4 @@
+import {signature} from './signature.js'
 import * as T from 'three'
 import {builder,blade} from './parts.js'
 const black=0x090c10, anth=0x20232a, steel=0x494e54, silver=0x979fa7, bright=0xdce1e6, gold=0xc9903b, copper=0xd47e40
@@ -17,6 +18,7 @@ function wheel(m,r){
  return finish()
 }
 export function card(b,moving,m){
+ if(signature(b,moving,m))return
  const {part,disc,box,poly,ring,screw,label}=b
  const jet=m.housing==='jet',tuf=m.housing.startsWith('tuf'),dual=m.housing==='dual',msi=m.maker==='MSI'
  const pulse=m.housing==='pulse',xs=m.housing==='xs',radeon=m.prefix==='RX'

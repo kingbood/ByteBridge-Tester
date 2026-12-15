@@ -35,6 +35,11 @@
  <label for="appearance">3D-иллюстрация</label>
  <input type="search" id="findModel" aria-label="Поиск 3D-модели" placeholder="Поиск по моделям" hidden>
  <select id="appearance" aria-label="Внешний вид модели"></select>
+ <select id="view" aria-label="Ракурс видеокарты" hidden>
+  <option value="orbit">Свободный вид</option><option value="front">Спереди</option>
+  <option value="rear">Сзади</option><option value="top">Сверху</option>
+  <option value="bottom">Снизу</option><option value="ports">Видеовыходы</option><option value="end">Торец</option>
+ </select>
  <span id="matches" aria-live="polite"></span>
 </div>
 <div class="grid">
@@ -80,7 +85,7 @@
   <button class="link" id="memoryDiagnostic" hidden>Диагностика памяти Windows</button>
   <button class="link" id="logs" hidden>Журналы</button>
   <button class="link" id="manual" hidden>Инструкция</button>
-  <span>v0.8.8</span>
+  <span>v0.8.9</span>
  </div>
 </div>
 </main>

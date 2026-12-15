@@ -15,9 +15,11 @@ export function builder(mark){
   function part(geometry,c,x=0,y=0,z=0,a=0,b=0,d=0){
     const g=geometry.index?geometry.toNonIndexed():geometry
     g.deleteAttribute('uv')
-    const col=new T.Color(c), rgb=new Float32Array(g.attributes.position.count*3)
-    for(let i=0;i<rgb.length;i+=3) col.toArray(rgb,i)
-    g.setAttribute('color',new T.BufferAttribute(rgb,3))
+    if(c!==null){
+      const col=new T.Color(c), rgb=new Float32Array(g.attributes.position.count*3)
+      for(let i=0;i<rgb.length;i+=3) col.toArray(rgb,i)
+      g.setAttribute('color',new T.BufferAttribute(rgb,3))
+    }
     g.rotateX(a);g.rotateY(b);g.rotateZ(d);g.translate(x,y,z);parts.push(g)
   }
   const box=(c,x,y,z,w,h,d,r=0,a=0)=>part(r?new RoundedBoxGeometry(w,h,d,1,r):new T.BoxGeometry(w,h,d),c,x,y,z,0,0,a)
@@ -206,7 +208,7 @@ function board(b){
 }
 export function assembly(kind,mark,profile){
   const b=builder(mark),moving=[],labels=[]
-  b.label=(text,x,y,z,w,h,color,face='front')=>labels.push({text,x,y,z,w,h,color,face})
+  b.label=(text,x,y,z,w,h,color,face='front',angle=0,rotor=null)=>labels.push({text,x,y,z,w,h,color,face,angle,rotor})
   if(profile?.kind===kind){
     if(kind==='gpu')card(b,moving,profile)
     else if(kind==='cpu')processor(b,profile)

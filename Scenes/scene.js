@@ -137,7 +137,7 @@ function software(canvas){
     for(const [,u,v,c] of dots){ctx.fillStyle=c??accent.getStyle();ctx.fillRect(u,v,1.8,1.8)}
   }
 }
-function engraving({text,x,y,z,w,h,color,face}){
+function engraving({text,x,y,z,w,h,color,face,angle}){
   const c=document.createElement('canvas')
   c.width=Math.min(1024,Math.ceil(w/h*96));c.height=96
   const g=c.getContext('2d')
@@ -149,6 +149,8 @@ function engraving({text,x,y,z,w,h,color,face}){
   mesh.position.set(x,y,z)
   if(face==='top')mesh.rotation.x=-Math.PI/2
   if(face==='back')mesh.rotation.y=Math.PI
+  if(face==='rear')mesh.rotation.x=Math.PI
+  if(angle)mesh.rotateZ(angle)
   return mesh
 }
 function create(host){
@@ -169,7 +171,17 @@ function create(host){
   }
   let constrained=false,lateFrames=0,kind,rotors=[],time=0,last=0,spin=0,energy=0,load=0,paused=false,drag=null,
     turn=0,tilt=0,zoom=1,dirty=true,started=false,timer,frame,contextLost=false
-  const reset=()=>{turn=0;tilt=0;zoom=1;invalidate()}
+  let fixed=false
+  const views={front:[0,0],rear:[Math.PI,0],top:[Math.PI/2,0],bottom:[-Math.PI/2,0],ports:[0,Math.PI/2],end:[0,-Math.PI/2]}
+  function view(name){
+    fixed=Object.hasOwn(views,name)
+    ;[tilt,turn]=views[name]||[0,0]
+    zoom=1
+    canvas.dataset.view=fixed?name:'orbit'
+    canvas.dispatchEvent(new CustomEvent('bbview',{detail:canvas.dataset.view,bubbles:true}))
+    invalidate()
+  }
+  const reset=()=>view('orbit')
   const fit=()=>{
     canvas.dataset.quality=constrained?"reduced":"full"
     const w=host.clientWidth,h=host.clientHeight
@@ -188,17 +200,22 @@ function create(host){
     if(key===kind&&profile===item){reset();return}
     const built=assembly(key,mark,item)
     kind=key;profile=item
-    for(const o of rig.children){
+    rig.traverse(o=>{
+      if(!o.isMesh)return
       o.geometry.dispose()
       if(o.material!==metal){o.material.map?.dispose();o.material.dispose()}
-    }
+    })
     rig.clear()
     rotors=built.parts.map(({geometry,origin,speed})=>{
       const mesh=new T.Mesh(geometry,metal)
       mesh.position.fromArray(origin);rig.add(mesh)
       return {mesh,speed}
     }).filter(o=>o.speed)
-    if(renderer)for(const d of built.labels)rig.add(engraving(d))
+    if(renderer)for(const d of built.labels){
+      const label=engraving(d),rotor=rotors[d.rotor]?.mesh
+      if(rotor){label.position.sub(rotor.position);rotor.add(label)}
+      else rig.add(label)
+    }
     canvas.dataset.profile=profile?.id||'generic'
     canvas.dataset.kind=kind;canvas.dataset.rotors=rotors.length
     reset();fit()
@@ -213,8 +230,10 @@ function create(host){
     const height=profile&&kind==='hdd'?Math.max(7.5,6.6/camera.aspect):profile&&kind==='mb'?Math.max(7,6.7/camera.aspect):wide?Math.max(5.25,8.52/camera.aspect):Math.max(6.11,5.8/camera.aspect)
     camera.position.z=height/Math.tan(camera.fov*Math.PI/360)/2/zoom
     camera.updateMatrixWorld()
-    rig.rotation.set(base[0]+tilt+.049*Math.sin(time*.49),base[1]+turn+(.115+.24*energy)*Math.sin(time*.382),base[2]+.025*Math.sin(time*.32),'YXZ')
-    rig.position.set(.085,-.146+.046*Math.sin(time*.83),0)
+    if(fixed)rig.rotation.set(tilt,turn,0,'YXZ')
+    else rig.rotation.set(base[0]+tilt+.049*Math.sin(time*.49),base[1]+turn+(.115+.24*energy)*Math.sin(time*.382),base[2]+.025*Math.sin(time*.32),'YXZ')
+    if(fixed)rig.position.set(0,0,0)
+    else rig.position.set(.085,-.146+.046*Math.sin(time*.83),0)
     web.rotation.set(.052*Math.cos(time*.215),.143*Math.sin(time*.255)+turn*.08,time*.028)
     dust.rotation.set(tilt*.073,.084*Math.sin(time*.23)+turn*.072,-.164)
     dust.material.uniforms.clock.value=time;dust.material.uniforms.power.value=energy
@@ -245,7 +264,7 @@ function create(host){
   function invalidate(){dirty=true;schedule()}
   function suspend(){clearTimeout(timer);cancelAnimationFrame(frame);last=0;started=false}
   canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY,turn,tilt];canvas.setPointerCapture(e.pointerId)}
-  canvas.onpointermove=e=>{if(drag){turn=drag[2]+(e.clientX-drag[0])*.012;tilt=clamp(drag[3]+(e.clientY-drag[1])*.011,-1.9,1.28);invalidate()}}
+  canvas.onpointermove=e=>{if(drag){turn=drag[2]+(e.clientX-drag[0])*.012;tilt=drag[3]+(e.clientY-drag[1])*.011;invalidate()}}
   canvas.onlostpointercapture=()=>drag=null
   canvas.ondblclick=reset
   canvas.onkeydown=e=>{
@@ -264,7 +283,7 @@ function create(host){
     invalidate()
   }
   setTheme(document.documentElement.classList.contains('dark'))
-  return {select,reset,setTheme,lowMemory:()=>{
+  return {select,reset,view,setTheme,lowMemory:()=>{
     constrained=true;dust.geometry.setDrawRange(0,3200);fit();invalidate()
   },zoom:()=>{zoom=zoom>1?1:1.34;invalidate()},update(stop,active,value){
     if(paused!==stop)last=0
