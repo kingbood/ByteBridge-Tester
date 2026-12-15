@@ -50,7 +50,8 @@ internal sealed partial class Worker(Report r) {
             }
             if(string.IsNullOrWhiteSpace(report.Model))throw new Stop("Не удалось определить модель устройства.");
             SystemIncidents.Review(report);
-            report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
+            if(plan.DxProbe) report.Finish("diagnostic","Три пары кадров совпали и прошли проверку правил. Длительная нагрузка и проверка видеопамяти не выполнялись. Оценка и паспорт не выдаются.");
+            else report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
         } catch(Stop e) {report.Finish(e.Fault?"fault":"incomplete",e.Message);}
         catch(DllNotFoundException) {report.Finish("incomplete","Нет необходимой библиотеки драйвера. Для GPU требуется OpenCL.");}
         catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}

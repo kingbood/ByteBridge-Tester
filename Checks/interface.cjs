@@ -162,7 +162,22 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  await deliver({type:'phase',phase:'write'})
  assert.match(await n.innerText('.step.live'),/Запись и сверка файла/)
  await deliver({type:'cancelled'})
+ assert(!await n.isVisible('#dxDiagnostic'))
  await n.click('#tabs [data-kind=gpu]')
+ for(const bad of [false,true]){
+   await n.click('#dxDiagnostic')
+   await n.getByText('Проверить три пары').click()
+   const request=await action()
+   assert(request.probeConsent&&!request.share&&request.plan.dxProbe&&request.plan.seconds===0)
+   await deliver({type:'done',report:{plan:request.plan,state:bad?'fault':'diagnostic',reason:'Direct3D 11',model:'GPU',
+     facts:{'DX · кадр A':'#119988 <tag>','DX · снимки':'abcd'},results:{dxFrames:3,dxErrors:+bad,dxPairMismatch:+bad,dxRuleMismatch:0}}})
+   if(bad){
+     assert.match(await n.innerText('#content'),/#119988 <tag>/)
+     await n.click('#dxOpen')
+     assert.equal((await action()).action,'dxEvidence')
+   }else assert(!await n.isVisible('#dxOpen'))
+   await n.click('#dialogActions .primary')
+ }
  await start()
  assert.deepEqual((await action()).plan,{kind:'gpu',seconds:900,write:false})
  assert(await n.isDisabled('#logs'))

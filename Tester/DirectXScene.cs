@@ -75,37 +75,58 @@ internal sealed unsafe partial class DirectXStress {
     // Bit-exact double render plus an independent CPU oracle. The silhouette
     // bounds account for tilt, tessellation and subpixel rasterization. We do
     // not use a CPU approximation of sin/cos as an exact colour reference.
+    internal enum Rule { Ok, MissingMesh, Background, Tag, Outside, Depth, Channel }
+    internal struct Comparison {
+        public int Errors, Different, InvalidA, InvalidB, InvalidEither, First;
+        public uint PixelA,PixelB;
+        public Rule RuleA,RuleB;
+    }
+
     internal static int Compare(uint frame,byte* a,uint pitchA,byte* b,uint pitchB,out int first) {
-        first=-1;
-        int errors=0;
+        var c=Inspect(frame,a,pitchA,b,pitchB);
+        first=c.First;
+        return c.Errors;
+    }
+    internal static Comparison Inspect(uint frame,byte* a,uint pitchA,byte* b,uint pitchB) {
+        var c=new Comparison{First=-1};
         for(int y=0;y<Height;y++) {
             uint* rowA=(uint*)(a+y*pitchA);
             uint* rowB=(uint*)(b+y*pitchB);
             int dy=y*2+1-Height;
             for(int x=0;x<Width;x++) {
-                uint pixel=rowA[x];
+                uint left=rowA[x],right=rowB[x];
                 int dx=x*2+1-Width;
                 int radius2=dx*dx+dy*dy;
-                if(pixel!=rowB[x] || !Valid(pixel,frame,(uint)x,(uint)y,radius2)) {
-                    if(errors==0) first=y*Width+x;
-                    errors++;
+                uint code=Reference(frame,(uint)x,(uint)y);
+                var ra=Validate(left,code,radius2);
+                var rb=left==right?ra:Validate(right,code,radius2);
+                if(left==right&&ra==Rule.Ok)continue;
+                if(c.Errors++==0){
+                    c.First=y*Width+x;c.PixelA=left;c.PixelB=right;
+                    c.RuleA=ra;c.RuleB=rb;
                 }
+                if(left!=right)c.Different++;
+                if(ra!=Rule.Ok)c.InvalidA++;
+                if(rb!=Rule.Ok)c.InvalidB++;
+                if(ra!=Rule.Ok||rb!=Rule.Ok)c.InvalidEither++;
             }
         }
-        return errors;
+        return c;
     }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    static bool Valid(uint pixel,uint frame,uint x,uint y,int radius2) {
+    static uint Reference(uint frame,uint x,uint y) {
         uint code=unchecked(x*0x85ebca6bu ^ y*0xc2b2ae35u ^ frame*0x9e3779b9u);
-        code^=code>>16;
-        // Samples in the central annulus must show the near face with correct
-        // depth. Samples in the hole and beyond the rim must show the background.
+        return (code^(code>>16))&0x3fffffffu;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static Rule Validate(uint pixel,uint code,int radius2) {
         bool nearRing=radius2>=180*180 && radius2<=226*226;
-        if((pixel&0x80000000u)==0) return !nearRing && pixel==(code&0x3fffffffu);
-        return (pixel&0x3f000000u)==(code&0x3f000000u)
-            && radius2>=90*90 && radius2<=310*310
-            && (!nearRing || (pixel&0x40000000u)!=0)
-            && (pixel&255u)!=0 && (pixel&0xff00u)!=0 && (pixel&0xff0000u)!=0;
+        if((pixel&0x80000000u)==0)
+            return nearRing?Rule.MissingMesh:pixel==code?Rule.Ok:Rule.Background;
+        if((pixel&0x3f000000u)!=(code&0x3f000000u))return Rule.Tag;
+        if(radius2<90*90||radius2>310*310)return Rule.Outside;
+        if(nearRing&&(pixel&0x40000000u)==0)return Rule.Depth;
+        if((pixel&255u)==0||(pixel&0xff00u)==0||(pixel&0xff0000u)==0)return Rule.Channel;
+        return Rule.Ok;
     }
 }

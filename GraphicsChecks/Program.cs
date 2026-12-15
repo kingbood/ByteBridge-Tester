@@ -28,7 +28,7 @@ Check(!DirectXStress.MatchesPci("invalid",0x10de,0x1140,0x12ab4560),"invalid PCI
 Check(DirectXStress.MatchesPci("ven_1002&dev_74c0",0x1002,0x74c0,0),"PCI without subsystem");
 
 const int w=640,h=360,pa=680,pb=710;
-const uint f=6734;
+const uint f=1991;
 var left=new uint[pa*h];
 var right=new uint[pb*h];
 Array.Fill(right,0xffffffff);
@@ -51,6 +51,52 @@ unsafe int Compare(uint frame,out int first) {
 
 Check(Compare(f,out int pos)==0 && pos==-1,"valid padded torus");
 Check(Compare(f+1,out pos)==w*h && pos==0,"stale frame");
+var probe=new Plan("gpu",0){DxProbe=true};
+Check(probe.Valid()&&!(probe with{Seconds=900}).Valid()&&!(probe with{Kind="cpu"}).Valid()&&
+    !(probe with{Extended=true}).Valid()&&!(probe with{Write=true}).Valid(),"probe scope");
+Check(!Wire.Json(new Plan("gpu",900)).Contains("dxProbe"),"legacy wire");
+unsafe {
+    fixed(uint* ap=left,bp=right) {
+        byte* a=(byte*)ap,b=(byte*)bp;
+        const int l=130*pa+224,r=130*pb+224,index=130*w+224;
+        left[l]^=1;
+        var c=DirectXStress.Inspect(f,a,pa*4,b,pb*4);
+        Check(c.First==index&&c.Errors==1&&c.Different==1&&c.InvalidEither==0,"colour mismatch only");
+        var ca=DirectXStress.CopyPixels(a,pa*4);
+        var cb=DirectXStress.CopyPixels(b,pb*4);
+        var temp=Directory.CreateTempSubdirectory();
+        try{
+            Report Fail(string folder){
+                var report=new Report(probe);
+                report.Results["dxFrames"]=3;
+                try{DirectXStress.RecordFailure(report,f,c,ca,cb,folder);throw new Exception("no stop");}
+                catch(Stop e) when(e.Fault){report.Finish("fault",e.Message);}
+                return report;
+            }
+            var report=Fail(temp.FullName);
+            Check(report.Errors==1&&report.Results["dxX"]==224&&report.Results["dxY"]==130,"first location");
+            var dir=Path.Combine(temp.FullName,report.Facts["DX · снимки"]);
+            var first=File.ReadAllBytes(Path.Combine(dir,"A.bmp"));
+            var second=File.ReadAllBytes(Path.Combine(dir,"B.bmp"));
+            var point=File.ReadAllBytes(Path.Combine(dir,"point.bmp"));
+            int off=54+4*index;
+            Check(first.Length==54+w*h*4&&first[off+2]==(byte)left[l]&&second[off+2]==(byte)right[r],"lossless pair");
+            Check(point[off+2]==first[off+2]&&BitConverter.ToUInt32(point,off+40)==0xffff0000,"marker");
+            Check(Fail(Path.Combine(dir,"A.bmp")).Facts.ContainsKey("DX · сохранение"),"write failure still stops");
+        }finally{temp.Delete(true);}
+        left[l]^=1;
+        left[l]^=0x40000000;
+        c=DirectXStress.Inspect(f,a,pa*4,b,pb*4);
+        Check(c.Errors==1&&c.InvalidA==1&&c.InvalidB==0&&c.Different==1,"overlap counted once");
+        right[r]^=0x40000000;
+        c=DirectXStress.Inspect(f,a,pa*4,b,pb*4);
+        Check(c.Errors==1&&c.InvalidEither==1&&c.Different==0&&c.RuleA==DirectXStress.Rule.Depth,"identical invalid pair");
+        left[l]^=0x40000000;
+        c=DirectXStress.Inspect(f,a,pa*4,b,pb*4);
+        Check(c.InvalidA==0&&c.InvalidB==1,"B invalid");
+        right[r]^=0x40000000;
+    }
+}
 left[pa*120+410]^=1;  // A only
 right[pb*120+411]^=1; // B only
 void FlipBoth(int x,int y,uint mask) {

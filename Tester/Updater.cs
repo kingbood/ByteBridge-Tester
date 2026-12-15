@@ -8,6 +8,7 @@ namespace ByteBridge;
 // The installer remains the rescue copy. A signed slot becomes active only
 // after its WebView reports ready, before the one-shot ticket is consumed.
 internal static class Slots {
+    public static readonly bool Portable=typeof(Slots).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Any(x=>x.Key=="PortableDiagnostics"&&x.Value=="true");
     public static readonly string Origin=typeof(Slots).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(x=>x.Key=="BridgeOrigin").Value!;
     public static readonly string Current=typeof(Slots).Assembly.GetName().Version!.ToString(3);
     static readonly DirectoryInfo Here=new(AppContext.BaseDirectory);
@@ -109,12 +110,12 @@ sealed partial class MainForm {
     string? updateStatus;
     async Task Begin(){
         bool candidate=Slots.Candidate;
-        if(!Slots.Acknowledge()){Close();return;}
-        if(!candidate&&await CheckUpdates(false))return;
+        if(!Slots.Portable&&!Slots.Acknowledge()){Close();return;}
+        if(!Slots.Portable&&!candidate&&await CheckUpdates(false))return;
         if(IsDisposed)return;
         if(launch.Ticket!=null)assignment=await bridge.Claim(launch.Ticket);
         booting=false;
-        Send(new{type="init",updateStatus,build=Slots.Current,channel=Slots.Channel,installed=Slots.InstalledChannel,automatic=Slots.Auto,
+        Send(new{type="init",portable=Slots.Portable,updateStatus,build=Slots.Current,channel=Slots.Channel,installed=Slots.InstalledChannel,automatic=Slots.Auto,
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
             origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,

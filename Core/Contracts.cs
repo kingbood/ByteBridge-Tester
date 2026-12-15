@@ -9,7 +9,9 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
         ["gpu"]=[900,120,300,600], ["cpu"]=[900,120,300,600], ["ram"]=[900,300,600],
         ["ssd"]=[60], ["hdd"]=[120], ["mb"]=[0]
     };
-    public bool Valid() => Kind != null && Options.TryGetValue(Kind,out var list) &&
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DxProbe {get;init;}
+    public bool Valid() => DxProbe ? Kind=="gpu"&&Seconds==0&&!Write&&!Extended : Kind != null && Options.TryGetValue(Kind,out var list) &&
         (Extended ? (Kind is "ssd" or "hdd") && Seconds==3600 && !Write : list.Contains(Seconds) && (!Write || Kind=="ssd"));
 }
 public record Launch(string? Ticket, string? Local, PagesJob? Pages=null) {

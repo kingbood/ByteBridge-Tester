@@ -69,11 +69,13 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             }
         }
     }
-    public double Step() {
+    public double Step()=>StepScene(frame+1);
+    internal double StepScene(uint scene) {
         ObjectDisposedException.ThrowIf(ctx==0,this);
         elapsed3D.Start();
         long start=Stopwatch.GetTimestamp();
-        uint* values=stackalloc uint[4]{++frame,0,0,0};
+        frame++;
+        uint* values=stackalloc uint[4]{scene,0,0,0};
         // UpdateSubresource: one 16-byte constant buffer, identical for both renders.
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
             (ctx,constants,0,0,values,0,0);
@@ -82,26 +84,30 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx); // Flush
 
         bool show=Present!=null&&elapsed3D.Elapsed.TotalSeconds>=nextPreview;
-        int errors,pos;
+        Comparison check;
+        uint[]? copyA=null,copyB=null;
         var a=Read(first,start);
         try {
             var b=Read(second,start);
             try {
-                errors=Compare(frame,a.Data,a.RowPitch,b.Data,b.RowPitch,out pos);
-                if(show&&errors==0)Extract(a.Data,a.RowPitch,preview??=new byte[320*320*4]);
+                check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch);
+                if(check.Errors!=0){
+                    try{
+                        copyA=CopyPixels(a.Data,a.RowPitch);
+                        copyB=CopyPixels(b.Data,b.RowPitch);
+                    }catch(OutOfMemoryException){ /* keep the comparison even without images */ }
+                }
+                if(show&&check.Errors==0)Extract(a.Data,a.RowPitch,preview??=new byte[320*320*4]);
             } finally { Unmap(second); }
         } finally { Unmap(first); }
-        Check(RemovedReason(),"Состояние устройства");
         double seconds=Math.Max(Stopwatch.GetElapsedTime(start).TotalSeconds,1e-6);
         activeSeconds+=seconds;
         report.Results["dxFrames"]=frame;
         report.Results["dxPixels"]=(long)frame*Width*Height;
-        report.Results["dxErrors"]=errors;
+        report.Results["dxErrors"]=check.Errors;
         report.Results["dxFps"]=Math.Round(frame/activeSeconds,2);
-        if(errors!=0) {
-            report.Field("Direct3D · первое расхождение",$"Пара {frame}, точка ({pos%Width}, {pos/Width})");
-            report.AssertCorrect(errors,"Direct3D 11 · ");
-        }
+        if(check.Errors!=0) RecordFailure(report,scene,check,copyA,copyB,EvidenceRoot);
+        Check(RemovedReason(),"Состояние устройства");
         if(show) {
             Present!(preview!);
             nextPreview=elapsed3D.Elapsed.TotalSeconds+1d/15;

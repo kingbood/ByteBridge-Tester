@@ -109,6 +109,22 @@ internal sealed partial class Worker {
                 CheckSpace();
             }
             Guard.Check(Read(),limit,true);
+            if(r.Plan.DxProbe){
+                r.Field("Direct3D · совместимость","Три пары кадров без длительного теста. Сцены 1, 997, 1991.");
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                try{
+                    foreach(uint scene in new uint[]{1,997,1991}){
+                        DuringAllocation();
+                        Guard.Check(Read(),limit,true);
+                        dx.StepScene(scene);
+                        Power();
+                        var sample=Read() with{Sec=clock.Elapsed.TotalSeconds,Phase="render"};
+                        r.Samples.Add(sample);
+                        Guard.Check(sample,limit);
+                    }
+                }finally{r.Elapsed=clock.Elapsed.TotalSeconds;}
+                return;
+            }
             var current=SystemMemory.Read();
             var free=Free();
             int cap=Math.Min(GpuMemoryBudget.BufferMiB(initial.AvailableMiB,initial.CommitMiB,free,card.Shared),

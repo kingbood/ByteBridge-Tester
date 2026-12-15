@@ -18,6 +18,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="PortableDiagnostics" Value="$(PortableDiagnostics)" />
     <EmbeddedResource Include="app.ico" LogicalName="ByteBridge.BB.ico" />
     <Content Include="app.ico" Link="BB-085.ico" CopyToOutputDirectory="Always" />
     <ProjectReference Include="../Core/Core.csproj" />

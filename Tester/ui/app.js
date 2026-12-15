@@ -39,6 +39,7 @@ const keys={temp:['Температура','°C','#ed7946','temp'],hotspot:['Hot
 const labels={
   sceneFrames:"Отрисовано кадров",sceneFps:"Последнее окно, FPS",sceneAvg:"Средняя скорость, FPS",sceneMin:"Минимум, FPS",sceneMax:"Максимум, FPS",sceneMs:"Время кадра в последнем окне, мс",sceneElapsed:"Время серии 3D, с",gpuUsedMiB:"Занято VRAM, МиБ",gpuTotalMiB:"Объём VRAM, МиБ",gpuLimitW:"Лимит мощности, Вт",fan0Pct:"Вентилятор 0, %",fan1Pct:"Вентилятор 1, %",fan0Rpm:"Вентилятор 0, об/мин",fan1Rpm:"Вентилятор 1, об/мин",
   wheaEvents:'Предупреждения и ошибки WHEA',displayResets:'Сбросы видеодрайвера',diskEvents:'Ошибки и повторы операций диска',
+  dxPairMismatch:'Различий между кадрами',dxInvalidA:'Нарушений в A',dxInvalidB:'Нарушений в B',dxRuleMismatch:'Точек с нарушением правил',dxSceneId:'Номер сцены',dxX:'Координата X',dxY:'Координата Y',
   dxFrames:'DirectX 11 · проверено пар кадров',dxPixels:'Сравнено пикселей',dxErrors:'Несовпадения DirectX 11',dxFps:'Проверено пар/с',dxWidth:'Ширина кадра, пикс.',dxHeight:'Высота кадра, пикс.',dxHresult:'Код ошибки DirectX 11',dxActiveSec:'Время рендеринга и сверки, с',
   vramPatterns:'Шаблоны VRAM',vramSegments:'Сегменты буфера VRAM',vramHostWords:'Сверено слов VRAM на CPU',
   powerFlags:'Опросы с лимитом мощности',slowdownFlags:'Опросы с аппаратным замедлением или сигналом питания',minTjMarginC:'Минимальный запас до TjMax, °C',clockChangePct:'Изменение медианной частоты, %',sensorLosses:'Потери сигнала датчика',
@@ -117,7 +118,9 @@ function visuals(device=null,example=null){
  catch(error){console.warn(error);scene.select(kind)}
  finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{if(ticket===visualTicket)loader.hidden=true}))}
 }
+let probing=false
 function setup(k,preferred=null) {
+ probing=false
  kind=k;state='idle';result=null;device={};samples=[];idx=0;transfer='';write=false
  const p=profiles[k],options=[...conf.options[k]]
  seconds=conf.seconds??options[0]
@@ -171,6 +174,7 @@ function render(){
  const secs=(end?result?.elapsed:null)??last?.sec??0
  $('watch').disabled=run
  $('manual').disabled=$('logs').disabled=run
+ $('dxDiagnostic').hidden=!(local()&&kind==='gpu'&&state==='idle')
  $('memoryDiagnostic').hidden=!(local()&&kind==='ram'&&state==='idle')
  $('safety').innerHTML=icon('shield',17)+(kind==='mb'?'Программа не меняет настройки BIOS.':extended()?'Без записи. За час может быть прочитана только часть диска.':kind==='hdd'?'Без записи на диск. Тест охватывает только выборку секторов.':kind==='ssd'?'Пробная запись включается только с вашего согласия.':kind==='ram'?'Тест охватывает только выделенную память.':'Контроль температуры и автоматическая остановка нагрузки.')
  document.body.classList.toggle('running',run)
@@ -199,6 +203,17 @@ function render(){
  button.onclick=run?cancel:end?report:consent
  const remaining=(disk()?'До лимита ':'Осталось ')+time(Math.max(0,seconds-secs))
  setText('status',run?(last?remaining:'Чтение сведений об устройстве…'):end?(transfer==='browser'?'Сводка открыта в браузере. Проверьте результат.':transfer==='copied'?'Ссылка скопирована':transfer==='sent'?'Отчёт принят сервером':transfer==='retry'?'Не удалось отправить отчёт':transfer==='sending'?'Отправка отчёта…':result.reason.slice(0,125)):demo?'Демонстрация без нагрузки на оборудование':conf.online?(conf.buyer?'Заказ № ':'Объявление № ')+conf.listing:'Устройство определится при запуске')
+ if(probing){
+   const ok=result?.state==='diagnostic'
+   setText('sceneInfo','3 пары кадров')
+   setText('stepTitle','Совместимость DirectX 11')
+   setText('sceneStatus',run?'Короткая проверка':ok?'Проверка завершена':'Остановлено')
+   const pct=Math.floor((result?.results?.dxFrames||0)*100/3)
+   setText('percent',pct+'%')
+   $('bar').style.width=pct+'%'
+   document.querySelector('.track').setAttribute('aria-valuenow',pct)
+   setText('steps','Только сверка кадров. Без оценки и паспорта.')
+ }
  metrics()
 }
 function metrics() {
@@ -415,6 +430,7 @@ function disclosure(title,body,detail='',tone='',open=false){
 }
 function evidence(r){
  const x=r.results||{},complete=r.state==='completed'
+ if(r.plan?.dxProbe)return '<h3>Подробности</h3>'+disclosure('Измерения DirectX',rows({...x,...r.facts}), '', '',true)
  const stages=stageEvidence(r).map(stage=>{
    const label=stage.fault?'Ошибка':stage.ok?'Готово':stage.partial?'Частично':'Нет данных'
    const detail=(stage.summary&&!stage.fault?stage.summary+' · ':'')+label
@@ -439,6 +455,15 @@ function evidence(r){
    disclosure('Характеристики и идентификация',rows({...r.facts,...(r.deviceId?{'Device ID':r.deviceId}:{})}))+
    disclosure('Все измерения',rows({'Выполнено, с':r.elapsed,'Ошибки сверки':r.passes||r.errors?r.errors:null,'Проходов':r.passes,...x}))
 }
+function dxEvidence(r){
+ const x=r.results||{},f=r.facts||{}
+ if(!x.dxErrors)return ''
+ const details=['Direct3D · первое расхождение','DX · ожидание','DX · кадр A','DX · кадр B','DX · сохранение']
+ return '<div class="notice"><b>Расхождение само по себе не доказывает поломку видеокарты.</b>'+
+   (x.dxPairMismatch!=null?'<p>Различий между кадрами — '+esc(x.dxPairMismatch)+'. Точек с нарушением правил — '+esc(x.dxRuleMismatch)+'. Одна точка может попасть в оба счётчика.</p>':'')+
+   details.filter(k=>f[k]).map(k=>'<p><b>'+esc(k.replace(/^(DX|Direct3D) · /,''))+'</b> '+esc(f[k])+'</p>').join('')+
+   (f['DX · снимки']?'<button class="link" id="dxOpen">Открыть кадры</button><p>A и B — исходные кадры. В point.bmp отмечена первая проблемная точка. Снимки хранятся только на компьютере.</p>':'')+'</div>'
+}
 function report(){
  const r=result
  const actions=[]
@@ -446,20 +471,21 @@ function report(){
  if(conf.online&&transfer==='retry')actions.push(['Отправить ещё раз',()=>send('send')])
  if(conf.pages&&['browser','retry','copied'].includes(transfer))actions.push(['Скопировать ссылку',()=>{send('copyReturn');return false},'secondary'])
  if(!conf.online)actions.push(['Новая проверка',()=>setup(kind)])
- const incomplete=r.state!=='completed',fault=r.state==='fault'
- const title=demo?'Пример отчёта':fault?'Ошибка проверки':!incomplete?'Отчёт о проверке':
+ const incomplete=!['completed','diagnostic'].includes(r.state),fault=r.state==='fault'
+ const title=demo?'Пример отчёта':r.results?.dxErrors>0?'Требуется диагностика':r.state==='diagnostic'?'Совместимость DirectX 11':fault?'Ошибка проверки':!incomplete?'Отчёт о проверке':
    r.elapsed>0||r.passes||r.results?.gpuPreflightErrors?'Проверка неполная':'Проверка не началась'
  const next=incomplete&&!demo?BBRecovery.resolve(r):null
  const summary='<div class="notice '+(incomplete?'warning':'')+'"><b>'+esc(r.model||profiles[kind][0])+'</b><p>'+esc(r.reason)+'</p>'+
-   (kind!=='mb'&&r.elapsed>0?'<span>Выполнено '+time(r.elapsed)+(disk()?' · лимит ':' из ')+time(seconds)+'</span>':'')+'</div>'
+   (!r.plan?.dxProbe&&kind!=='mb'&&r.elapsed>0?'<span>Выполнено '+time(r.elapsed)+(disk()?' · лимит ':' из ')+time(seconds)+'</span>':'')+'</div>'
  const followup=next?'<p><b>'+esc(next.steps[0])+'</b><br>'+helpLink(next)+'</p>':''
  const transport=transfer==='retry'?'<p>Отправка не удалась. Сохраните локальный отчёт перед повторной отправкой. '+helpLink(BBRecovery.byId(conf.pages?'return':'send'))+'</p>':
    conf.pages&&['browser','copied'].includes(transfer)?'<p>Если Windows открыла другой браузер, скопируйте ссылку и откройте её в исходном профиле. '+(transfer==='copied'?'Ссылка скопирована.':'')+'</p>':''
  const tools=demo?'':'<div class="tools"><button class="link" id="reportDetails">'+(r.missing?.length?'Ограничения · '+r.missing.length:'Подробности')+icon('right',14)+'</button><button class="link" id="reportLogs">Журналы</button><button class="link" id="reportManual">Инструкция</button></div>'
- modal(title,summary+followup+transport+tools+(demo?readings():evidence(r))+
+ modal(title,summary+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
    '<p>Результат относится к этой проверке и не гарантирует дальнейшую исправность.</p>',actions)
  dialog.classList.add('report')
  if(!demo){
+   if($('dxOpen'))$('dxOpen').onclick=()=>send('dxEvidence')
    $('reportDetails').onclick=()=>{
      const target=$('content').querySelector('.missing')||$('content').querySelector('h3:last-of-type + details')
      target.open=true
@@ -472,13 +498,23 @@ function report(){
 }
 $('manual').onclick=()=>send('manual')
 $('logs').onclick=()=>send('logs')
+$('dxDiagnostic').onclick=()=>{
+ if(!local()||kind!=='gpu'||state!=='idle')return
+ modal('Совместимость DirectX 11','<p>Программа отрисует и сравнит три пары кадров. Это краткая нагрузка на видеокарту. Сохраните работу и подключите питание.</p><p><b>Если предыдущий тест выявил ошибку, не запускайте проверку до выяснения причины.</b></p><p>При расхождении кадры сохранятся на компьютере. Результат останется локальным, без оценки и паспорта.</p>',[
+   ['Отмена',null,'secondary'],['Проверить три пары',()=>{
+     if(!local()||kind!=='gpu'||state!=='idle')return
+     probing=true;state='running';samples=[];result=null;idx=0;render()
+     send('start',{plan:{kind:'gpu',seconds:0,dxProbe:true,write:false},consent:true,share:false,probeConsent:true})
+   }]
+ ])
+}
 $('memoryDiagnostic').onclick=()=>{
  if(!local()||kind!=='ram'||state!=='idle')return
  modal('Диагностика памяти Windows','<p>Для отдельной проверки ОЗУ Windows предложит перезагрузить компьютер сейчас или при следующем запуске. Заранее сохраните работу и закройте приложения.</p><p>Результаты останутся в журнале событий Windows и не попадут в паспорт ByteBridge.</p>',[
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'0.11.0')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'0.11.0')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
  const dev=conf.channel==='dev'
  modal('Обновления',`<div class="notice"><b>ByteBridge ${esc(conf.build||'0.11.0')} · ${conf.installed==='dev'?'Разработка':'Стабильный'}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
@@ -563,7 +599,7 @@ function receive(m){
    conf=m;locked=!!m.kind
    let seen=false
    try{seen=localStorage.getItem(seenKey)==='1'}catch{}
-   setText('mode',demo?'Демо · без нагрузки':conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')
+   setText('mode',demo?'Демо · без нагрузки':conf.portable?'Локальная диагностика':conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')
    $('mode').className=demo?'preview':conf.online?'connected':''
    if(demo?location.hash==='#intro':!seen)showTour(true)
    else enter()

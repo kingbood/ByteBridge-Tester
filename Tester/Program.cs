@@ -34,7 +34,11 @@ static class Program {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         if(args is ["--worker"]) {Worker.MainLoop();return;}
         ApplicationConfiguration.Initialize();
-        try {var launch=Launch.Parse(args);if(!Slots.Dispatch())Application.Run(new MainForm(launch));}
+        if(Slots.Portable&&args.Length!=0)return;
+        try {
+            var launch=Launch.Parse(args);
+            if(Slots.Portable||!Slots.Dispatch())Application.Run(new MainForm(launch));
+        }
         catch(ArgumentException) {StartupHelp("Ссылка не распознана.", "BB-LINK","1. Откройте исходное объявление или заказ.\n2. Нажмите «Проверить» и разрешите браузеру открыть ByteBridge.\n3. Если ошибка повторяется, обновите тестер с сайта и запросите новое задание. Не пересылайте ссылки на проверку.");}
     }
 }
@@ -156,7 +160,7 @@ sealed partial class MainForm : Form {
                     break;
                 case "updateChoice" when choice!=null:
                     choice.TrySetResult(m.GetProperty("accept").GetBoolean());break;
-                case "updateCheck" when initialized&&!booting&&!busy&&!checking&&LocalOnly:
+                case "updateCheck" when !Slots.Portable&&initialized&&!booting&&!busy&&!checking&&LocalOnly:
                     var channel=m.GetProperty("channel").GetString();
                     if(channel is not ("dev" or "stable"))return;
                     Slots.Store(Slots.FileAt("channel"),channel);
@@ -176,6 +180,7 @@ sealed partial class MainForm : Form {
                 case "start" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
                     if(plan==null||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
+                        (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
                         (plan.Extended&&(!LocalOnly||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
                         (launch.Local!=null&&plan.Kind!=launch.Local)||
                         (launch.Pages!=null&&(plan.Seconds!=launch.Pages.Seconds||!m.GetProperty("share").GetBoolean()))||
@@ -194,6 +199,14 @@ sealed partial class MainForm : Form {
                     Send(new{type="transfer",state="copied"});break;
                 case "send" when saved.HasValue&&(assignment!=null||launch.Pages!=null)&&!busy&&!submitted:
                     busy=true;try{await Upload();}finally{busy=false;} break;
+                case "dxEvidence" when saved.HasValue&&!busy:
+                    if(saved.Value.TryGetProperty("facts",out var facts)&&facts.TryGetProperty("DX · снимки",out var capture)&&
+                       Guid.TryParseExact(capture.GetString(),"N",out var id)){
+                        var folder=Path.Combine(DirectXStress.EvidenceRoot,id.ToString("N"));
+                        if(Directory.Exists(folder))Process.Start(new ProcessStartInfo(folder){UseShellExecute=true})?.Dispose();
+                        else Send(new{type="problem",reason="Папка со снимками недоступна."});
+                    }
+                    break;
                 case "save" when saved.HasValue:
                     using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
                         if(dialog.ShowDialog(this)==DialogResult.OK)
