@@ -96,7 +96,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
         if(margin.HasValue) {
             HasMargin=true;
             report.Results["minTjMarginC"]=Math.Min(report.Results.GetValueOrDefault("minTjMarginC",margin.Value),margin.Value);
-            if(margin<=7)throw new Stop("До предельной температуры процессора осталось не более 7 °C.");
+            if(margin<=7)throw new Stop("До предельной температуры процессора осталось не более 7 °C.",protection:true);
         }
         return new(0,"",temperature,
             Mhz:ThermalWatch.Metric(sensors,SensorType.Clock,n=>n.Contains("Core")&&!n.Contains("Effective"),30000),

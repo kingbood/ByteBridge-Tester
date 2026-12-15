@@ -32,7 +32,8 @@ const uint f=1991;
 var left=new uint[pa*h];
 var right=new uint[pb*h];
 Array.Fill(right,0xffffffff);
-Check(DirectXStress.Width==w && DirectXStress.Height==h,"renderer dimensions");
+var probeSize=new Plan("gpu",900);
+Check(probeSize.Width==w && probeSize.Height==h,"renderer dimensions");
 
 // Build an independent frontal projection from normalized coordinates. A and B
 // deliberately have different padding and nonmatching padding contents.
@@ -119,3 +120,47 @@ Check(Compare(f,out pos)==w*h,"both frames blank");
 
 Check(SeamRegression.Verify(),"closed torus at snapped subpixel precision, scene 1991");
 Console.WriteLine($"OK · {checks} CPU graphics checks, no GPU workload");
+
+// Exercise every render size, including the last pixel of a 4K frame.
+foreach(int width in Plan.RenderWidths){
+    int height=width*9/16;
+    foreach(int seconds in new[]{900,1200,1800})
+        Check((new Plan("gpu",seconds){RenderWidth=width}).Valid(),"legal GPU profile");
+    uint[] pair=new uint[width*height];
+    for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+        uint q=unchecked((uint)(x*0x85ebca6bL ^ y*0xc2b2ae35L ^ f*0x9e3779b9L));
+        q=(q^(q>>16))&0x3fffffff;
+        double dx=(x+.5-width/2d)*2/height,dy=(y+.5-height/2d)*2/height;
+        if(Math.Abs(Math.Sqrt(dx*dx+dy*dy)-.58)<.215)q=0xc0348721|(q&0x3f000000);
+        pair[y*width+x]=q;
+    }
+    unsafe{fixed(uint* p=pair){
+        uint stride=(uint)width*4;
+        var valid=DirectXStress.Inspect(f,(byte*)p,stride,(byte*)p,stride,width,height);
+        Check(valid.Errors==0,"scaled annulus");
+        DirectXStress.Extract((byte*)p,stride,new byte[320*320*4],width,height);
+        pair[^1]^=1;
+        var bad=DirectXStress.Inspect(f,(byte*)p,stride,(byte*)p,stride,width,height);
+        Check(bad.Errors==1&&bad.First==pair.Length-1&&bad.Different==0,"edge of scaled frame");
+    }}
+}
+foreach(int seconds in new[]{0,120,300,600,899,901,2100})Check(!new Plan("gpu",seconds).Valid(),"reject unlisted duration");
+foreach(int width in new[]{-1,1024,3839,4096})Check(!new Plan("gpu",900){RenderWidth=width}.Valid(),"reject arbitrary width");
+Report Incident(int different,int invalid){
+    var r=new Report(new Plan("gpu",900)){Errors=1};
+    r.Results["dxPairMismatch"]=different;r.Results["dxRuleMismatch"]=invalid;
+    r.Finish("fault","D3D");
+    return r;
+}
+Check(Incident(0,1) is {Severity:"review",State:"incomplete",Errors:1},"rule-only stop is ungraded");
+Check(Incident(1,0) is {Severity:"critical",State:"fault"},"pair mismatch stops");
+Check(Incident(1,1).Severity=="critical","pair mismatch takes priority");
+var hotReport=new Report(new Plan("gpu",900));
+try{Guard.Check(new Sample(1,"render",80),80);}catch(Stop e){hotReport.Finish("incomplete",e.Message,e.Protection);}
+Check(hotReport.Severity=="critical","thermal shutdown");
+var warnReport=new Report(new Plan("gpu",1800));
+warnReport.Results["rateChangePct"]=-6;
+warnReport.Samples.Add(new Sample(1770,"bench",65));
+warnReport.Finish("completed","ok");
+Check(warnReport.Severity=="warning"&&warnReport.Results["minute30"]==65,"nonfatal warning and minute 30");
+Console.WriteLine($"Total {checks} graphics and safety checks passed");

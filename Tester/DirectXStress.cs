@@ -33,6 +33,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
 
     public DirectXStress(Report report,uint vendor,int? bus,string? pci,long? luid=null) {
         this.report=report;
+        Width=report.Plan.Width;Height=report.Plan.Height;
         try {
             nint adapter=SelectAdapter(vendor,bus,pci,luid);
             try {
@@ -43,9 +44,9 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
                 Check(hr,"Создание устройства FL 11.0");
             } finally { Release(adapter); }
             Prepare();
-            report.Field("Direct3D","11 · FL 11.0 · 3D-тор · 640 × 360 · двойной рендер вне экрана");
+            report.Field("Direct3D",$"11 · FL 11.0 · 3D-тор · {Width} × {Height} · двойной рендер вне экрана");
+            report.Field("Версия тестера",typeof(DirectXStress).Assembly.GetName().Version?.ToString(3));
             if(report.Plan.DxProbe){
-                report.Field("Версия тестера",typeof(DirectXStress).Assembly.GetName().Version?.ToString(3));
                 report.Field("Direct3D · сетка","Тор 128 × 48 · замкнутые индексы по двум осям");
             }
             report.Results["dxWidth"]=Width;
@@ -59,14 +60,14 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     internal Action<byte[]>? Present {get;set;}
     byte[]? preview;
     double nextPreview;
-    internal static void Extract(byte* src,uint pitch,byte[] buffer) {
+    internal static void Extract(byte* src,uint pitch,byte[] buffer,int Width=640,int Height=360) {
         if(pitch<Width*4||buffer.Length!=320*320*4)throw new ArgumentException();
         fixed(byte* bytes=buffer) {
             uint* dest=(uint*)bytes;
             for(int y=20;y<340;y++) {
-                uint* row=(uint*)(src+y*pitch);
+                uint* row=(uint*)(src+(y*Height/360)*pitch);
                 for(int x=160;x<480;x++) {
-                    uint c=row[x];
+                    uint c=row[x*Width/640];
                     *dest++=(c&0x80000000)==0?0u:
                         0xff000000u|((c&255u)<<16)|(c&0xff00u)|((c>>16)&255u);
                 }
@@ -94,7 +95,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         try {
             var b=Read(second,start);
             try {
-                check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch);
+                check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch,Width,Height);
                 // Read-only diagnostic sample. Never override the comparison.
                 if(report.Plan.DxProbe && scene==1991){
                     uint pixelA=((uint*)(a.Data+130*a.RowPitch))[224];
@@ -103,11 +104,11 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
                 }
                 if(check.Errors!=0){
                     try{
-                        copyA=CopyPixels(a.Data,a.RowPitch);
-                        copyB=CopyPixels(b.Data,b.RowPitch);
+                        copyA=CopyPixels(a.Data,a.RowPitch,Width,Height);
+                        copyB=CopyPixels(b.Data,b.RowPitch,Width,Height);
                     }catch(OutOfMemoryException){ /* keep the comparison even without images */ }
                 }
-                if(show&&check.Errors==0)Extract(a.Data,a.RowPitch,preview??=new byte[320*320*4]);
+                if(show&&check.Errors==0)Extract(a.Data,a.RowPitch,preview??=new byte[320*320*4],Width,Height);
             } finally { Unmap(second); }
         } finally { Unmap(first); }
         double seconds=Math.Max(Stopwatch.GetElapsedTime(start).TotalSeconds,1e-6);
@@ -143,7 +144,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             if((uint)hr!=0x887A000A) { Check(hr,"Чтение кадра"); break; }
             if(Stopwatch.GetElapsedTime(start).TotalSeconds>=1.5) {
                 Check(RemovedReason(),"Ожидание кадра");
-                throw new Stop("Direct3D 11 · Превышено время ожидания кадра. Нагрузка снята.");
+                throw new Stop("Direct3D 11 · Превышено время ожидания кадра. Нагрузка снята.",protection:true);
             }
             spin.SpinOnce(-1);
         }
@@ -158,7 +159,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,void>)Slot(ctx,15))(ctx,staging,0);
 
     void Prepare() {
-        // R8G8B8A8_UINT, D32_FLOAT, then two CPU-readable copies. About 3.52 MiB.
+        // R8G8B8A8_UINT, D32_FLOAT, then two CPU-readable copies. 16 bytes per pixel across all four buffers.
         target=Texture(30,0x20);
         color=View(9,target);
         depth=View(10,Texture(40,0x40));
@@ -192,7 +193,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
 
     nint Texture(uint format,uint bindFlags) {
         TextureDesc desc=new(){
-            Width=Width,Height=Height,MipLevels=1,ArraySize=1,Format=format,SampleCount=1,BindFlags=bindFlags,
+            Width=(uint)Width,Height=(uint)Height,MipLevels=1,ArraySize=1,Format=format,SampleCount=1,BindFlags=bindFlags,
             Usage=bindFlags==0?3u:0u,CpuAccessFlags=bindFlags==0?0x20000u:0u
         };
         nint texture=0;
@@ -223,6 +224,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         } finally { Release(diagnostics); Release(blob); }
     }
 
+    internal void CheckDevice()=>Check(RemovedReason(),"Состояние устройства");
     int RemovedReason() => device==0 ? 0 : ((delegate* unmanaged[Stdcall]<nint,int>)Slot(device,39))(device);
 
     void Check(int hr,string operation) {

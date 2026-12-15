@@ -183,8 +183,8 @@ sealed partial class MainForm : Form {
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
                         (plan.Extended&&(!LocalOnly||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
                         (launch.Local!=null&&plan.Kind!=launch.Local)||
-                        (launch.Pages!=null&&(plan.Seconds!=launch.Pages.Seconds||!m.GetProperty("share").GetBoolean()))||
-                        (launch.Ticket!=null&&(assignment==null||plan.Kind!=assignment.Kind||plan.Seconds!=assignment.Seconds||!m.GetProperty("share").GetBoolean())))
+                        (launch.Pages!=null&&(plan.Kind!=launch.Pages.Kind||(plan.Kind!="gpu"&&plan.Seconds!=launch.Pages.Seconds)||!m.GetProperty("share").GetBoolean()))||
+                        (launch.Ticket!=null&&(assignment==null||plan.Kind!=assignment.Kind||(plan.Kind!="gpu"&&plan.Seconds!=assignment.Seconds)||!m.GetProperty("share").GetBoolean())))
                         throw new Stop("Параметры задания не совпали.");
                     busy=true;saved=null;returnLink=null;
                     try {await Run(plan);} finally {busy=false;}

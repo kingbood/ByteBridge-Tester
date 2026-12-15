@@ -6,13 +6,18 @@ using System.Text.RegularExpressions;
 namespace ByteBridge;
 public record Plan(string Kind, int Seconds, bool Write = false, bool Extended = false) {
     public static readonly Dictionary<string,int[]> Options = new() {
-        ["gpu"]=[900,120,300,600], ["cpu"]=[900,120,300,600], ["ram"]=[900,300,600],
+        ["gpu"]=[900,1200,1800], ["cpu"]=[900,120,300,600], ["ram"]=[900,300,600],
         ["ssd"]=[60], ["hdd"]=[120], ["mb"]=[0]
     };
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool DxProbe {get;init;}
-    public bool Valid() => DxProbe ? Kind=="gpu"&&Seconds==0&&!Write&&!Extended : Kind != null && Options.TryGetValue(Kind,out var list) &&
-        (Extended ? (Kind is "ssd" or "hdd") && Seconds==3600 && !Write : list.Contains(Seconds) && (!Write || Kind=="ssd"));
+    public static readonly int[] RenderWidths=[640,960,1280,1600,1920,2560,3840];
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int RenderWidth {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public int Width=>RenderWidth==0?640:RenderWidth;
+    [System.Text.Json.Serialization.JsonIgnore] public int Height=>Width/16*9;
+    public bool Valid() => (RenderWidth==0||Kind=="gpu"&&!DxProbe&&RenderWidths.Contains(RenderWidth)) && (DxProbe ? Kind=="gpu"&&Seconds==0&&!Write&&!Extended : Kind != null && Options.TryGetValue(Kind,out var list) &&
+        (Extended ? (Kind is "ssd" or "hdd") && Seconds==3600 && !Write : list.Contains(Seconds) && (!Write || Kind=="ssd")));
 }
 public record Launch(string? Ticket, string? Local, PagesJob? Pages=null) {
     public static Launch Parse(string[] args) {
@@ -26,7 +31,8 @@ public record Launch(string? Ticket, string? Local, PagesJob? Pages=null) {
         return value.Length==48 ? new(value,null) : Plan.Options.ContainsKey(value) ? new(null,value) : throw new ArgumentException();
     }
 }
-public class Stop(string text, bool fault=false) : Exception(text) {
+public class Stop(string text, bool fault=false,bool protection=false) : Exception(text) {
+    public bool Protection {get;}=protection;
     public bool Fault { get; }=fault;
 }
 public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspot=null, double? MemoryC=null,
@@ -37,6 +43,7 @@ public class Report(Plan plan) {
     public Plan Plan {get;}=plan;
     public DateTimeOffset Started {get;set;}=DateTimeOffset.UtcNow;
     public DateTimeOffset? Finished {get;set;}
+    public string Severity {get;private set;}="incomplete";
     public string State {get;set;}="incomplete";
     public string Reason {get;set;}="";
     public string Model {get;set;}="";
@@ -62,7 +69,7 @@ public class Report(Plan plan) {
         Errors+=errors;
         if(Errors!=0) throw new Stop(operation+"Найдены несовпадения данных. Нагрузка снята. Сохраните JSON и не повторяйте нагрузку до выяснения причины.",true);
     }
-    public void Finish(string state,string reason) {
+    public void Finish(string state,string reason,bool protectionStop=false) {
         Finished=DateTimeOffset.UtcNow;
         if(!string.IsNullOrWhiteSpace(Vendor))Field("Производитель",Vendor);
         if(Plan.Kind is "gpu" or "cpu") {
@@ -79,7 +86,7 @@ public class Report(Plan plan) {
                 if(Results.GetValueOrDefault("vramInitialRounds")<12) Miss("Сверка двенадцати шаблонов VRAM");
                 if(Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
                 if(Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
-                if(Results.GetValueOrDefault("dxFrames")<(Plan.Seconds==900?60:1)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0)
+                if(Results.GetValueOrDefault("dxFrames")<(Plan.DxProbe?3:60)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0)
                     Miss("Графическая нагрузка Direct3D 11 со сверкой кадров");
                 Miss("3DMark Time Spy и графические артефакты в играх");
                 Miss("Часы работы и процент деградации GPU");
@@ -89,7 +96,17 @@ public class Report(Plan plan) {
         if(Plan.Kind=="ram" && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
         if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
         if(state!="completed") Miss("Полный цикл выбранного профиля");
-        if(Errors>0) state="fault";
+        // An identical pair violating a model rule is inconclusive. Keep
+        // the evidence and error count, never certify or resume this run.
+        bool ruleOnly=Results.GetValueOrDefault("dxRuleMismatch")==1 &&
+            Results.GetValueOrDefault("dxPairMismatch")==0 && Errors==1;
+        if(Errors>0) state=ruleOnly?"incomplete":"fault";
+        Severity=ruleOnly?"review": state=="fault"||Results.ContainsKey("dxHresult")||
+            Results.GetValueOrDefault("displayResets")>0||Results.GetValueOrDefault("thermalFlags")>0||
+            Results.GetValueOrDefault("wheaEvents")>0||Results.GetValueOrDefault("gpuPreflightErrors")>0||
+            protectionStop?"critical":
+            state=="incomplete"?"incomplete":
+            state=="completed"&&(Missing.Count>0||Results.GetValueOrDefault("rateChangePct")<=-5)?"warning":"ok";
         State=state; Reason=reason;
         if(Model!="") {
             string key=Plan.Kind+"|"+Vendor+"|"+Model;
@@ -118,13 +135,13 @@ public static class Guard {
     }
     public static void Check(Sample s,double limit,bool idle=false) {
         if(s.Temp is null || !double.IsFinite(s.Temp.Value) || s.Temp<5 || s.Temp>145)
-            throw new Stop("Нет достоверной температуры. Нагрузка заблокирована.");
+            throw new Stop("Нет достоверной температуры. Нагрузка заблокирована.",protection:true);
         if((s.Hotspot is double h && (!double.IsFinite(h) || h<5)) ||
            (s.MemoryC is double m && (!double.IsFinite(m) || m<5)))
-            throw new Stop("Некорректные данные дополнительного датчика. Нагрузка заблокирована.");
+            throw new Stop("Некорректные данные дополнительного датчика. Нагрузка заблокирована.",protection:true);
         if(s.Temp>=limit || s.Hotspot>=92 || s.MemoryC>=88)
-            throw new Stop($"Достигнут температурный предел. Дайте устройству остыть. Порог основного датчика {limit:0.#} °C.");
-        if(idle && s.Temp>=limit-8) throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.");
+            throw new Stop($"Достигнут температурный предел. Дайте устройству остыть. Порог основного датчика {limit:0.#} °C.",protection:true);
+        if(idle && s.Temp>=limit-8) throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }
     public static double Duty(double sec, double temp, double limit) {
         var ramp=sec<10?.18:sec<25?.36:sec<45?.55:.78;

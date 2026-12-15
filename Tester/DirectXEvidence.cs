@@ -2,7 +2,7 @@ namespace ByteBridge;
 internal sealed unsafe partial class DirectXStress {
     internal static readonly string EvidenceRoot=Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ByteBridge","Hardware Tester","Logs","DirectX");
-    internal static uint[] CopyPixels(byte* pixels,uint stride) {
+    internal static uint[] CopyPixels(byte* pixels,uint stride,int Width=640,int Height=360) {
         var copy=new uint[Width*Height];
         for(int y=0;y<Height;y++)
             new ReadOnlySpan<uint>(pixels+y*stride,Width).CopyTo(copy.AsSpan(y*Width,Width));
@@ -20,8 +20,9 @@ internal sealed unsafe partial class DirectXStress {
     };
     static string ColorText(uint pixel)=>$"#{pixel&255:X2}{(pixel>>8)&255:X2}{(pixel>>16)&255:X2} · метка {pixel>>24:X2}";
     internal static void RecordFailure(Report r,uint scene,Comparison c,uint[]? a,uint[]? b,string root) {
+        int Width=r.Plan.Width,Height=r.Plan.Height;
         int x=c.First%Width,y=c.First/Width;
-        int radius2=(2*x+1-Width)*(2*x+1-Width)+(2*y+1-Height)*(2*y+1-Height);
+        int radius2=RadiusSquared(2*x+1-Width,2*y+1-Height,Height);
         uint code=Reference(scene,(uint)x,(uint)y);
         var values=r.Results;
         values["dxErrors"]=c.Errors;
@@ -46,9 +47,9 @@ internal sealed unsafe partial class DirectXStress {
             string id=Guid.NewGuid().ToString("N");
             var directory=Path.Combine(root,id);
             Directory.CreateDirectory(directory);
-            WriteBitmap(Path.Combine(directory,"A.bmp"),a);
-            WriteBitmap(Path.Combine(directory,"B.bmp"),b);
-            WriteBitmap(Path.Combine(directory,"point.bmp"),a,x,y);
+            WriteBitmap(Path.Combine(directory,"A.bmp"),a,Width,Height);
+            WriteBitmap(Path.Combine(directory,"B.bmp"),b,Width,Height);
+            WriteBitmap(Path.Combine(directory,"point.bmp"),a,Width,Height,x,y);
             r.Field("DX · снимки",id);
         }catch(Exception e) when(e is IOException or UnauthorizedAccessException or OutOfMemoryException or System.Security.SecurityException){
             r.Field("DX · сохранение","Снимки недоступны. Сохраните JSON и проверьте свободное место.");
@@ -57,7 +58,7 @@ internal sealed unsafe partial class DirectXStress {
     }
     // Top-down 32-bit BI_RGB. RGB is visible; the reserved byte retains the
     // renderer's metadata. Mark only a third copy, keeping the suspect pixel.
-    static void WriteBitmap(string path,uint[] data,int x=-1,int y=-1){
+    static void WriteBitmap(string path,uint[] data,int Width,int Height,int x=-1,int y=-1){
         using var output=new BinaryWriter(new FileStream(path,FileMode.CreateNew,FileAccess.Write));
         output.Write((ushort)0x4d42);output.Write(54+Width*Height*4);output.Write(0);output.Write(54);
         output.Write(40);output.Write(Width);output.Write(-Height);output.Write((ushort)1);output.Write((ushort)32);

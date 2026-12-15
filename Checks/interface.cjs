@@ -112,7 +112,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  console.log('Simulated WebView2 bridge, locked RAM, consent, target selection, retry, SSD default, Esc passed')
  await n.emulateMedia({reducedMotion:'reduce'})
  await n.reload();await n.waitForFunction(()=>window.actions?.[0]?.action==='ready')
- const options={gpu:[900,120,300,600],cpu:[900,120,300,600],ram:[900,300,600],ssd:[60],hdd:[120],mb:[0]}
+ const options={gpu:[900,1200,1800],cpu:[900,120,300,600],ram:[900,300,600],ssd:[60],hdd:[120],mb:[0]}
  await deliver({type:'init',online:false,lowMemory:true,options})
  const action=()=>n.evaluate(()=>window.actions.at(-1))
  const start=async()=>{
@@ -178,8 +178,16 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    }else assert(!await n.isVisible('#dxOpen'))
    await n.click('#dialogActions .primary')
  }
+ await n.click('#action')
+ assert.deepEqual(await n.locator('#gpuMinutes option').allTextContents(),['15 мин','20 мин','30 мин'])
+ await n.selectOption('#gpuMinutes','1800');await n.check('#allowTest')
+ await n.selectOption('#gpuSize','3840')
+ assert(!await n.isChecked('#allowTest'))
+ await n.check('#allowTest');await n.click('#dialogActions .primary')
+ assert.deepEqual((await action()).plan,{kind:'gpu',seconds:1800,write:false,renderWidth:3840})
+ await deliver({type:'cancelled'})
  await start()
- assert.deepEqual((await action()).plan,{kind:'gpu',seconds:900,write:false})
+ assert.deepEqual((await action()).plan,{kind:'gpu',seconds:900,write:false,renderWidth:640})
  assert(await n.isDisabled('#logs'))
  const samples=[{phase:'vram',sec:30},{phase:'stress',sec:240,rate:5432},{phase:'render',sec:495,rate:37}]
  for(const sample of samples)await deliver({type:'sample',sample})

@@ -48,7 +48,7 @@ public sealed class PagesJob {
     static readonly JsonSerializerOptions Compact=new(JsonSerializerDefaults.Web){Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping};
     public string ReturnLink(JsonElement r) {
         Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-        if(plan==null||plan.Kind!=Kind||plan.Seconds!=Seconds||!plan.Valid())throw new Stop("Неверное задание.");
+        if(plan==null||plan.Kind!=Kind||plan.DxProbe||(Kind!="gpu"&&plan.Seconds!=Seconds)||!plan.Valid())throw new Stop("Неверное задание.");
         var peaks=new Dictionary<string,double>();
         foreach(var sample in r.GetProperty("samples").EnumerateArray()) {
             foreach(var k in Channels) {
@@ -76,7 +76,7 @@ public sealed class PagesJob {
         // Bound the Windows ShellExecute URL even with long localized WMI fields.
         while(true){
             plain=Pack(JsonSerializer.SerializeToUtf8Bytes(new{
-                v=2,version=r.GetProperty("version").GetString(),truncated,unit,buyer=Buyer,kind=Kind,seconds=Seconds,model,state,reason=state=="completed"?"":reason,
+                v=2,version=r.GetProperty("version").GetString(),truncated,unit,buyer=Buyer,kind=Kind,seconds=plan.Seconds,model,state,reason=state=="completed"?"":reason,
                 finished=r.GetProperty("finished").GetDateTimeOffset().ToUnixTimeMilliseconds(),
                 elapsed=Math.Round(r.GetProperty("elapsed").GetDouble(),1),
                 errors=r.GetProperty("errors").GetInt64(),passes=r.GetProperty("passes").GetInt64(),

@@ -331,3 +331,11 @@ a.recovery-link{color:#1263bb!important;text-decoration:underline;text-underline
 @media(max-width:505px){
  #dialogTitle .brand .software{flex-basis:100%;margin:0;padding:0 0 0 48px;border:0}
 }
+
+#content .gpuPlan{background:var(--soft);border-radius:16px;padding:16px;margin-bottom:12px}
+#content .gpuPlan>div{display:grid;grid-template-columns:2fr 3fr;gap:12px}
+#content .gpuPlan label{display:grid;gap:5px;font-size:13px;font-weight:700;min-width:0}
+.gpuPlan select{width:100%;padding:10px 6px;font-size:14px;color:var(--ink);background:var(--paper)}
+.gpuPlan output{display:block;color:var(--ink);font-weight:650}
+#content .gpuPlan p{font-size:13px;margin:6px 0 0}
+@media(max-width:420px){#content .gpuPlan>div{grid-template-columns:1fr;gap:0}}

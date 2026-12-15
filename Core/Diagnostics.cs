@@ -33,6 +33,9 @@ public static class Diagnostics {
             var present=stress.Select(read).OfType<double>().Where(double.IsFinite).ToArray();
             if(present.Length!=0)values[name]=Math.Round(present.Average(),2);
         }
+        var renderLoad=rows.Where(x=>x.Phase=="render").Select(x=>x.Load)
+            .OfType<double>().Where(double.IsFinite).ToArray();
+        if(renderLoad.Length>0)values["dxLoad"]=Math.Round(renderLoad.Average(),2);
         Mean("stressLoad",s=>s.Load);
         Mean("stressMhz",s=>s.Mhz);
         Mean("stressWatts",s=>s.Watts);
@@ -57,8 +60,8 @@ public static class Diagnostics {
             }
             if(!values.ContainsKey("clockChangePct"))r.Miss("Динамика частоты · нужны два интервала по 60 с с 20 замерами в каждом");
         }
-        for(int i=0;i<Math.Min(15,(r.Plan.Seconds+59)/60);i++) {
-            var peak=rows.Where(s=>s.Sec>=i*60&&(s.Sec<(i+1)*60||i==14)).Max(s=>s.Temp);
+        for(int i=0;i<Math.Min(30,(r.Plan.Seconds+59)/60);i++) {
+            var peak=rows.Where(s=>s.Sec>=i*60&&(s.Sec<(i+1)*60||i==(r.Plan.Seconds-1)/60)).Max(s=>s.Temp);
             if(peak.HasValue)values["minute"+(i+1)]=Math.Round(peak.Value,1);
         }
     }

@@ -9,8 +9,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
     public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false) {
         void CheckDimm(Sample value) {
             if(report.Plan.Kind=="ram"&&value.MemoryC is double dimm) {
-                if(!double.IsFinite(dimm)||dimm<5) throw new Stop("Нет достоверной температуры модуля ОЗУ.");
-                if(dimm>=65) throw new Stop("Температура модуля ОЗУ достигла 65 °C.");
+                if(!double.IsFinite(dimm)||dimm<5) throw new Stop("Нет достоверной температуры модуля ОЗУ.",protection:true);
+                if(dimm>=65) throw new Stop("Температура модуля ОЗУ достигла 65 °C.",protection:true);
             }
         }
         report.Results["stopC"]=limit;
@@ -41,14 +41,14 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 var phase=stage(sec);
                 var current=read() with {Sec=Math.Round(sec,3), Phase=phase, Rate=phase==measuredPhase?rate:null};
                 var stamp=clock.Elapsed.TotalSeconds;
-                if(stamp-tm>3) throw new Stop("Измерение заняло слишком много времени. Проверка прервана.");
+                if(stamp-tm>3) throw new Stop("Измерение заняло слишком много времени. Проверка прервана.",protection:true);
                 tm=stamp; report.Elapsed=Math.Round(stamp,3);
                 report.Samples.Add(current);notify(current);
                 CheckDimm(current);
                 if(!gentle || hasCore || current.Temp.HasValue) Guard.Check(current,limit);
-                if((hasHot&&current.Hotspot==null)||(hasMem&&current.MemoryC==null)) throw new Stop("Потерян дополнительный термодатчик.");
+                if((hasHot&&current.Hotspot==null)||(hasMem&&current.MemoryC==null)) throw new Stop("Потерян дополнительный термодатчик.",protection:true);
                 if(current.Temp.HasValue && last.Temp.HasValue && current.Temp-last.Temp>15 && current.Temp>limit-10)
-                    throw new Stop("Быстрый рост температуры у порога остановки.");
+                    throw new Stop("Быстрый рост температуры у порога остановки.",protection:true);
                 hasCore|=current.Temp.HasValue;hasHot|=current.Hotspot.HasValue;hasMem|=current.MemoryC.HasValue;
                 next=stamp+.75;last=current;
                 if(stamp>=report.Plan.Seconds) break;
@@ -71,7 +71,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             if(report.Plan.Kind=="ram"&&last.MemoryC is double dimm)
                 duty=Math.Min(duty,Guard.Duty(sec,dimm,65));
             var begin=clock.Elapsed.TotalSeconds;
-            if(begin-sampleAt>2.5) throw new Stop("Нет свежей температуры.");
+            if(begin-sampleAt>2.5) throw new Stop("Нет свежей температуры.",protection:true);
             measuredPhase=stage(begin);
             try {
                 rate=step(begin);
@@ -115,7 +115,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             double frames=report.Results.GetValueOrDefault("dxFrames");
             if(renderTime<=0 || frames<Math.Ceiling(Math.Min(60,report.Plan.Seconds/8d)) ||
                !report.Results.TryGetValue("dxErrors",out var errors) || errors!=0 ||
-               report.Results.GetValueOrDefault("dxPixels")!=frames*640*360)
+               report.Results.GetValueOrDefault("dxPixels")!=frames*report.Plan.Width*report.Plan.Height)
                 throw new Stop("Не удалось проверить достаточно пар кадров Direct3D 11.");
         }
         Run(read,limit,Phase,t=>{

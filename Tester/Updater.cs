@@ -119,7 +119,7 @@ sealed partial class MainForm {
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
             origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,
-            listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,
+            listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,renderWidths=Plan.RenderWidths,
             lowMemory=SystemMemory.Read() is var memory&&(memory.TotalMiB<=4608||memory.AvailableMiB<1536)});
     }
     async Task<bool> CheckUpdates(bool manual){
@@ -138,6 +138,11 @@ sealed partial class MainForm {
             var manifest=Updates.Verify(raw,Slots.Origin,channel);
             bool switching=Slots.InstalledChannel!=channel;
             var target=Version.Parse(manifest.Version);
+            var installed=FileVersionInfo.GetVersionInfo(Path.Combine(Slots.BaseDir,"ByteBridge.exe"));
+            if(target<new Version(installed.FileMajorPart,installed.FileMinorPart,installed.FileBuildPart)){
+                updateStatus="В этом канале доступна только более ранняя версия. Сохранена версия "+Slots.Current+".";
+                return false;
+            }
             if(!switching&&target<=Version.Parse(Slots.Current)){
                 updateStatus="Установлена актуальная версия "+Slots.Current+".";return false;
             }

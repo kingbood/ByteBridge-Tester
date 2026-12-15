@@ -20,12 +20,16 @@ function publicKey(text) {
   } catch {valid(false)}
 }
 function checkReport(r,j,now){
+  if(j.kind==='gpu'){
+    valid([900,1200,1800].includes(r?.plan?.seconds)&&!r.plan.dxProbe)
+    j.seconds=r.plan.seconds
+  }
   valid(r?.version==='0.8.0'&&[false,undefined].includes(r.plan?.extended)&&r.plan?.kind===j.kind&&r.plan.seconds===j.seconds)
   valid(typeof r.plan.write==='boolean'&&(!r.plan.write||j.kind==='ssd'))
   valid(['completed','incomplete','fault'].includes(r.state))
   valid(Number.isSafeInteger(r.errors)&&r.errors>=0&&Number.isSafeInteger(r.passes)&&r.passes>=0)
   valid(typeof r.model==='string'&&r.model.length<512&&typeof r.reason==='string'&&r.reason.length<1024)
-  valid(Array.isArray(r.samples)&&r.samples.length<=2400&&Array.isArray(r.missing)&&r.missing.length<=128)
+  valid(Array.isArray(r.samples)&&r.samples.length<=2404&&Array.isArray(r.missing)&&r.missing.length<=128)
   valid(r.results&&r.facts&&typeof r.results==='object'&&typeof r.facts==='object')
   valid(Object.values(r.results).every(Number.isFinite)&&Object.values(r.facts).every(v=>typeof v==='string'&&v.length<=512))
   valid(/^[a-f0-9]{64}$/.test(r.snapshot))
@@ -56,7 +60,7 @@ function checkReport(r,j,now){
     if(j.kind==='gpu')valid(r.results.checkedGflops>0&&['vram','stress','render','warmVram','bench'].every(p=>r.samples.some(s=>s.phase===p)))
     if(j.kind==='gpu'){
       valid(p.vramPatterns===12&&p.vramSegments===p.vramBufferMiB/16&&Number.isInteger(p.vramSegments)&&p.vramHostWords>=p.vramRounds*p.vramSegments*256&&p.vramHostWords%256===0)
-      valid(p.dxWidth===640&&p.dxHeight===360&&Number.isSafeInteger(p.dxFrames)&&p.dxFrames>=60&&p.dxPixels===p.dxFrames*640*360&&p.dxFps>0&&p.dxErrors===0&&p.dxHresult==null&&p.dxActiveSec>0&&p.dxActiveSec<=p.renderSec&&p.renderSec<=228)
+      valid([640,960,1280,1600,1920,2560,3840].includes(p.dxWidth)&&p.dxHeight===p.dxWidth*9/16&&p.dxWidth===(r.plan.renderWidth??640)&&Number.isSafeInteger(p.dxFrames)&&p.dxFrames>=60&&p.dxPixels===p.dxFrames*p.dxWidth*p.dxHeight&&p.dxFps>0&&p.dxErrors===0&&p.dxHresult==null&&p.dxActiveSec>0&&p.dxActiveSec<=p.renderSec&&p.renderSec<=j.seconds/4+3)
     }
     if(j.kind==='cpu')valid(p.cpuIntegerErrors===0&&p.cpuIntegerChecks===r.passes*16&&p.cpuIntegerChecks===p.cpuFloatChecks&&p.sha256MiBs>0&&p.shaErrors===0&&p.cpuFloatErrors===0&&p.cpuFloatChecks>0)
     if(j.kind==='ram')valid(p.ramPatterns===12&&r.passes>=12&&p.ramVerifiedMiB===r.passes*p.bufferMiB&&p.ramErrors===0&&p.bufferMiB>=64)
@@ -143,7 +147,7 @@ export function createAdapter({dir,secret,installer,clock=Date.now}){
         publicKey(data.publicKey)
         const challenge=randomBytes(32).toString('hex')
         const job=stmt('UPDATE jobs SET claimed=?,expires=?,challenge=?,public_key=?,ticket_hash=NULL WHERE ticket_hash=? AND expires>? AND claimed IS NULL RETURNING id AS job, listing,kind,seconds,challenge')
-          .get(now,now+30*60*1000,challenge,data.publicKey,sha(data.ticket),now)
+          .get(now,now+45*60*1000,challenge,data.publicKey,sha(data.ticket),now)
         valid(job,409);log(job.job,'claimed');return send(200,job)
       }
       if(path==='/v1/reports'){
@@ -156,8 +160,8 @@ export function createAdapter({dir,secret,installer,clock=Date.now}){
         checkReport(msg.report,j,now)
         const receipt=JSON.stringify({job:j.id,listing:j.listing,kind:j.kind,received:now,digest:sha(raw),status:'unverified'})
         const seal=signRaw(key,receipt)
-        valid(stmt('UPDATE jobs SET received=?,payload=?,proof=?,receipt=?,seal=? WHERE id=? AND received IS NULL AND expires>?')
-          .run(now,data.payload,data.signature,receipt,seal,j.id,now).changes===1,409)
+        valid(stmt('UPDATE jobs SET seconds=?,received=?,payload=?,proof=?,receipt=?,seal=? WHERE id=? AND received IS NULL AND expires>?')
+          .run(j.seconds,now,data.payload,data.signature,receipt,seal,j.id,now).changes===1,409)
         log(j.id,'received')
         return send(201,{receipt,seal})
       }

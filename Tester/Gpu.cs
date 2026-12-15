@@ -82,6 +82,13 @@ internal sealed partial class Worker {
             r.Results["availableRamMiB"]=initial.AvailableMiB;
             r.Results["availableCommitMiB"]=initial.CommitMiB;
             GpuMemoryBudget.Check(initial.AvailableMiB,initial.CommitMiB,true);
+            // Four D3D surfaces plus room for both CPU evidence copies.
+            long renderMiB=((long)r.Plan.Width*r.Plan.Height*24+1048575)/1048576;
+            if(r.Plan.Width>640){
+                GpuMemoryBudget.Check(initial.AvailableMiB-renderMiB,initial.CommitMiB-renderMiB,true);
+                if(ml.Free is long room && room<renderMiB+128)
+                    throw new Stop("Недостаточно свободной видеопамяти. Уменьшите разрешение DirectX.");
+            }
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
             using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid){Present=Preview};
@@ -98,6 +105,8 @@ internal sealed partial class Worker {
                 if(Free() is <32) throw new Stop("Осталось мало доступной видеопамяти. Закройте графические приложения.");
             }
             Sample Read() {
+                // Catch device loss during OpenCL and VRAM phases as well.
+                dx.CheckDevice();
                 var sample=monitor.Read();
                 CheckSpace();
                 return sample;
