@@ -12,6 +12,11 @@
 <main>
 <nav id="tabs" aria-label="Комплектующие"></nav>
 <section class="head"><h1 id="heading">Проверка видеокарты</h1><div id="options"></div></section>
+<div class="modelbar">
+ <label for="appearance">3D-модель</label>
+ <select id="appearance" aria-label="Внешний вид модели"></select>
+ <span id="modelSource" aria-live="polite"></span>
+</div>
 <div class="grid">
 <section class="scene">
  <div class="scenehead"><div><div class="eyebrow" id="chipLabel"></div><h2 id="model"></h2></div><div class="scene-tools"><button id="reset" class="icon" title="Исходный ракурс" aria-label="Исходный ракурс"></button><button id="zoom" class="icon" title="Приблизить или отдалить" aria-label="Приблизить или отдалить"></button><button id="motion" class="icon" aria-label="Приостановить анимацию"></button></div></div>
@@ -36,7 +41,7 @@
   <button class="link" id="memoryDiagnostic" hidden>Диагностика памяти Windows</button>
   <button class="link" id="logs" hidden>Журналы</button>
   <button class="link" id="manual" hidden>Инструкция</button>
-  <span>v0.8.5</span>
+  <span>v0.8.6</span>
  </div>
 </div>
 </main>

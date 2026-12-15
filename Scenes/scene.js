@@ -1,3 +1,5 @@
+import {models,resolve} from './catalog.js'
+window.bbModels={models,resolve}
 import * as T from 'three'
 import {assembly} from './parts.js'
 import {SVGLoader} from 'three/addons/loaders/SVGLoader.js'
@@ -135,6 +137,20 @@ function software(canvas){
     for(const [,u,v,c] of dots){ctx.fillStyle=c??accent.getStyle();ctx.fillRect(u,v,1.8,1.8)}
   }
 }
+function engraving({text,x,y,z,w,h,color,face}){
+  const c=document.createElement('canvas')
+  c.width=Math.min(1024,Math.ceil(w/h*96));c.height=96
+  const g=c.getContext('2d')
+  g.font='900 88px Arial, sans-serif';g.textAlign='center';g.textBaseline='middle'
+  g.fillStyle=new T.Color(color).getStyle()
+  g.fillText(text,c.width/2,50,c.width)
+  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4
+  const mesh=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}))
+  mesh.position.set(x,y,z)
+  if(face==='top')mesh.rotation.x=-Math.PI/2
+  if(face==='back')mesh.rotation.y=Math.PI
+  return mesh
+}
 function create(host){
   let canvas=document.createElement('canvas'),renderer,fallback
   canvas.setAttribute('aria-label','3D-модель. Вращение мышью или стрелками, двойной щелчок возвращает исходный ракурс.')
@@ -167,16 +183,23 @@ function create(host){
     camera.updateProjectionMatrix();invalidate()
   }
   const clamp=T.MathUtils.clamp
-  function select(key){
-    if(key===kind){reset();return}
-    kind=key
-    for(const o of rig.children)o.geometry.dispose()
+  let profile
+  function select(key,item=null){
+    if(key===kind&&profile===item){reset();return}
+    const built=assembly(key,mark,item)
+    kind=key;profile=item
+    for(const o of rig.children){
+      o.geometry.dispose()
+      if(o.material!==metal){o.material.map?.dispose();o.material.dispose()}
+    }
     rig.clear()
-    rotors=assembly(key,mark).map(({geometry,origin,speed})=>{
+    rotors=built.parts.map(({geometry,origin,speed})=>{
       const mesh=new T.Mesh(geometry,metal)
       mesh.position.fromArray(origin);rig.add(mesh)
       return {mesh,speed}
     }).filter(o=>o.speed)
+    if(renderer)for(const d of built.labels)rig.add(engraving(d))
+    canvas.dataset.profile=profile?.id||'generic'
     canvas.dataset.kind=kind;canvas.dataset.rotors=rotors.length
     reset();fit()
   }
@@ -187,7 +210,7 @@ function create(host){
     for(const {mesh,speed} of rotors)mesh.rotation.z=spin*speed
     const wide=['gpu','ssd','ram'].includes(kind),ang=wide?.175:.34
     const base=wide?[.328,-.421,ang]:[.535,-.28,ang]
-    const height=wide?Math.max(5.25,8.52/camera.aspect):Math.max(6.11,5.8/camera.aspect)
+    const height=profile&&kind==='hdd'?Math.max(7.5,6.6/camera.aspect):profile&&kind==='mb'?Math.max(7,6.7/camera.aspect):wide?Math.max(5.25,8.52/camera.aspect):Math.max(6.11,5.8/camera.aspect)
     camera.position.z=height/Math.tan(camera.fov*Math.PI/360)/2/zoom
     camera.updateMatrixWorld()
     rig.rotation.set(base[0]+tilt+.049*Math.sin(time*.49),base[1]+turn+(.115+.24*energy)*Math.sin(time*.382),base[2]+.025*Math.sin(time*.32),'YXZ')

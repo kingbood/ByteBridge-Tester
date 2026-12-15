@@ -106,7 +106,30 @@ $('theme').onclick=()=>{
  try{localStorage.setItem('bb.tester.theme',dark?'dark':'light')}catch{}
 }
 $('more').innerHTML='Подробнее'+icon('right',15)
-function setup(k) {
+// The visual picker is local only. It never writes to the selected device,
+// native plan, report, fingerprint, or return link.
+const {models,resolve}=window.bbModels
+function visuals(d=null,preferred=null){
+ const menu=$('appearance')
+ const found=d?resolve(kind,d):null
+ const choices=found?(found.item?[found.item,...found.options.filter(x=>x!==found.item)]:found.options):models.filter(x=>x.kind===kind)
+ const current=found?.item||(!d&&preferred)||null
+ menu.replaceChildren(new Option('Общая модель',''),...choices.map(x=>new Option(x.name,x.id)))
+ menu.value=current?.id||''
+ menu.disabled=!choices.length
+ function show(item,source){
+   try{scene.select(kind,item)}
+   catch(error){console.warn(error);scene.select(kind);menu.value='';source='generic'}
+   setText('modelSource',({
+    pci:'Серия по PCI ID платы',model:'По названию процессора',series:'Иллюстрация серии',example:'Пример исполнения · версия не подтверждена',
+    generic:choices.length?'Исполнение неизвестно · можно выбрать вид':'Для устройства нет точной модели',
+    manual:'Выбрано вручную · только внешний вид',gallery:'Предпросмотр без нагрузки'
+   })[source])
+ }
+ menu.onchange=()=>show(choices.find(x=>x.id===menu.value)||null,'manual')
+ show(current,found?.source||'gallery')
+}
+function setup(k,preferred=null) {
  kind=k;state='idle';result=null;device={};samples=[];idx=0;transfer='';write=false
  const p=profiles[k],options=[...conf.options[k]]
  seconds=conf.seconds??options[0]
@@ -114,7 +137,7 @@ function setup(k) {
  setText('heading','Проверка '+p[1])
  $('tabs').innerHTML=Object.entries(profiles).map(([v,d])=>`<button data-kind="${v}" class="${v===k?'active':''}" aria-pressed="${v===k}">${icon(v,20)}${d[0]}</button>`).join('')
  $('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>setup(b.dataset.kind))
- scene.select(k)
+ visuals(null,preferred)
  setText('chipLabel',k.toUpperCase()+'   /   '+p[4])
  setText('model',p[2])
  const label=disk()?'Режим чтения':'Длительность'
@@ -127,6 +150,7 @@ let gpuStats={},foldHud=false
 function updateHud(live,s){
  const hud=$('gpuHud')
  hud.hidden=kind!=='gpu'||!live||!s
+ document.body.classList.toggle("besideHud",!hud.hidden&&!foldHud)
  if(hud.hidden)return
  const v=gpuStats, dx=s.phase==='render', n=Number.isFinite
  const unit=(x,u='')=>n(x)?display(x)+u:'—'
@@ -259,7 +283,10 @@ function start() {
    return
  }
  const names={gpu:'NVIDIA GeForce RTX 4070',cpu:'AMD Ryzen 7 7700',ram:'ОЗУ · 32 ГиБ',ssd:'NVMe SSD · 1 ТБ',hdd:'HDD · 2 ТБ',mb:'Системная плата B650'}
- receive({type:'identified',model:names[kind],facts:{'Режим':'Пример интерфейса'}})
+ const chosen=models.find(x=>x.id===$('appearance').value)
+ const example=chosen||models.find(x=>x.kind===kind)
+ receive({type:'identified',model:example?.name||names[kind],facts:{'Режим':'Пример интерфейса'}})
+ if(example)visuals(null,example)
  let i=0
  demoTimer=setInterval(()=>{
     i++
@@ -464,7 +491,7 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal('ByteBridge Hardware Tester','<p><b>Версия 0.8.5 · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''))
+$('help').onclick=()=>modal('ByteBridge Hardware Tester','<p><b>Версия 0.8.6 · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''))
 // Keep the incoming test plan untouched. No device activity during onboarding.
 const tour=$('tour'),seenKey='bb.tester.presentation.v1'
 $('watch').innerHTML=icon('play',17)
@@ -491,7 +518,8 @@ function enter(){
  scene??=window.createHardwareScene($('picture'))
  if(conf.lowMemory)scene.lowMemory()
  const preview=location.hash.slice(1)
- setup(conf.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'))
+ const sample=demo?models.find(x=>preview==='model/'+x.id):null
+ setup(conf.kind||sample?.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'),sample)
  if(locked&&!demo)consent()
 }
 function receive(m){
@@ -515,7 +543,7 @@ function receive(m){
    modal('Выберите устройство','<p>Обнаружено несколько устройств этой категории.</p>'+m.names.map((n,i)=>`<button class="choice" data-idx="${i}">${esc(n)}</button>`).join(''),[],cancel)
    $('content').querySelectorAll('button').forEach(b=>b.onclick=()=>{send('choose',{index:+b.dataset.idx});dialog.close()})
    break
-  case 'identified':device=m;setText('model',m.model||profiles[kind][2]);break
+  case 'identified':device=m;visuals(m);setText('model',m.model||profiles[kind][2]);break
   case 'phase':idx=phaseIndex(m.phase);render();break
   case 'sample':
    gpuStats=m.counters||{};samples.push(m.sample);idx=phaseIndex(m.sample.phase)

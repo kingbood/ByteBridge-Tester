@@ -1,3 +1,5 @@
+import {card} from './cards.js'
+import {processor,other} from './devices.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -36,14 +38,14 @@ export function builder(mark){
   function finish(){const g=mergeGeometries(parts);for(const p of parts)p.dispose();return g}
   return {part,box,disc,ring,poly,screw,logo,finish}
 }
-function blade(){
+export function blade(count=11){
   // Radius, sweep, camber and twist of one impeller blade. A narrow
   // leading-edge bevel catches a moving highlight under the studio lights.
   const g=new T.BufferGeometry(),vertices=[],triangles=[]
   const n=10, profile=[0,.025,.08,.19,.38,.55,.72,.84,.945,.985,1],w=profile.length
   for(let i=0;i<=n;i++)for(let j=0;j<w;j++){
     const u=i/n,v=profile[j]
-    const theta=.5*u*u-.084*u+(.56-.106*u)*v
+    const theta=.5*u*u-.084*u+(.56-.106*u)*v*11/count
     const radius=.164+.655*u-(.006+.067*v*v)*u**6
     const z=.001+.071*v+.035*Math.sin(Math.PI*v)-.033*u*v-(j===0||j===w-1?.015:0)
     vertices.push(radius*Math.cos(theta),radius*Math.sin(theta),z)
@@ -202,8 +204,13 @@ function board(b){
   }
   for(let i=0;i<14;i++)b.box(gold,-1.145+i*.21,-1.532,.136,.076,.064,.159)
 }
-export function assembly(kind,mark){
-  const b=builder(mark),moving=[]
-  ;({gpu,cpu,ram,ssd,hdd,mb:board})[kind](b,moving)
-  return [{geometry:b.finish(),origin:[0,0,0],speed:0,type:'body'},...moving]
+export function assembly(kind,mark,profile){
+  const b=builder(mark),moving=[],labels=[]
+  b.label=(text,x,y,z,w,h,color,face='front')=>labels.push({text,x,y,z,w,h,color,face})
+  if(profile?.kind===kind){
+    if(kind==='gpu')card(b,moving,profile)
+    else if(kind==='cpu')processor(b,profile)
+    else other(b,profile)
+  }else ({gpu,cpu,ram,ssd,hdd,mb:board})[kind](b,moving)
+  return {parts:[{geometry:b.finish(),origin:[0,0,0],speed:0,type:'body'},...moving],labels}
 }
