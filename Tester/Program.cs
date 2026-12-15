@@ -34,7 +34,7 @@ static class Program {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         if(args is ["--worker"]) {Worker.MainLoop();return;}
         ApplicationConfiguration.Initialize();
-        try {Application.Run(new MainForm(Launch.Parse(args)));}
+        try {var launch=Launch.Parse(args);if(!Slots.Dispatch())Application.Run(new MainForm(launch));}
         catch(ArgumentException) {StartupHelp("Ссылка не распознана.", "BB-LINK","1. Откройте исходное объявление или заказ.\n2. Нажмите «Проверить» и разрешите браузеру открыть ByteBridge.\n3. Если ошибка повторяется, обновите тестер с сайта и запросите новое задание. Не пересылайте ссылки на проверку.");}
     }
 }
@@ -93,7 +93,7 @@ sealed class Bridge : IDisposable {
     public void Dispose(){client.Dispose();key.Dispose();}
 }
 
-sealed class MainForm : Form {
+sealed partial class MainForm : Form {
     const string Home="https://tester.bytebridge.invalid/index.html";
     readonly WebView2 web=new(){Dock=DockStyle.Fill};
     readonly Bridge bridge=new();
@@ -118,20 +118,12 @@ sealed class MainForm : Form {
         MinimumSize=new Size(800,610);
         Controls.Add(web);
         Shown+=Setup;
-        FormClosing+=(_,_)=>{StopWorker();currentLog?.Interrupt("window_closed");};
+        FormClosing+=(_,closing)=>{if(activating){closing.Cancel=true;return;}updateCancel.Cancel();StopWorker();currentLog?.Interrupt("window_closed");};
         FormClosed+=(_,_)=>bridge.Dispose();
-    }
-    Task<Version?>? release;
-    async Task<Version?> CheckRelease() {
-        using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){
-            MaxResponseContentBufferSize=4096
-        };
-        var site=launch.Pages!=null?PagesJob.Site:bridge.Origin+"/";
-        return await ReleaseCheck.Latest(http,new Uri(site));
     }
     async void Setup(object? sender,EventArgs args) {
         try {
-            if(launch.Pages!=null||launch.Ticket!=null)release=CheckRelease();
+
             var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Root,"WebView"));
             await web.EnsureCoreWebView2Async(env);
             var view=web.CoreWebView2;
@@ -160,28 +152,16 @@ sealed class MainForm : Form {
             switch(m.GetProperty("action").GetString()) {
                 case "ready" when !initialized:
                     initialized=true;
-                    string? updateStatus=null;
-                    if(release!=null){
-                        var current=Assembly.GetExecutingAssembly().GetName().Version!;
-                        var latest=await release;
-                        if(IsDisposed)return;
-                        updateStatus=latest==null?"Проверить обновления не удалось. Можно продолжить проверку.":$"Установлена актуальная версия {current.ToString(3)}.";
-                        if(latest!=null && latest>current){
-                            updateStatus=$"Доступно обновление {latest}. Установлена версия {current.ToString(3)}.";
-                            // Decide before claiming a single-use ticket or starting a workload.
-                            if(MessageBox.Show(this,updateStatus+"\n\nЧтобы обновить тестер, закройте его и нажмите «Скачать установщик» на странице задания.\n\nЗакрыть тестер для обновления? Выберите «Нет», чтобы продолжить сейчас.",
-                                "ByteBridge · Обновление",MessageBoxButtons.YesNo,MessageBoxIcon.Information)==DialogResult.Yes){
-                                Close();return;
-                            }
-                        }
-                    }
-                    if(launch.Ticket!=null) assignment=await bridge.Claim(launch.Ticket);
-                    Send(new{type="init",updateStatus,kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
-                        buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
-                        origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,
-                        listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,
-                        lowMemory=SystemMemory.Read() is var memory&&(memory.TotalMiB<=4608||memory.AvailableMiB<1536)});
+                    await Begin();
                     break;
+                case "updateChoice" when choice!=null:
+                    choice.TrySetResult(m.GetProperty("accept").GetBoolean());break;
+                case "updateCheck" when initialized&&!booting&&!busy&&!checking&&LocalOnly:
+                    var channel=m.GetProperty("channel").GetString();
+                    if(channel is not ("dev" or "stable"))return;
+                    Slots.Store(Slots.FileAt("channel"),channel);
+                    Slots.Store(Slots.FileAt("auto"),m.GetProperty("automatic").GetBoolean()?"yes":"no");
+                    await CheckUpdates(true);break;
                 case "manual" when initialized&&!busy:
                     Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"Manual.html")){UseShellExecute=true})?.Dispose();
                     break;
@@ -193,7 +173,7 @@ sealed class MainForm : Form {
                     // Open only the interactive Windows dialog. Never request a reboot.
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mdsched.exe")){UseShellExecute=true})?.Dispose();
                     break;
-                case "start" when initialized&&!busy&&!submitted:
+                case "start" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
                     if(plan==null||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
                         (plan.Extended&&(!LocalOnly||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||

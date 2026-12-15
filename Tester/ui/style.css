@@ -319,3 +319,8 @@ html:not(.dark) header .brand img{filter:brightness(0) saturate(100%) invert(38%
 a.recovery-link{color:#1263bb!important;text-decoration:underline;text-underline-offset:3px;font-weight:700}
 .dark a.recovery-link{color:#83bcff!important}
 #status:has(.recovery-link){white-space:normal;height:auto}
+
+#updateChannel,#updateProgress{display:block;width:100%;margin:12px 0}
+#updateProgress{accent-color:#287bee;height:14px}
+#automatic{accent-color:#287bee;vertical-align:middle}
+#close[hidden]{display:none}

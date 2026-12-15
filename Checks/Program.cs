@@ -279,6 +279,7 @@ using (var http=new HttpClient(new ManifestStub())){
     Check(ReleaseCheck.Latest(http,new Uri("http://example.org/ByteBridge/")).GetAwaiter().GetResult()==null,"no plaintext");
 }
 Console.WriteLine($"{count} checks passed");
+if(args is ["--updates",var feedDir,var appDir])UpdateTests.Run(feedDir,appDir).GetAwaiter().GetResult();
 sealed class ManifestStub:HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage message,CancellationToken cancel){
         string path=message.RequestUri!.PathAndQuery;

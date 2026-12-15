@@ -1,4 +1,6 @@
-# ByteBridge Hardware Tester 0.10.1
+# ByteBridge Hardware Tester 0.11.0
+
+[Обновления, каналы, выпуск и восстановление](Updates.md)
 
 Ссылка «инструкции» открывает подсказку по причине остановки без сети. Справочник Tester/ui/recovery.js также используется в app/recovery.js на сайте. При изменении сообщений запускайте node Checks/recovery.cjs и синхронизируйте справочник.
 
