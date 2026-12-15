@@ -12,7 +12,14 @@ public sealed class RenderControl {
     double lastAdjustment=double.NegativeInfinity;
     double previousMargin=double.PositiveInfinity;
     double holdUntil;
-    bool slow;
+    bool slow, paced, stalled;
+    int stablePairs, slowStreak, fastStreak;
+    double stableSince=double.NaN, blockUntil;
+    public bool CanCreditSleep {get;private set;}
+    void ResetWindow(){
+        stablePairs=0;
+        stableSince=double.NaN;
+    }
     public RenderControl(int mode) {
         this.mode=mode;
         (low,high,ceiling,maxIterations)=mode switch{
@@ -58,6 +65,15 @@ public sealed class RenderControl {
         previousMargin=margin;
         if(margin<=12||rising)holdUntil=s.Sec+5;
         Cooling=margin<=12||s.Sec<holdUntil;
+        // Long readback/verification time is normal on some mobile GPUs.
+        // Never treat a single slow frame as proof of sustained headroom.
+        if(stalled){blockUntil=s.Sec+5;stalled=false;}
+        CanCreditSleep=!Cooling&&s.Sec>=blockUntil&&s.Load is >=0&&s.Load<low;
+        if(paced){
+            if(margin<14)Iterations=96;
+            if(!CanCreditSleep||margin<14||Duty<ceiling)ResetWindow();
+            else if(double.IsNaN(stableSince))stableSince=s.Sec;
+        }
         if(Cooling){
             // Back off immediately, including when load is below the target.
             Duty=Math.Min(Duty,Math.Clamp((margin-2)*.055,.08,.60));
@@ -76,8 +92,16 @@ public sealed class RenderControl {
             Iterations=Math.Max(96,Iterations-32);
             lastAdjustment=s.Sec;
         }else if(s.Load<low && s.Sec-lastAdjustment>=1.5){
-            // Grow work only when pauses are already short and a pair is cheap.
-            if(Duty>=ceiling&&!slow)Iterations=Math.Min(maxIterations,Iterations+32);
+            if(Duty>=ceiling&&s.Sec>=blockUntil){
+                if(paced){
+                    // Slow path: a small step only after multiple independently
+                    // verified pairs and fresh below-target sensor samples.
+                    if(stablePairs>=4&&s.Sec-stableSince>=2){
+                        Iterations=Math.Min(128,Iterations+8);
+                        ResetWindow();
+                    }
+                }else if(!slow)Iterations=Math.Min(maxIterations,Iterations+32);
+            }
             Duty=Math.Min(ceiling,Duty+.04);
             lastAdjustment=s.Sec;
         }
@@ -85,7 +109,29 @@ public sealed class RenderControl {
     }
 
     public void PairCompleted(double seconds) {
-        if(seconds>=.035)slow=true;
-        if(seconds>=.080)Iterations=96;
+        if(seconds>=.035){
+            slow=true;
+            // Don't classify a fast GPU by its first (cold) frame.
+            fastStreak=0;
+            if(mode>1&&Iterations==96&&seconds<.225){
+                if(++slowStreak>=3)paced=true;
+            }else slowStreak=0;
+        }else{
+            slowStreak=0;
+            if(paced&&Iterations==96&&++fastStreak>=8){
+                paced=false;
+                ResetWindow();
+            }
+        }
+        if(seconds>=.225||(!paced&&seconds>=.080)){
+            Iterations=96;
+            stalled=true;
+            CanCreditSleep=false;
+            ResetWindow();
+        }else if(seconds>=.190){
+            ResetWindow();
+        }else if(paced&&!double.IsNaN(stableSince)){
+            stablePairs++;
+        }
     }
 }

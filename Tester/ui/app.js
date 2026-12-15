@@ -119,7 +119,8 @@ function visuals(device=null,example=null){
  finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{if(ticket===visualTicket)loader.hidden=true}))}
 }
 const modeLabels=['','Щадящий','Стандартный','Интенсивный']
-const modeTargets=['','40–60%','70–85%','90–95%']
+const modeRanges=[null,[40,60],[70,85],[90,95]]
+const modeTargets=modeRanges.map(range=>range?range.join('–')+'%':'')
 let renderWidth=640,gpuMode=1,probing=false
 function setup(k,preferred=null) {
  probing=false;renderWidth=640;gpuMode=k==='gpu'&&conf.suggestedMode===3?3:1;gpuStats={}
@@ -407,7 +408,7 @@ function stageEvidence(r){
      x.integerRuns>0&&x.integerErrors===0&&x.computeErrors===0&&(complete||hasPhase('render')),
      x.computeErrors>0||x.integerErrors>0,'','Сверяются операции FP32 и целые числа. Счётчики вычислений включают бенчмарк.')
    const minimum=Math.ceil(Math.min(60,(r.plan?.seconds??seconds)/8))
-   stage('Рендеринг DirectX 11','renderSec dxLoad sceneFrames sceneAvg sceneMin sceneMax sceneMs dxActiveSec dxFrames dxPixels dxErrors dxFps dxHresult'+(x.dxFrames!=null?' dxWidth dxHeight':''),
+   stage('Рендеринг DirectX 11','renderSec dxLoad dxCoolingSamples dxMaxIterations sceneFrames sceneAvg sceneMin sceneMax sceneMs dxActiveSec dxFrames dxPixels dxErrors dxFps dxHresult'+(x.dxFrames!=null?' dxWidth dxHeight':''),
      x.dxFrames>=minimum&&x.dxPixels===x.dxFrames*(x.dxWidth??640)*(x.dxHeight??360)&&x.dxErrors===0&&x.dxActiveSec>0&&(complete||hasPhase('warmVram')),
      x.dxErrors>0||x.dxHresult!=null,x.dxFrames==null?'':counted(x.dxFrames,'пара','пары','пар'),
      'Два кадра одной сцены сравниваются попиксельно. Минимум '+minimum+' пар. Скорость включает сверку. Во время чтения кадров, сравнения на процессоре и пауз для охлаждения загрузка GPU может снижаться. Повторяемый дефект в обоих кадрах может остаться незамеченным.',
@@ -528,6 +529,17 @@ function cardHtml(){
  }
  try{return bbPassportView(element,comparisonCard).outerHTML}catch{return ''}
 }
+function directXLoadSummary(r){
+ const {dxLoad,dxMode,dxCoolingSamples}=r.results||{}
+ if(r.plan?.dxProbe||!Number.isInteger(dxMode)||!modeRanges[dxMode]||!Number.isFinite(dxLoad)||dxLoad<0||dxLoad>100)return ''
+ const [low,high]=modeRanges[dxMode]
+ const status=dxLoad<low?' · ниже цели':dxLoad>high?' · выше цели':''
+ let note=dxCoolingSamples>0?'При нагреве тестер временно снижал нагрузку. ':''
+ if(dxLoad<low&&r.state==='completed'){
+   note+='Пока процессор читает и сравнивает кадры, видеокарта может ждать. Низкая загрузка сама по себе не указывает на неисправность.'
+ }
+ return '<p><b>Средняя загрузка GPU на этапе DirectX 11</b><br>'+display(dxLoad)+'% при цели '+modeTargets[dxMode]+status+(note?'<br>'+note:'')+'</p>'
+}
 function report(){
  const r=result
  const actions=[]
@@ -547,7 +559,7 @@ function report(){
  const tools=demo?'':'<div class="tools"><button class="link" id="reportDetails">'+(r.missing?.length?'Ограничения · '+r.missing.length:'Подробности')+icon('right',14)+'</button><button class="link" id="reportLogs">Журналы</button><button class="link" id="reportManual">Инструкция</button></div>'
  const planInfo=kind==='gpu'&&!r.plan?.dxProbe&&r.plan?.seconds?'<p><b>Профиль GPU</b> · '+esc(r.plan.seconds/60)+' мин · '+modeLabels[r.plan.gpuMode||1]+' · DirectX 11 · '+esc(r.plan.renderWidth||640)+' × '+esc((r.plan.renderWidth||640)*9/16)+'</p>':''
  const level=r.severity==='review'?'<p>Оба кадра одинаковы. Одна точка нарушила правило модели. Проверка приостановлена без оценки. Сохраните отчёт и снимки для разбора. Автоматического продолжения нет.</p>':r.severity==='critical'?'<p>Нагрузка остановлена. Не повторяйте тест до выяснения причины. Оценка не выставлена.</p>':r.severity==='warning'?'<p>Проверка завершена с замечаниями. '+(r.results?.rateChangePct<=-5?'Скорость снизилась на '+esc(Math.abs(r.results.rateChangePct))+'%. ':'')+(r.missing?.length?'Список недоступных показателей есть в подробностях.':'')+'</p>':''
- const measured=kind==='gpu'&&r.results?.dxMode&&Number.isFinite(r.results.dxLoad)?'<p>Цель '+modeTargets[r.results.dxMode]+' · средняя загрузка '+esc(r.results.dxLoad)+'%'+(r.results.dxLoad<[0,40,70,90][r.results.dxMode]?' · ниже цели':'')+(r.results.dxCoolingSamples?' · срабатывало снижение нагрузки':'')+'</p>':''
+ const measured=kind==='gpu'?directXLoadSummary(r):''
  const memoryInfo=kind==='gpu'&&r.results?.vramBufferMiB&&r.results?.vramLimit?'<p>Буфер VRAM · '+esc(r.results.vramBufferMiB)+' МиБ. Ограничение — '+['','свободная ОЗУ','запас выделения Windows','доступная видеопамять','общая память или неизвестный бюджет','предел тестера','половина памяти OpenCL'][r.results.vramLimit]+'. Проверен только выделенный буфер.'+(r.results.vramLimit<=2?' Чтобы увеличить буфер, закройте лишние программы и вкладки до запуска. Оставьте вкладку объявления открытой.':'')+'</p>':''
  modal(title,(incomplete?summary+cardHtml():cardHtml()+summary)+planInfo+measured+memoryInfo+level+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
    '<p>Результат относится к этой проверке и не гарантирует дальнейшую исправность.</p>',actions)
@@ -582,9 +594,9 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.0.0')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.0.1')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
- modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.0.0')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.0.1')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
  <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{

@@ -66,7 +66,10 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 double start=clock.Elapsed.TotalSeconds;
                 var span=Math.Min(waitCredit,Math.Min(.2,Math.Min(next,report.Plan.Seconds)-start));
                 if(span>0) Thread.Sleep(Math.Max(1,(int)(span*1000)));
-                waitCredit=Math.Max(0,waitCredit-(clock.Elapsed.TotalSeconds-start));
+                // Windows may round a short sleep up by one timer tick.
+                // Count this idle time once, never bank long scheduler stalls.
+                bool credit=measuredPhase=="render"&&control?.CanCreditSleep==true;
+                waitCredit=Math.Max(credit?-.016:0,waitCredit-(clock.Elapsed.TotalSeconds-start));
                 Account(report.Plan.Kind=="ram"?measuredPhase!:stage(start),start);
                 continue;
             }
@@ -81,6 +84,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             if(begin-sampleAt>2.5) throw new Stop("Нет свежей температуры.",protection:true);
             measuredPhase=stage(begin);
             if(measuredPhase=="render"&&control!=null) duty=duty<.78?Math.Min(duty,control.Duty):control.Duty;
+            if(waitCredit<0&&(measuredPhase!="render"||control?.CanCreditSleep!=true||duty<control.Duty))waitCredit=0;
             try {
                 rate=step(begin);
                 double cost=clock.Elapsed.TotalSeconds-begin;

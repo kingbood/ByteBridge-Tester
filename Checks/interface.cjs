@@ -223,6 +223,20 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  assert.equal(await n.locator('#dialog details.measured').count(),6)
  await n.getByText('Датчики и ограничения нагрузки').click()
  assert.match(await n.innerText('#content'),/медианной частоты/)
+ for(const [dxMode,dxLoad,dxCoolingSamples,expected] of [
+   [2,45.29,78,/45,29% при цели 70–85% · ниже цели/],
+   [2,45,0,/45% при цели 70–85% · ниже цели/],
+   [1,45,0,/45% при цели 40–60%/],
+   [3,90,0,/90% при цели 90–95%/]
+ ]){
+   await deliver({type:'done',report:{state:'completed',reason:'Завершено',model:'GPU',samples,
+     results:{...gpu,dxMode,dxLoad,dxCoolingSamples,stressLoad:12.73}}})
+   const text=await n.innerText('#content')
+   assert.match(text,/Средняя загрузка GPU на этапе DirectX 11/)
+   assert.match(text,expected)
+   assert.equal(text.includes('тестер временно снижал нагрузку'),dxCoolingSamples>0)
+   assert.equal(text.includes('не указывает на неисправность'),dxMode===2)
+ }
  await n.click('#dialogActions .primary')
  await n.click('#tabs [data-kind=cpu]')
  await start()

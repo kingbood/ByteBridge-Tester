@@ -215,4 +215,47 @@ foreach(var (mode,cap,maxIter,target) in new[]{(1,.78,96,50),(2,.90,288,76),(3,.
     Check(Blocked(mode,Cool(1) with{Hotspot=null})==(mode==3),"hotspot requirement");
     Check(Blocked(mode,Cool(1) with{Temp=69},true)==(mode==3),"starting headroom");
 }
+// Slow mobile DirectX pairs: 172 ms including preview at 1080p,
+// 45% utilization on the standard profile. Never synthesize load readings.
+Sample Mobile(double t)=>new Sample(t,"render",65,Load:45);
+var mobile=new RenderControl(2);
+void MobileInterval(double t,int pairs=4,double seconds=.172,double temp=65,double load=45) {
+    for(int i=0;i<pairs;i++)mobile.PairCompleted(seconds);
+    mobile.Observe(Mobile(t) with {Temp=temp,Load=load},80);
+}
+for(int i=0;i<60;i++){
+    int before=mobile.Iterations;
+    MobileInterval(i*.8);
+    Check(mobile.Iterations<=128&&mobile.Iterations<=before+8,"slow bounded ramp");
+}
+Check(mobile.Duty==.90&&mobile.Iterations==128,"mobile work can grow on stable low load");
+MobileInterval(48,load:75);
+Check(!mobile.CanCreditSleep&&mobile.Iterations==128,"no extra work at target");
+MobileInterval(49,temp:67);
+Check(mobile.Iterations==96,"mobile minimum headroom");
+for(int i=50;i<61;i++)MobileInterval(i,seconds:.191);
+Check(mobile.Iterations==96,"unstable pair does not qualify");
+for(int i=61;i<70;i++)MobileInterval(i);
+Check(mobile.Iterations>96,"mobile recovery");
+mobile.PairCompleted(.225);
+Check(mobile.Iterations==96&&!mobile.CanCreditSleep,"stall backs off immediately");
+for(int i=70;i<75;i++)MobileInterval(i);
+Check(mobile.Iterations==96&&!mobile.CanCreditSleep,"five second stall hold");
+for(int i=75;i<83;i++)MobileInterval(i,pairs:0);
+Check(mobile.Iterations==96,"no growth without completed pairs");
+MobileInterval(83,temp:68);
+Check(mobile.Cooling&&mobile.Iterations==96&&!mobile.CanCreditSleep,"mobile cooling wins");
+var fast=new RenderControl(2);
+fast.PairCompleted(.172);
+for(int i=0;i<80;i++){
+    fast.PairCompleted(.010);
+    fast.Observe(Mobile(i),80);
+}
+Check(fast.Iterations==288,"cold first frame does not permanently cap a fast adapter");
+var quiet=new RenderControl(1);
+for(int i=0;i<60;i++){
+    quiet.PairCompleted(.172);
+    quiet.Observe(Mobile(i) with{Load=20},80);
+}
+Check(quiet.Iterations==96&&quiet.Duty==.78,"gentle complexity unchanged");
 Console.WriteLine($"Total {checks} graphics and safety checks passed");
