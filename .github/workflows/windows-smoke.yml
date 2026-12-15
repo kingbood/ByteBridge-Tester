@@ -14,7 +14,7 @@ jobs:
   update:
     if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -36,7 +36,17 @@ jobs:
           Set-Content "$slots/channel" 'dev'
           Set-Content "$slots/auto" 'yes'
           $url = 'https://raw.githubusercontent.com/kingbood/ByteBridge-Tester/updates/stable.json'
-          $expected = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String((Invoke-RestMethod $url).payload)) | ConvertFrom-Json).version
+          # Require the release from this checkout even if the CDN still serves an older signed feed.
+          $expected = ([xml](Get-Content Tester/Tester.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          if (!$expected) { throw 'No target version in project' }
+          for ($attempt=0; $attempt -lt 21; $attempt++) {
+            $envelope = Invoke-RestMethod $url -Headers @{ 'Cache-Control' = 'no-cache' } -TimeoutSec 15
+            $published = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.payload)) | ConvertFrom-Json).version
+            if ($published -eq $expected) { break }
+            Write-Host "Waiting for $expected, feed still serves $published"
+            Start-Sleep 15
+          }
+          if ($published -ne $expected) { throw "Feed version $published, expected $expected" }
           Write-Host "Expected signed update $expected"
           $exe = Join-Path $base ByteBridge.exe
           $parent = Start-Process $exe -PassThru
