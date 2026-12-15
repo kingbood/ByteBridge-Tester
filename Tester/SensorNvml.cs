@@ -41,7 +41,7 @@ internal sealed class Nvml(Report report) : IDisposable {
         }
         return (T?)entry;
     }
-    public void Bind(int? bus) {
+    public void Bind(int? bus,GraphicsAddress? address) {
         if(!bus.HasValue||bus<0||bus>255)return;
         foreach(string directory in new[] {
             Environment.SystemDirectory,
@@ -53,13 +53,15 @@ internal sealed class Nvml(Report report) : IDisposable {
         var bind=Api<GetDevice>("nvmlDeviceGetHandleByPciBusId_v2")??Api<GetDevice>("nvmlDeviceGetHandleByPciBusId");
         if(bind==null||init==null||init()!=0)return;
         started=true;
-        if(bind($"0000:{bus:X2}:00.0",out var dev)!=0||dev==0)return;
+        // Only fall back to the legacy address on drivers without the KHR tuple.
+        var target=address??new GraphicsAddress(0,(uint)bus.Value,0,0);
+        if(bind(target.ToString(),out var dev)!=0||dev==0)return;
         var pci=Api<GetPci>("nvmlDeviceGetPciInfo_v3")??Api<GetPci>("nvmlDeviceGetPciInfo_v2");
         byte[] data=new byte[128];
         if(pci!=null&&pci(dev,data)==0) {
             uint id=BitConverter.ToUInt32(data,28),sub=BitConverter.ToUInt32(data,32);
-            if((id&65535)!=0x10de||BitConverter.ToUInt32(data,16)!=0||BitConverter.ToUInt32(data,20)!=bus||
-               BitConverter.ToUInt32(data,24)!=0) return;
+            if(!target.MatchesNvidiaPci(data))
+                throw new Stop("NVML вернул данные другого адаптера PCI. Нагрузка запрещена.",protection:true);
             Pci=$"VEN_10DE&DEV_{id>>16:X4}&SUBSYS_{sub:X8}";
         }
         gpu=dev;
@@ -69,6 +71,8 @@ internal sealed class Nvml(Report report) : IDisposable {
         }
         if(Api<GetUInt>("nvmlDeviceGetMemoryBusWidth") is {} widthApi&&widthApi(dev,out uint width)==0&&width is >0 and <=16384)
             BusWidth=width;
+        uint? ReadLimit(string name)=>Api<GetUInt>(name) is {} get&&get(dev,out var value)==0?value:null;
+        GraphicsInfo.PcieLimits(report,ReadLimit("nvmlDeviceGetMaxPcieLinkGeneration"),ReadLimit("nvmlDeviceGetMaxPcieLinkWidth"));
         SerialHash=Wire.Id(ReadText("nvmlDeviceGetSerial"));
         Uuid=ReadText("nvmlDeviceGetUUID");
         Bios=ReadText("nvmlDeviceGetVbiosVersion");
@@ -136,8 +140,10 @@ internal sealed class Nvml(Report report) : IDisposable {
     public double? LimitWatts()=>Ready&&Api<GetUInt>("nvmlDeviceGetEnforcedPowerLimit") is {} cap&&cap(gpu,out uint mw)==0&&mw>0?mw/1000d:null;
     public double? Watts()=>Ready&&Api<GetUInt>("nvmlDeviceGetPowerUsage") is {} get&&
         get(gpu,out var mw)==0&&mw is >0 and <3000000?Math.Round(mw/1000d,1):null;
-    public double? Utilization()=>Ready&&Api<GetUse>("nvmlDeviceGetUtilizationRates") is {} get&&
-        get(gpu,out Use v)==0&&v.gpu<=100?v.gpu:null;
+    public (double? Core,double? Memory) Utilization() {
+        if(!Ready||Api<GetUse>("nvmlDeviceGetUtilizationRates") is not {} get||get(gpu,out Use v)!=0)return default;
+        return (v.gpu<=100?v.gpu:null,v.mem<=100?v.mem:null);
+    }
     public void Dispose() {
         if(started)Api<InitOrShutdown>("nvmlShutdown")?.Invoke();
         if(library!=0)NativeLibrary.Free(library);

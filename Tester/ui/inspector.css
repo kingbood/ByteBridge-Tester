@@ -1,0 +1,64 @@
+#systemInfo{border:1px solid var(--line);border-radius:11px;padding:8px 13px;font-size:13px;white-space:nowrap}
+.historyLinks{display:flex;align-items:center;gap:14px}
+#inspector{--plot:#1f73c2;width:min(1100px,96vw);height:min(740px,94vh);max-height:96vh;padding:0;overflow:hidden;border:1px solid var(--line)}
+.dark #inspector{--plot:#70b7ff}
+#inspector[open]{display:flex;flex-direction:column}
+.insp-top,.insp-bottom{display:flex;align-items:center;gap:18px;padding:15px 22px;flex-shrink:0}
+.insp-top{border-bottom:1px solid var(--line)}
+#inspectorTitle{font:400 25px/1.2 var(--display);text-transform:uppercase;letter-spacing:0;margin-right:auto}
+#exitInspector{font:400 24px/1 Manrope}
+.insp-switch{display:flex;padding:3px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.insp-switch button{padding:7px 20px;font-size:14px}
+.insp-switch button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#insp-body{flex:1;display:grid;grid-template-columns:clamp(240px,30%,324px) 1fr;min-height:0}
+#insp-menu,#insp-main{overflow-y:auto;min-width:0;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
+#insp-menu{background:var(--bg);padding:16px 12px;border-right:1px solid var(--line)}
+#insp-menu button{display:flex;width:100%;text-align:left;justify-content:flex-start;padding:12px;gap:12px;margin:2px 0}
+#insp-menu button[aria-pressed=true]{background:var(--soft);color:var(--ink);box-shadow:inset 3px 0 var(--plot)}
+#insp-menu button[aria-pressed=true] svg,#insp-menu button[aria-pressed=true] b{color:var(--plot)}
+#insp-menu h3{margin:8px 10px 6px;font-size:13px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+#insp-menu section+section{padding-top:10px;margin-top:8px;border-top:1px solid var(--line)}
+#insp-menu section button{font-size:13px;font-weight:600;justify-content:space-between;padding:9px 10px;overflow-wrap:anywhere}
+#insp-menu b{font-size:13px;font-weight:800;white-space:nowrap}
+#insp-main{padding:22px 26px;background:var(--paper)}
+#insp-status:empty{display:none}
+#insp-status{padding:12px 0 16px;color:var(--muted);font-size:15px}
+#insp-data h3{font-size:21px;letter-spacing:-.03em;margin:0 0 8px}
+#insp-data dl{display:grid;grid-template-columns:36% 1fr;margin:0 0 25px;font-size:14px;line-height:1.55}
+#insp-data dt,#insp-data dd{padding:11px 0;margin:0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;user-select:text}
+#insp-data dd{font-weight:750}
+#insp-data dt{padding-right:14px;color:var(--muted)}
+#insp-channel{font-size:21px;letter-spacing:-.025em;overflow-wrap:anywhere;line-height:1.4;margin-right:8px}
+#insp-window{width:auto;border:1px solid var(--line);padding:8px 12px;font-size:13px;background:var(--bg)}
+#insp-stats{display:grid;grid-template-columns:repeat(4,1fr);padding:16px 0;margin:20px 0 12px;gap:8px;border-block:1px solid var(--line);font-size:13px;color:var(--muted)}
+#insp-stats strong{display:block;color:var(--ink);font-size:clamp(17px,2vw,24px);font-weight:800;letter-spacing:-.03em}
+#insp-stats div:first-child strong{color:var(--plot)}
+#insp-plot{display:block;width:100%;height:clamp(156px,calc(94vh - 405px),294px);cursor:crosshair}
+.insp-key{padding:0 6px 0 60px;font-size:13px;color:var(--muted)}
+#insp-point{font-weight:750;color:var(--ink)}
+#insp-note{font-size:13px;line-height:1.55;color:var(--muted);margin:18px 0 0}
+.insp-bottom{border-top:1px solid var(--line);justify-content:space-between;color:var(--muted);font-size:13px;min-height:53px;padding:10px 22px}
+.insp-bottom button{width:auto;flex-shrink:0;min-height:36px;padding:8px 16px}
+#insp-reset{color:var(--ink)}
+@media(max-width:980px){
+ header .brand .software{display:none}
+ #insp-main{padding:18px}
+ #insp-menu{padding:10px 8px}
+ #insp-channel{font-size:18px}
+}
+@media(max-height:680px){
+ .insp-top,.insp-bottom{padding:8px 16px}
+ #insp-stats{margin:12px 0 6px;padding:10px 0}
+ #insp-note{margin-top:12px}
+ #insp-main{padding-block:14px}
+}
+@media(max-width:760px){
+ header #mode{display:none}
+ #inspectorTitle{font-size:19px}
+ #insp-body{grid-template-columns:205px minmax(0,1fr)}
+ .insp-top{gap:10px}
+ .insp-switch button{padding:6px 10px}
+ #insp-stats{grid-template-columns:1fr 1fr}
+ #insp-menu section button{flex-wrap:wrap;gap:4px}
+ #insp-trend .line{flex-wrap:wrap}
+}

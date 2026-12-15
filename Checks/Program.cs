@@ -8,6 +8,12 @@ static byte[] Decode(byte[] plain) {
     gzip.CopyTo(decoded);
     return decoded.ToArray();
 }
+InventoryTests.Run();
+GraphicsInfoTests.Run();
+VramTests.Run();
+CpuRamTests.Run();
+StorageTests.Run();
+PassportTests.Run();
 TabTests.Run().GetAwaiter().GetResult();
 int count=0;
 void Check(bool v,string label) { if(!v) throw new Exception(label); count++; }
@@ -262,8 +268,22 @@ if(args.Contains("--profile")) {
 }
 Console.WriteLine($"{count} checks passed");
 
-var cpuReport=new Report(new Plan("cpu",2));
-new Engine(cpuReport,_=>{},()=>{}).Cpu(()=>new(0,"",44),82);
+// Use real phase boundaries with deterministic batches. A two-second
+// synthetic run had a 400 ms SHA window that cooling could consume entirely.
+var cpuReport=new Report(new Plan("cpu",120));
+var cpuCycle=new CpuCycle(cpuReport);
+foreach(var (at,phase) in new[]{(0d,"ramp"),(29.99,"ramp"),(30,"stress"),(95.99,"stress")}){
+    Check(cpuCycle.Phase(at)==phase&&cpuCycle.Step(at)>0,"CPU phase "+phase);
+}
+Reject(cpuCycle.Finish); // Stress throughput cannot substitute for a benchmark.
+long matrixElements=4L*(int)cpuReport.Results["workers"]*CpuMatrix.Elements;
+Check(cpuReport.Results["cpuFp64Checks"]==matrixElements&&cpuReport.Results["cpuFp64Errors"]==0,"CPU FP64 totals");
+Check(cpuCycle.Phase(96)=="bench"&&cpuCycle.Step(96)>0,"CPU SHA phase");
+cpuCycle.Finish();
+Check(cpuReport.Results["sha256MiBs"]>0&&cpuReport.Results["cpuFp64Checks"]==matrixElements,"SHA window excludes matrices");
+var hotCpu=new Report(new Plan("cpu",120));
+Reject(()=>new Engine(hotCpu,_=>{},()=>{}).Cpu(()=>new(0,"",82),82));
+Check(hotCpu.Passes==0&&!hotCpu.Results.ContainsKey("sha256MiBs"),"hot CPU cannot start");
 Check(cpuReport.Results["shaErrors"]==0&&cpuReport.Results["cpuFloatErrors"]==0&&cpuReport.Results["cpuFloatChecks"]>0,"CPU FP32 reference");
 Console.WriteLine($"{count} checks passed with CPU");
 

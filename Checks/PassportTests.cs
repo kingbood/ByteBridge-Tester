@@ -1,0 +1,78 @@
+using ByteBridge;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+static class PassportTests {
+    public static void Run() {
+        var metrics=new Dictionary<string,Dictionary<string,double>> {
+            ["gpu"]=new(){["vramRetentionRounds"]=48,["vramHostCoverageKiB"]=16384,
+                ["gpuComputeUnits"]=24,["gpuPcieMaxGen"]=4,["gpuPcieMaxWidth"]=16,
+                ["gpuMemoryBusyPeakPct"]=99,["gpuCorePeakMv"]=1087.25},
+            ["cpu"]=new(){["cpuFp64Checks"]=1048320,["cpuFp64Errors"]=0},
+            ["ram"]=new(){["ramInversions"]=12,["ramRestoredMiB"]=3072},
+            ["ssd"]=new(){["readOps"]=128,["readIOPS"]=867.25,["readMeanMs"]=1.15,
+                ["nvmeCriticalMinutes"]=1,["nvmeWarningMinutes"]=32,["readP50Ms"]=1.03,["readP95Ms"]=1.65,["readP99Ms"]=3.46},
+            ["hdd"]=new(){["sataCrcRaw"]=7}
+        };
+        var localOnly=new[]{"readWorstOffset","ramFaultOffset","ramFaultBits","ramFaultPattern","cpuFaultWorker","cpuFaultElement"};
+        var id=Guid.NewGuid().ToString("N");
+        byte[] key=RandomNumberGenerator.GetBytes(32);
+        foreach(var (kind,values) in metrics){
+            var job=PagesJob.Parse($"bytebridge://pages/{kind}/{id}/{Convert.ToHexStringLower(key)}")!;
+            var r=new Report(new Plan(kind,job.Seconds)){Model="Fixture",Finished=DateTimeOffset.UtcNow};
+            foreach(var pair in values)r.Results.Add(pair.Key,pair.Value);
+            foreach(string k in localOnly)r.Results.Add(k,12345);
+            r.Results["activeSec"]=20;
+            // Deliberately exceed a typical report's entropy to test trimming.
+            for(int i=1;i<=64;i++)r.Field("Модуль "+i,Convert.ToHexString(RandomNumberGenerator.GetBytes(64)));
+            if(kind=="gpu"){
+                foreach(string k in new[]{"Производитель","OpenCL · драйвер","Датчик температуры","Контроль троттлинга",
+                    "Глобальная память OpenCL, МиБ","Порог драйвера NVML, °C","Предел NVIDIA, °C","Шина памяти, бит",
+                    "Память по справочнику NVIDIA (не замер)","Direct3D","Память GPU","PawnIO"})
+                    r.Field(k,Convert.ToHexString(RandomNumberGenerator.GetBytes(75)));
+                r.Field("Источник отпечатка","Номер платы");
+                r.Field("PCI ID","VEN_10DE&DEV_2786&SUBSYS_12345678");
+                r.Field("VBIOS","95.04.12.45");
+                r.Field("VRAM, МиБ","12288");
+                r.Field("Тип видеопамяти","GDDR6");
+            }
+            var url=job.ReturnLink(JsonSerializer.SerializeToElement(r,Wire.Opt));
+            string token=url.Split('.').Last().Replace('-','+').Replace('_','/');
+            if(url.Length>=1900||token.Length>1760)throw new Exception("Oversized handoff");
+            var bytes=Convert.FromBase64String(token.PadRight((token.Length+3)/4*4,'='));
+            var zipped=new byte[bytes.Length-28];
+            using var aes=new AesGcm(key,16);
+            aes.Decrypt(bytes.AsSpan(0,12),bytes.AsSpan(12,zipped.Length),bytes.AsSpan(12+zipped.Length),zipped,Encoding.ASCII.GetBytes("bb1/"+id+"/"+kind));
+            using var gzip=new GZipStream(new MemoryStream(zipped),CompressionMode.Decompress);
+            using var parsed=JsonDocument.Parse(gzip);
+            var root=parsed.RootElement;
+            if(!root.GetProperty("truncated").GetBoolean()||root.GetProperty("packed")[0].GetDouble()!=20)throw new Exception("Legacy dictionary or truncation changed");
+            if(kind=="gpu")foreach(string k in new[]{"Источник отпечатка","PCI ID","VBIOS","VRAM, МиБ","Тип видеопамяти"})
+                if(root.GetProperty("facts").GetProperty(k).GetString()!=r.Facts[k])throw new Exception("Missing identity field "+k);
+            var sent=root.GetProperty("values");
+            foreach(var pair in values)
+                if(sent.GetProperty(pair.Key).GetDouble()!=pair.Value)throw new Exception("Missing metric "+pair.Key);
+            foreach(var k in localOnly)
+                if(sent.TryGetProperty(k,out _))throw new Exception("Local diagnostic escaped "+k);
+        }
+        // The 32-row cap applies to the summary only. All other metrics are
+        // delivered as expandable groups in the same authenticated packet.
+        var buyer=PagesJob.Parse($"bytebridge://order/gpu/{id}/{Convert.ToHexStringLower(key)}/1800/3/3840")!;
+        var detail=Enumerable.Range(1,130).Select(i=>new[]{"GPU "+i,"42","0 %","42"}).ToArray();
+        const string fragment="#bb-result/fixture";
+        JsonElement? Card(int count){
+            var data=JsonSerializer.SerializeToUtf8Bytes(new{rows=detail.Take(count),groups=new object[][]{["GPU",detail]}});
+            var iv=RandomNumberGenerator.GetBytes(12);
+            var cipher=new byte[data.Length];
+            var tag=new byte[16];
+            using var aes=new AesGcm(key,16);
+            aes.Encrypt(iv,data,cipher,tag,Encoding.UTF8.GetBytes("bb-compare-v1/"+fragment));
+            return buyer.Comparison(Convert.ToBase64String([..iv,..cipher,..tag]),fragment);
+        }
+        if(Card(20)?.GetProperty("groups")[0][1].GetArrayLength()!=130||Card(32)==null||Card(33)!=null)
+            throw new Exception("Buyer comparison row budget changed");
+        Console.WriteLine("Extended passport metrics, local-only details and bounded handoff passed");
+    }
+}

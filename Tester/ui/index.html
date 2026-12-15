@@ -5,7 +5,7 @@
 <script src="theme.js"></script>
 <title>ByteBridge Hardware Tester</title>
 <link rel="icon" href="favicon.svg"><link rel="stylesheet" href="style.css">
-<script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="recovery.js"></script><script defer src="app.js"></script>
+<script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="recovery.js"></script><link rel="stylesheet" href="inspector.css"><script defer src="inspector.js"></script><script defer src="app.js"></script>
 </head>
 <body><div id="bootWait" class="bbWaiting" role="status" aria-label="Загрузка"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 74" fill="currentColor">
 <path fill-rule="evenodd" d="M1 1H25A20 20 0 0 1 39 36A21 21 0 0 1 25 73H1ZM52 1H77A20 20 0 0 1 90 36A21 21 0 0 1 77 73H52ZM62 11V31H77A10 10 0 0 0 77 11ZM62 42V63H77A10.5 10.5 0 0 0 77 42ZM8 21a15 15 0 1 0 30 0a15 15 0 1 0 -30 0ZM8 53a15 15 0 1 0 30 0a15 15 0 1 0 -30 0Z"/>
@@ -28,7 +28,7 @@
 </svg>
 </div>
 <header><div class="brand"><img src="wordmark.svg" height="27" alt=""><b>Byte<i>Bridge</i></b><span class="software">Hardware Tester</span></div>
-<div class="tools"><span id="mode">Подключение…</span><button id="watch" class="icon" title="Интерактивная презентация" aria-label="Интерактивная презентация" disabled></button><button id="theme" class="icon" aria-label="Сменить тему"></button><button class="icon" aria-label="О программе" id="help"></button></div></header>
+<div class="tools"><span id="mode">Подключение…</span><button id="systemInfo" hidden>Мой компьютер</button><button id="watch" class="icon" title="Интерактивная презентация" aria-label="Интерактивная презентация" disabled></button><button id="theme" class="icon" aria-label="Сменить тему"></button><button class="icon" aria-label="О программе" id="help"></button></div></header>
 <main>
 <nav id="tabs" aria-label="Комплектующие"></nav>
 <section class="head"><h1 id="heading">Проверка видеокарты</h1><div id="options"></div></section>
@@ -66,7 +66,7 @@
  <button class="primary" id="action" disabled>Подготовка…</button>
 </section>
 </div>
-<section class="monitor"><div class="line"><h2>Показатели</h2><button id="more" class="link">Подробнее</button></div>
+<section class="monitor"><div class="line"><h2>Показатели</h2><div class="historyLinks"><button id="history" class="link" hidden>Графики</button><button id="more" class="link">Подробнее</button></div></div>
  <div class="metrics" id="metrics"></div>
 </section>
 <div class="foot">
@@ -76,10 +76,37 @@
   <button class="link" id="memoryDiagnostic" hidden>Диагностика памяти Windows</button>
   <button class="link" id="logs" hidden>Журналы</button>
   <button class="link" id="manual" hidden>Инструкция</button>
-  <span id="buildVersion">v0.11.0</span>
+  <span id="buildVersion">v1.1.0</span>
  </div>
 </div>
 </main>
+<dialog id="inspector" aria-labelledby="inspectorTitle">
+ <div class="insp-top">
+  <h2 id="inspectorTitle">Мой компьютер</h2>
+  <div class="insp-switch" id="inspectModes">
+    <button id="overviewMode">Сведения</button><button id="sensorsMode">Датчики</button>
+  </div>
+  <button id="exitInspector" class="icon" aria-label="Закрыть окно" autofocus>×</button>
+ </div>
+ <div id="insp-body">
+  <aside id="insp-menu" aria-label="Выбор раздела"></aside>
+  <section id="insp-main">
+    <div id="insp-status" role="status"></div>
+    <div id="insp-data"></div>
+    <section id="insp-trend" hidden>
+      <div class="line"><strong id="insp-channel"></strong><select id="insp-window" aria-label="Диапазон времени"><option value="60">За минуту</option><option value="300">За 5 минут</option><option value="0" selected>Вся история</option></select></div>
+      <div id="insp-stats"></div>
+      <canvas id="insp-plot" role="img" aria-label="График показаний во времени"></canvas>
+      <div class="line insp-key"><span id="insp-start"></span><span id="insp-point"></span><span id="insp-end"></span></div>
+      <p id="insp-note"></p>
+    </section>
+  </section>
+ </div>
+ <div class="insp-bottom"><span id="insp-source"></span>
+  <button id="insp-reset" class="secondary">Сбросить</button>
+  <button id="insp-cancel" class="primary danger">Остановить тест</button>
+ </div>
+</dialog>
 <dialog id="tour" aria-labelledby="tourTitle" tabindex="-1">
  <div class="sky" aria-hidden="true"></div>
  <div class="tour-head">

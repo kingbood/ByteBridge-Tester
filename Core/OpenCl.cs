@@ -5,9 +5,9 @@ using System.Runtime.CompilerServices;
 namespace ByteBridge;
 
 public record Card(nint Id, string Name, uint Vendor, long Bytes, int? Bus, string Driver, long? Luid=null, bool Shared=false);
-public unsafe sealed class OpenCl : IDisposable {
+public unsafe sealed partial class OpenCl : IDisposable {
     const string Lib="OpenCL.dll";
-    const int Size=GpuMemoryBudget.SegmentMiB*1024*1024, Words=Size/sizeof(uint);
+    const int Words=VramEvidence.Words, Size=Words*sizeof(uint);
     public const int MemoryPatterns=12, SamplesPerSegment=256;
     const int Lanes=65536;
     const string Source="""
@@ -31,12 +31,30 @@ public unsafe sealed class OpenCl : IDisposable {
             default: return (i&1u)==0 ? 0xff00ff00u : 0x00ff00ffu;
         }
     }
+    // First reporting lane owns the diagnostic words. The counter keeps
+    // counting all mismatches until the end of this bounded dispatch.
+    void compare_word(uint i,uint expected,uint actual,volatile __global uint* errors) {
+        if(actual!=expected && atomic_inc(errors)==0u) {
+            errors[1]=i;
+            errors[2]=expected;
+            errors[3]=actual;
+        }
+    }
     __kernel void memory(__global uint* data, uint pass, uint baseIndex,
-                         uint verify, volatile __global uint* errors) {
+                         uint verify, volatile __global uint* errors, uint keep) {
         uint i=get_global_id(0);
         uint x=pattern(i+baseIndex,pass);
-        if(!verify) data[i]=x;
-        else if(data[i]!=x) atomic_inc(errors);
+        if(verify) compare_word(i,x,data[i],errors);
+        else if(keep>=20u || i%20u!=keep) data[i]=x;
+    }
+    // The in-order queue completes all neighbour writes before this kernel.
+    // First verify the held 1/20 against the previous pass, then complete
+    // the inversion. The regular verify still checks every word afterwards.
+    __kernel void retained(__global uint* data,uint pass,uint baseIndex,
+                           volatile __global uint* errors,uint keep) {
+        uint i=keep+20u*get_global_id(0);
+        compare_word(i,pattern(i+baseIndex,pass-1u),data[i],errors);
+        data[i]=pattern(i+baseIndex,pass);
     }
     __kernel void integer_check(__global uint* output,uint salt) {
         uint i=get_global_id(0),value=i^salt;
@@ -112,12 +130,15 @@ public unsafe sealed class OpenCl : IDisposable {
         }
         return list;
     }
-    nint ctx,queue,prog,mem,compute,errors,table,integer,output;
+    nint ctx,queue,prog,mem,retained,compute,errors,table,integer,output;
     readonly uint[] words=new uint[Lanes];
+    readonly uint[] hostReads;
     readonly List<nint> pages=[];
     public int Segments=>pages.Count;
     public int MiB=>Segments*GpuMemoryBudget.SegmentMiB;
     public long HostWords {get;private set;}
+    public long HostCoverageKiB {get;private set;}
+    public uint RetentionRounds {get;private set;}
     public string? MemoryFailure {get;private set;}
     public OpenCl(Card card,int maxMiB=256,Action? checkMemory=null) {
         nint id=card.Id;
@@ -132,17 +153,19 @@ public unsafe sealed class OpenCl : IDisposable {
             }
             Check(clBuildProgram(prog,1,&id,"",0,0));
             mem=clCreateKernel(prog,"memory",&code); Check(code);
+            retained=clCreateKernel(prog,"retained",&code); Check(code);
             compute=clCreateKernel(prog,"compute",&code); Check(code);
             integer=clCreateKernel(prog,"integer_check",&code); Check(code);
             output=clCreateBuffer(ctx,1,Lanes*4,null,&code); Check(code);
-            uint zero=0;
-            errors=clCreateBuffer(ctx,33,4,&zero,&code); Check(code);
+            uint* zero=stackalloc uint[4]{0,0,0,0};
+            errors=clCreateBuffer(ctx,33,16,zero,&code); Check(code);
             table=clCreateBuffer(ctx,1,1024,null,&code); Check(code);
             // Separate allocations keep dispatches short on older GPUs. The
             // global word index spans the entire allocation, not each page.
             int budget=Math.Min(maxMiB,card.Shared?256:GpuMemoryBudget.MaxMiB);
             int count=(int)Math.Min(card.Bytes/2/Size,budget/GpuMemoryBudget.SegmentMiB);
             if(count*GpuMemoryBudget.SegmentMiB<GpuMemoryBudget.MinMiB) throw new Stop("Недостаточно доступной видеопамяти.");
+            hostReads=new uint[count];
             for(int p=0;p<count;p++) {
                 checkMemory?.Invoke();
                 nint buffer=clCreateBuffer(ctx,1,Size,null,&code); Check(code); pages.Add(buffer);
@@ -158,11 +181,11 @@ public unsafe sealed class OpenCl : IDisposable {
         return value;
     }
     int page;
-    bool verify;
+    bool verify,holdNeighbours;
     public uint Rounds {get;private set;}
     // Discard any partial write/verify pair at a phase boundary. A fresh
     // cycle always writes all pages before it verifies the first one.
-    public void BeginMemoryCycle() {page=0; verify=false;}
+    public void BeginMemoryCycle() {page=0; verify=false;holdNeighbours=false;}
     public bool Verifying=>verify;
     public uint IntegerStep(uint salt) {
         Arg(integer,0,output);Arg(integer,1,salt);
@@ -179,30 +202,51 @@ public unsafe sealed class OpenCl : IDisposable {
     public uint MemoryStep() {
         nint buf=pages[page];
         uint offset=(uint)page*Words;
+        uint keep=holdNeighbours&&!verify ? VramEvidence.ProtectedStart(offset,RetentionRounds):VramEvidence.Stride;
         Arg(mem,0,buf);Arg(mem,1,Rounds);Arg(mem,2,offset);Arg(mem,3,verify?1u:0u);Arg(mem,4,errors);
+        Arg(mem,5,keep);
         Run(mem,Words);
-        uint mismatch=0;
+        uint mismatch=0,hostErrors=0;
+        VramMismatch? hostFault=null;
         if(verify) {
             // GPU reads every word. Also read one rotating 1 KiB block from
             // each segment to compare against the independent CPU generator.
-            uint idx=Patterns.Mix(Rounds^offset)%(Words/SamplesPerSegment)*SamplesPerSegment;
+            uint idx=VramEvidence.SampleWord(offset,hostReads[page]);
             uint* actual=stackalloc uint[SamplesPerSegment];
             Check(clEnqueueReadBuffer(queue,buf,1,idx*4,SamplesPerSegment*4,actual,0,0,0));
             mismatch=Errors();
-            uint hostErrors=0;
-            for(uint i=0;i<SamplesPerSegment;i++) if(actual[i]!=Patterns.Word(offset+idx+i,Rounds)) hostErrors++;
+            hostErrors=VramEvidence.VerifyHost(new ReadOnlySpan<uint>(actual,SamplesPerSegment),offset+idx,Rounds,out hostFault);
+            if(hostReads[page]++<VramEvidence.Blocks)HostCoverageKiB++;
             HostWords+=SamplesPerSegment;
-            // One corrupted word may have been counted by both checks.
-            if(mismatch!=0||hostErrors!=0) {
-                MemoryFailure=$"Шаблон {Rounds%MemoryPatterns+1}/{MemoryPatterns}, "+
-                    $"сегмент буфера {page+1}/{Segments}. Расхождения на GPU — {mismatch}, "+
-                    $"в выборке CPU — {hostErrors} из {SamplesPerSegment}.";
-                return Math.Max(mismatch,hostErrors);
-            }
+        } else if(holdNeighbours) {
+            Arg(retained,0,buf);Arg(retained,1,Rounds);Arg(retained,2,offset);
+            Arg(retained,3,errors);Arg(retained,4,keep);
+            Run(retained,VramEvidence.ProtectedCount(keep));
+            mismatch=Errors();
         } else Check(clFinish(queue));
+        if(mismatch!=0||hostErrors!=0) {
+            var detail=verify?$"Шаблон {Rounds%MemoryPatterns+1}/{MemoryPatterns}, CPU {hostErrors}/{SamplesPerSegment}." :
+                $"Удержание Modulo 20, смещение {RetentionRounds%VramEvidence.Stride}.";
+            MemoryFailure=$"Сегмент {page+1}/{Segments}, проход {Rounds+1}. {detail} GPU: {mismatch}. Смещения от начала тестового буфера.";
+            if(mismatch!=0) {
+                uint* fault=stackalloc uint[3];
+                // A failed supplemental read must not mask a confirmed fault.
+                if(clEnqueueReadBuffer(queue,errors,1,4,12,fault,0,0,0)==0&&fault[0]<Words)
+                    MemoryFailure+=" "+new VramMismatch(offset+fault[0],fault[1],fault[2]).Describe("GPU");
+            }
+            if(hostFault is {} f)MemoryFailure+=" "+f.Describe("CPU");
+            // A GPU and a host mismatch may concern the same word.
+            return Math.Max(mismatch,hostErrors);
+        }
         if(++page==pages.Count) {
             page=0;
-            if(verify) Rounds++;
+            if(verify) {
+                if(holdNeighbours)RetentionRounds++;
+                // Only protect cells after a complete, verified pass 11.
+                // A phase boundary discards any pending protection.
+                holdNeighbours=Rounds%MemoryPatterns==10;
+                Rounds++;
+            }
             verify=!verify;
         }
         return mismatch;
@@ -228,10 +272,11 @@ public unsafe sealed class OpenCl : IDisposable {
         if(output!=0) clReleaseMemObject(output);
         if(table!=0) clReleaseMemObject(table);
         if(mem!=0) clReleaseKernel(mem);
+        if(retained!=0) clReleaseKernel(retained);
         if(compute!=0) clReleaseKernel(compute);
         if(prog!=0) clReleaseProgram(prog);
         if(queue!=0) clReleaseCommandQueue(queue);
         if(ctx!=0) clReleaseContext(ctx);
-        ctx=queue=prog=mem=compute=errors=table=integer=output=0;
+        ctx=queue=prog=mem=retained=compute=errors=table=integer=output=0;
     }
 }

@@ -32,6 +32,7 @@ static class Program {
     }
     [STAThread] static void Main(string[] args) {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+        if(args is ["--inspect"]) {Inspector.Run();return;}
         if(args is ["--worker"]) {Worker.MainLoop();return;}
         ApplicationConfiguration.Initialize();
         if(Slots.Portable&&args.Length!=0)return;
@@ -166,9 +167,14 @@ sealed partial class MainForm : Form {
                     initialized=true;
                     await Begin();
                     break;
+                case "inspect":
+                    await Inspect(m.GetProperty("mode").GetString()??"",m.GetProperty("request").GetInt32());
+                    break;
+                case "closeInspector": inspector?.Cancel();break;
                 case "updateChoice" when choice!=null:
                     choice.TrySetResult(m.GetProperty("accept").GetBoolean());break;
                 case "updateCheck" when !Slots.Portable&&initialized&&!booting&&!busy&&!checking&&LocalOnly:
+                    inspector?.Cancel();
                     Slots.Store(Slots.FileAt("auto"),m.GetProperty("automatic").GetBoolean()?"yes":"no");
                     await CheckUpdates(true);break;
                 case "manual" when initialized&&!busy:
@@ -183,6 +189,7 @@ sealed partial class MainForm : Form {
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mdsched.exe")){UseShellExecute=true})?.Dispose();
                     break;
                 case "start" when initialized&&!busy&&!submitted&&!checking&&!booting:
+                    inspector?.Cancel();
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
                     if(plan==null||(BuyerGpu&&plan!=SellerPlan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
@@ -192,13 +199,13 @@ sealed partial class MainForm : Form {
                         (launch.Ticket!=null&&(assignment==null||plan.Kind!=assignment.Kind||(plan.Kind!="gpu"&&plan.Seconds!=assignment.Seconds)||!m.GetProperty("share").GetBoolean())))
                         throw new Stop("Параметры задания не совпали.");
                     busy=true;saved=null;returnLink=null;
-                    try {await Run(plan);} finally {busy=false;}
+                    try {if(await DrainInspector())await Run(plan); else Send(new{type="cancelled"});} finally {busy=false;}
                     break;
                 case "choose" when worker!=null&&waiting:
                     waiting=false;
                     worker.StandardInput.WriteLine(m.GetProperty("index").GetInt32());
                     break;
-                case "cancel": StopWorker();currentLog?.Interrupt("cancelled"); break;
+                case "cancel": inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
                 case "copyReturn" when returnLink!=null:
                     Clipboard.SetText(returnLink);
                     Send(new{type="transfer",state="copied"});break;

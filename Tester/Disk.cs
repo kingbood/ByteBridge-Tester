@@ -77,7 +77,7 @@ internal sealed partial class Worker {
                 ?"Лимит 60 минут. Сохранены результаты прочитанных участков. Полный цикл не подтверждён."
                 :"Достигнут лимит времени проверки накопителя.");
         }
-        void Monitor(string phase,bool force=false,double? rate=null) {
+        void Monitor(string phase,bool force=false,DiskReadProfile? reading=null) {
             Deadline();
             if(!force&&timer.Elapsed.TotalSeconds-last<1) return;
             Power();
@@ -112,12 +112,21 @@ internal sealed partial class Worker {
                 Record("uncorrectable",Attr(SmartAttributeType.UncorrectableSectorCount));
                 Record("readErrorRateRaw",Attr(SmartAttributeType.ReadErrorRate));
             }
+            // Only interpret C7 when the toolkit recognises its meaning for
+            // this model, and the OS confirms an ATA or SATA connection.
+            ulong? crc=null;
+            if(!disk.IsNVMe&&disk.BusType is StorageBusType.BusTypeSata or StorageBusType.BusTypeAta)
+                crc=smart.SmartAttributes.FirstOrDefault(a=>a?.Info?.Type==SmartAttributeType.CRCErrorCount
+                    &&a.Attribute.ID==0xC7)?.Attribute.RawValueULong;
+            SmartHistory.Observe(r.Results,crc,
+                disk.IsNVMe?Attr(SmartAttributeType.WarningCompositeTemperatureTime):null,
+                disk.IsNVMe?Attr(SmartAttributeType.CriticalCompositeTemperatureTime):null);
             // Some ATA devices report 0 on loss of the sensor while the toolkit retains
             // the last converted reading. Require a temperature in the fresh payload too.
             bool hasTemp=disk.IsNVMe?Attr(SmartAttributeType.CompositeTemperature)>0:
                 smart.SmartAttributes.Any(a=>a?.Info?.Type is SmartAttributeType.Temperature or SmartAttributeType.AirflowTemperature
                     &&a.Attribute.ID is 0xC2 or 0xBE or 0xF3&&a.Attribute.RawValue[0]>0);
-            var s=new Sample(r.Elapsed,phase,hasTemp?smart.Temperature:null,Rate:rate);
+            var s=new Sample(r.Elapsed,phase,hasTemp?smart.Temperature:null,Rate:reading?.TakeIntervalRate());
             if(s.Temp==null) r.Miss("Температура накопителя");
             r.Samples.Add(s);r.Results["smartSamples"]=r.Samples.Count;
             Send(new{type="sample",sample=s,counters=r.Results,r.Passes});
@@ -160,10 +169,10 @@ internal sealed partial class Worker {
         } else if(ssd) r.Miss(r.Plan.Extended?"Расширенный режим только для чтения":"Запись SSD отключена пользователем");
         string phase=r.Plan.Extended?"extended":"read";
         Phase(phase);
-        ReadDisk(disk,limit,(force,rate)=>Monitor(phase,force,rate));
+        ReadDisk(disk,limit,(force,reading)=>Monitor(phase,force,reading));
     }
 
-    unsafe void ReadDisk(DiskInfoToolkit.Storage disk,double limit,Action<bool,double?> monitor) {
+    unsafe void ReadDisk(DiskInfoToolkit.Storage disk,double limit,Action<bool,DiskReadProfile?> monitor) {
         bool extended=r.Plan.Extended;
         if(!extended) r.Miss("Проверка всей поверхности и всех повреждённых секторов");
         else r.Miss("Скрытые и резервные блоки накопителя, сверка содержимого с эталоном");
@@ -188,10 +197,10 @@ internal sealed partial class Worker {
         if(ptr==null) throw new OutOfMemoryException();
         bool failed=false;
         try {
-            monitor(true,null);
+            monitor(true,profile);
             double debtMs=0;
             while(!profile.Complete) {
-                monitor(false,profile.Rate);
+                monitor(false,profile);
                 var (offset,count)=profile.Next();
                 long start=Stopwatch.GetTimestamp();
                 bool ok=SetFilePointerEx(h,offset,out long pos,0);
@@ -222,7 +231,7 @@ internal sealed partial class Worker {
                     debtMs=Math.Max(0,debtMs-Stopwatch.GetElapsedTime(pause).TotalMilliseconds);
                 }
             }
-            monitor(true,profile.Rate);
+            monitor(true,profile);
         } finally {
             CryptographicOperations.ZeroMemory(new Span<byte>(ptr,MiB));
             NativeMemory.AlignedFree(ptr);

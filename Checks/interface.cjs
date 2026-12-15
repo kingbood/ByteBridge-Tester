@@ -71,7 +71,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  await n.waitForSelector('#allowTest')
  assert(await n.isHidden('#memoryDiagnostic'))
  await n.waitForSelector('.tour-cloud',{state:'detached'})
- assert.equal(await n.locator('canvas').getAttribute('data-quality'),'reduced')
+ assert.equal(await n.locator('#picture canvas').getAttribute('data-quality'),'reduced')
  assert(await n.isDisabled('#dialogActions .primary'))
  await n.check('#allowTest');assert(await n.isDisabled('#dialogActions .primary'))
  await n.check('#allowSend');await n.click('#dialogActions .primary')

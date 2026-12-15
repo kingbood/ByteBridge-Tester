@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
 
 namespace ByteBridge;
 
@@ -126,8 +125,10 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         void Memory(string? phase) {
             bool checking=gpu.Verifying;
             uint errors=gpu.MemoryStep();
-            if(checking) {
+            if(checking||errors!=0) {
                 report.Results["vramHostWords"]=gpu.HostWords;
+                report.Results["vramHostCoverageKiB"]=gpu.HostCoverageKiB;
+                report.Results["vramRetentionRounds"]=gpu.RetentionRounds;
                 if(errors!=0) report.Field("VRAM · место расхождения",gpu.MemoryFailure);
                 Verify("vramErrors",errors,"VRAM");
             }
@@ -195,44 +196,9 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         report.Results["checkedGflops"]=Math.Round(dispatches*OpenCl.OpsPerDispatch/time/1e9,2);
     }
     public void Cpu(Func<Sample> read, double limit) {
-        int n=Math.Clamp(Environment.ProcessorCount-1,1,32);
-        var blocks=Enumerable.Range(0,n).Select(Patterns.Block).ToArray();
-        var hashes=blocks.Select(b=>SHA256.HashData(b)).ToArray();
-        // Independent double reference for binary32 results, generated once.
-        var expected=Patterns.Reference(0);
-        long bytes=0;
-        double time=0;
-        report.Results["workers"]=n;
-        Run(read,limit,t=>t<30?"ramp":t<report.Plan.Seconds*.8?"stress":"bench",t=>{
-            int errors=0,floatErrors=0,integerErrors=0;
-            var st=Stopwatch.GetTimestamp();
-            Parallel.For(0,n,new ParallelOptions{MaxDegreeOfParallelism=n},i=>{
-                for(int lane=0;lane<64;lane++) {
-                    if(!CpuIntegers.Verify((ulong)((report.Passes/4+i)*64+lane))) Interlocked.Increment(ref integerErrors);
-                    int x=(int)((report.Passes/4+i+lane)&255);
-                    float value=1+x/1024f;
-                    for(int step=0;step<256;step++)value=MathF.FusedMultiplyAdd(value,1.0009765625f,0.0009765625f);
-                    if(value!=expected[x])Interlocked.Increment(ref floatErrors);
-                }
-                Span<byte> digest=stackalloc byte[32];
-                for(int j=0;j<4;j++) {
-                    SHA256.HashData(blocks[i],digest);
-                    if(!digest.SequenceEqual(hashes[i])) Interlocked.Increment(ref errors);
-                }
-            });
-            report.Results["shaErrors"]=errors;
-            report.Results["cpuFloatErrors"]=floatErrors;
-            report.Results["cpuFloatChecks"]=(report.Passes/4+n)*64;
-            report.Results["cpuIntegerChecks"]=(report.Passes/4+n)*64;
-            report.Results["cpuIntegerErrors"]=integerErrors;
-            report.AssertCorrect(errors+floatErrors+integerErrors,"SHA-256, FP32 и целые числа · ");
-            var delta=Math.Max(Stopwatch.GetElapsedTime(st).TotalSeconds,.000001);
-            report.Passes+=n*4;
-            if(t>=report.Plan.Seconds*.8) {time+=delta;bytes+=n*4*blocks[0].Length;}
-            return Math.Round(n*2/delta,2);
-        });
-        if(time==0) throw new Stop("Нет измерений SHA-256.");
-        report.Results["sha256MiBs"]=Math.Round(bytes/time/1048576,2);
+        var cycle=new CpuCycle(report);
+        Run(read,limit,cycle.Phase,cycle.Step);
+        cycle.Finish();
     }
     internal static int RamBuffer(long physical,long commit,bool gentle) {
         GpuMemoryBudget.Check(physical,commit,true);
@@ -250,31 +216,16 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         report.Results["bufferMiB"]=mib;
         report.Results["ramPatterns"]=12;
         var buffer=GC.AllocateUninitializedArray<uint>(mib*262144);
-        int start=0; uint pass=0;
-        bool verify=false;
-        Run(read,Math.Min(70,Guard.Limit("ram")),_=>verify?"verify":"fill",t=>{
+        var sweep=new RamSweep(gentle);
+        Run(read,Math.Min(70,Guard.Limit("ram")),_=>sweep.Filling?"fill":"verify",t=>{
             var now=available();
             GpuMemoryBudget.Check(now.physical,now.commit);
-            var slice=buffer.AsSpan(start,Math.Min(262144,buffer.Length-start));
             var stamp=Stopwatch.GetTimestamp();
-            if(verify) {
-                var errors=Patterns.Verify(slice,(uint)start,pass);
-                report.Results["ramErrors"]=errors;
-                report.AssertCorrect(errors,"ОЗУ · ");
-            }
-            else Patterns.Fill(slice,(uint)start,pass);
-            if((start+=slice.Length)==buffer.Length) {
-                start=0;
-                if(verify) {
-                    report.Passes=++pass;
-                    report.Results["ramVerifiedMiB"]=report.Passes*mib;
-                }
-                if(gentle&&pass>=8) throw new Stop("Проверены восемь шаблонов на малой выборке. Без температуры CPU полный тест ОЗУ недоступен.");
-                verify=!verify;
-            }
+            sweep.Step(buffer,report);
+            if(gentle&&sweep.Passes>=8) throw new Stop("Проверены восемь шаблонов на малой выборке. Без температуры CPU полный тест ОЗУ недоступен.");
             return Math.Round(1/Math.Max(.000001,Stopwatch.GetElapsedTime(stamp).TotalSeconds),2);
         },gentle);
-        if(pass<12) throw new Stop("Не все 12 шаблонов ОЗУ проверены.");
+        if(sweep.Passes<12) throw new Stop("Не все 12 шаблонов ОЗУ проверены.");
         if(gentle) throw new Stop("Проверена только малая выборка ОЗУ без интенсивной нагрузки. Термодатчик CPU недоступен.");
     }
 }

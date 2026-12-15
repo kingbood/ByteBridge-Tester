@@ -60,6 +60,14 @@ public sealed class PagesJob {
     static readonly string[] Groups=["Устройства PCI / PCIe","Контроллеры SATA","USB","Сеть","Аудио"];
     static bool PublicField(string k)=>Fields.Contains(k)||Groups.Any(g=>k==g||k==g+" · устройств")
         ||Regex.IsMatch(k,@"\A(Модуль [0-9]+|(Настроено|Паспортная скорость) [0-9]+, MT/s|SPD [0-9]+ · [^, ]{1,24}, нс)\z");
+    // Drop optional descriptions first. Preserve the comparison keys used by
+    // identity.js, especially the GPU fingerprint source (UUID vs board ID).
+    static int Priority(string name)=>name switch {
+        "SMART" or "BIOS" or "Опрошено устройств PnP" or "VRAM, МиБ" or "ОЗУ, МиБ" or "Интерфейс"=>-2,
+        "Источник отпечатка" or "PCI ID" or "VBIOS" or "Тип видеопамяти" or "Ядра" or "Потоки" or
+            "Модулей" or "Ревизия" or "Ёмкость, байт" or "Прошивка"=>-1,
+        _=>Groups.Contains(name)?3:name.StartsWith("SPD ")?2:Fields.Contains(name)?0:1
+    };
     static byte[] Pack(byte[] bytes) {
         using var buffer=new MemoryStream();
         using(var gzip=new GZipStream(buffer,CompressionLevel.Optimal,true))gzip.Write(bytes);
@@ -81,12 +89,16 @@ public sealed class PagesJob {
                     peaks[k]=Math.Max(peaks.GetValueOrDefault(k,double.MinValue),Math.Round(n,2));
             }
         }
-        var values=r.GetProperty("results").EnumerateObject().Where(x=>x.Value.ValueKind==JsonValueKind.Number)
+        // Only totals cross over for the extended checks. Worker IDs and exact
+        // offsets are useful locally but unnecessary in the public comparison.
+        var values=r.GetProperty("results").EnumerateObject()
+            .Where(x=>x.Value.ValueKind==JsonValueKind.Number&&x.Name is not
+                ("readWorstOffset" or "ramFaultOffset" or "ramFaultBits" or "ramFaultPattern" or "cpuFaultWorker" or "cpuFaultElement"))
             .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "readCoveragePct" or "dxActiveSec"?6:2));
         var packed=Metrics.Select(k=>values.Remove(k,out var n)?(double?)n:null).ToArray();
         Array.Resize(ref packed,Array.FindLastIndex(packed,n=>n.HasValue)+1);
         var facts=r.GetProperty("facts").EnumerateObject().Where(p=>PublicField(p.Name))
-            .OrderBy(p=>p.Name is "SMART" or "BIOS" or "Опрошено устройств PnP" or "VRAM, МиБ" or "ОЗУ, МиБ" or "Интерфейс"?-1:Groups.Contains(p.Name)?3:p.Name.StartsWith("SPD ")?2:Fields.Contains(p.Name)?0:1)
+            .OrderBy(p=>Priority(p.Name))
             .ToDictionary(p=>p.Name,p=>Trim(p.Value.GetString(),156));
         var absent=r.GetProperty("missing").EnumerateArray().Select(p=>Trim(p.GetString(),140)).ToList();
         var missingCount=absent.Count;

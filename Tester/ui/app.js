@@ -29,7 +29,7 @@ const icon=(name,size=19)=>`<svg width="${size}" height="${size}" viewBox="0 0 2
 const esc=value=>String(value??'—').replace(/[<>&"']/g,s=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[s])
 const profiles={
  gpu:['Видеокарта','видеокарты','Графический процессор',['Определение и проба OpenCL','VRAM до прогрева','Вычисления OpenCL','Рендеринг DirectX 11','VRAM после прогрева','Бенчмарк OpenCL'],'OpenCL · DirectX 11'],
- cpu:['Процессор','процессора','Центральный процессор',['Определение процессора','Плавный прогрев','FP32 и целые числа','Бенчмарк SHA-256','Формирование отчёта'],'Intel / AMD · x64'],
+ cpu:['Процессор','процессора','Центральный процессор',['Определение процессора','Плавный прогрев','FP32, FP64 и целые числа','Бенчмарк SHA-256','Формирование отчёта'],'Intel / AMD · x64'],
  ram:['Оперативная память','оперативной памяти','Оперативная память',['Поиск модулей','Запись и сверка шаблонов','Формирование отчёта'],'Модули и доступная ОЗУ'],
  ssd:['SSD','SSD','Твердотельный накопитель',['Определение SSD','Чтение SMART','Выборочное чтение','Формирование отчёта'],'SATA / NVMe'],
  hdd:['HDD','HDD','Жёсткий диск',['Определение HDD','Чтение SMART','Выборочное чтение','Формирование отчёта'],'Только чтение'],
@@ -37,6 +37,12 @@ const profiles={
 }
 const keys={temp:['Температура','°C','#ed7946','temp'],hotspot:['Hotspot','°C','#ed7946','temp'],load:['Загрузка','%','#2b81de','load'],mhz:['Частота ядра','МГц','#8262de','mhz'],watts:['Мощность','Вт','#0ca78e','watts'],rpm:['Вентилятор','об/мин','#5685ce','load'],memoryMhz:['Частота памяти','МГц','#7654d9','mhz'],memoryC:['Память','°C','#ed7946','temp'],rate:['Скорость','МиБ/с','#2795aa','mhz'],sec:['Время','с','#7493ab','time'],passes:['Проходы','','#427ed6','check'],errors:['Ошибки','','#e58638','help']}
 const labels={
+  cpuFp64Checks:'Элементов матрицы FP64 сверено',cpuFp64Errors:'Ошибки матрицы FP64',cpuFaultWorker:'Номер задания CPU',cpuFaultElement:'Элемент с расхождением',
+  ramInversions:'Циклы инверсии ОЗУ',ramRestoredMiB:'Проверено после восстановления, МиБ',ramFaultOffset:'Смещение ошибки в буфере, байт',ramFaultBits:'Битов с расхождением',ramFaultPattern:'Шаблон при ошибке',
+  vramRetentionRounds:'Проверки удержания VRAM',vramHostCoverageKiB:'Уникальные участки VRAM, сверенные на CPU, КиБ',
+  gpuComputeUnits:'Вычислительные блоки OpenCL',gpuPcieMaxGen:'Максимум PCIe · поколение',gpuPcieMaxWidth:'Максимум PCIe · линии',gpuMemoryBusyPeakPct:'Активность контроллера памяти · пик, %',gpuCorePeakMv:'Пиковое напряжение GPU, мВ',
+  readOps:'Операции чтения',readIOPS:'Операций в секунду активного чтения',readMeanMs:'Средняя задержка, мс',readP50Ms:'Медиана задержки, мс',readP95Ms:'Задержка P95, мс',readP99Ms:'Задержка P99, мс',readWorstOffset:'Смещение самого долгого чтения, байт',
+  sataCrcRaw:'Ошибки передачи SATA за всё время',nvmeWarningMinutes:'Выше порога предупреждения NVMe, мин',nvmeCriticalMinutes:'Критический нагрев NVMe, мин',
   sceneFrames:"Отрисовано кадров",sceneFps:"Последнее окно, FPS",sceneAvg:"Средняя скорость, FPS",sceneMin:"Минимум, FPS",sceneMax:"Максимум, FPS",sceneMs:"Время кадра в последнем окне, мс",sceneElapsed:"Время серии 3D, с",gpuUsedMiB:"Занято VRAM, МиБ",gpuTotalMiB:"Объём VRAM, МиБ",gpuLimitW:"Лимит мощности, Вт",fan0Pct:"Вентилятор 0, %",fan1Pct:"Вентилятор 1, %",fan0Rpm:"Вентилятор 0, об/мин",fan1Rpm:"Вентилятор 1, об/мин",
   wheaEvents:'Предупреждения и ошибки WHEA',displayResets:'Сбросы видеодрайвера',diskEvents:'Ошибки и повторы операций диска',
   dxPairMismatch:'Различий между кадрами',dxInvalidA:'Нарушений в A',dxInvalidB:'Нарушений в B',dxRuleMismatch:'Точек с нарушением правил',dxSceneId:'Номер сцены',dxX:'Координата X',dxY:'Координата Y',
@@ -180,13 +186,15 @@ function render(){
  document.body.classList.toggle('dxScene',in3d)
  if(!in3d){$('dxLive').hidden=true;$('dxLive').removeAttribute('src')}
  const secs=(end?result?.elapsed:null)??last?.sec??0
+ $('systemInfo').hidden=!local()||run
+ $('history').hidden=demo||kind==='mb'||!samples.length
  $('watch').disabled=run
  $('manual').disabled=$('logs').disabled=run
  $('dxDiagnostic').hidden=!(local()&&kind==='gpu'&&state==='idle')
  $('memoryDiagnostic').hidden=!(local()&&kind==='ram'&&state==='idle')
  $('safety').innerHTML=icon('shield',17)+(kind==='mb'?'Программа не меняет настройки BIOS.':extended()?'Без записи. За час может быть прочитана только часть диска.':kind==='hdd'?'Без записи на диск. Тест охватывает только выборку секторов.':kind==='ssd'?'Пробная запись включается только с вашего согласия.':kind==='ram'?'Тест охватывает только выделенную память.':'Контроль температуры и автоматическая остановка нагрузки.')
  document.body.classList.toggle('running',run)
- scene.update(paused||in3d,run,last?.load)
+ scene.update(paused||in3d||$('inspector').open,run,last?.load)
  $('tabs').querySelectorAll('button').forEach(b=>b.disabled=locked||run)
  if($('duration'))$('duration').disabled=run||end
  let percent=pass?100:seconds?Math.min(99,Math.floor(secs/seconds*100)):run?25:0
@@ -391,13 +399,13 @@ function stageEvidence(r){
  }
  const model=r.model?{'Модель':r.model}:{}
  if(kind==='gpu'){
-   stage('Определение и проба OpenCL','gpuPreflightErrors availableRamMiB availableCommitMiB',r.model&&x.gpuPreflightErrors===0,x.gpuPreflightErrors>0,'','Пробное вычисление сверяется с эталоном до основной нагрузки.',model)
+   stage('Определение и проба OpenCL','gpuPreflightErrors gpuComputeUnits gpuPcieMaxGen gpuPcieMaxWidth availableRamMiB availableCommitMiB',r.model&&x.gpuPreflightErrors===0,x.gpuPreflightErrors>0,'','Пробное вычисление сверяется с эталоном до основной нагрузки.',model)
    const vram=warm=>{
      const key=warm?'vramWarmRounds':'vramInitialRounds'
      const rounds=x[key]
      const failure=x.vramErrors>0&&(warm?hasPhase('warmVram')||hasPhase('bench'):!hasPhase('warmVram')&&!hasPhase('bench'))
      const timing=warm?'warmVramSec':'vramSec'
-     const data=rounds!=null||x[timing]>0||failure?' vramBufferMiB vramSegments vramPatterns vramHostWords vramErrors':''
+     const data=rounds!=null||x[timing]>0||failure?' vramBufferMiB vramSegments vramPatterns vramHostWords vramRetentionRounds vramHostCoverageKiB vramErrors':''
      stage(warm?'VRAM после прогрева':'VRAM до прогрева',key+' '+timing+data,
        rounds>=12&&x.vramPatterns===12&&x.vramHostWords>0&&x.vramErrors!=null,failure,
        rounds==null?'':counted(rounds,'проход','прохода','проходов'),
@@ -408,7 +416,7 @@ function stageEvidence(r){
      x.integerRuns>0&&x.integerErrors===0&&x.computeErrors===0&&(complete||hasPhase('render')),
      x.computeErrors>0||x.integerErrors>0,'','Сверяются операции FP32 и целые числа. Счётчики вычислений включают бенчмарк.')
    const minimum=Math.ceil(Math.min(60,(r.plan?.seconds??seconds)/8))
-   stage('Рендеринг DirectX 11','renderSec dxLoad dxCoolingSamples dxMaxIterations sceneFrames sceneAvg sceneMin sceneMax sceneMs dxActiveSec dxFrames dxPixels dxErrors dxFps dxHresult'+(x.dxFrames!=null?' dxWidth dxHeight':''),
+   stage('Рендеринг DirectX 11','renderSec dxLoad dxCoolingSamples dxMaxIterations gpuMemoryBusyPeakPct gpuCorePeakMv sceneFrames sceneAvg sceneMin sceneMax sceneMs dxActiveSec dxFrames dxPixels dxErrors dxFps dxHresult'+(x.dxFrames!=null?' dxWidth dxHeight':''),
      x.dxFrames>=minimum&&x.dxPixels===x.dxFrames*(x.dxWidth??640)*(x.dxHeight??360)&&x.dxErrors===0&&x.dxActiveSec>0&&(complete||hasPhase('warmVram')),
      x.dxErrors>0||x.dxHresult!=null,x.dxFrames==null?'':counted(x.dxFrames,'пара','пары','пар'),
      'Два кадра одной сцены сравниваются попиксельно. Минимум '+minimum+' пар. Скорость включает сверку. Во время чтения кадров, сравнения на процессоре и пауз для охлаждения загрузка GPU может снижаться. Повторяемый дефект в обоих кадрах может остаться незамеченным.',
@@ -421,12 +429,12 @@ function stageEvidence(r){
  stage(profiles[kind][3][0],'',!!r.model,false,'','',model)
  if(kind==='cpu'){
    stage('Плавный прогрев','rampSec workers idleC stopC',hasPhase('ramp')&&hasPhase('stress'))
-   stage('FP32 и целые числа','stressSec cpuFloatChecks cpuFloatErrors cpuIntegerChecks cpuIntegerErrors stressLoad stressMhz stressWatts',
-     x.cpuFloatChecks>0&&x.cpuFloatErrors===0&&x.cpuIntegerChecks>0&&x.cpuIntegerErrors===0&&hasPhase('bench'),
-     x.cpuFloatErrors>0||x.cpuIntegerErrors>0,'','Счётчики сверок включают все этапы нагрузки.')
+   stage(x.cpuFp64Checks!=null?'FP32, FP64 и целые числа':'FP32 и целые числа','stressSec cpuFp64Checks cpuFp64Errors cpuFaultWorker cpuFaultElement cpuFloatChecks cpuFloatErrors cpuIntegerChecks cpuIntegerErrors stressLoad stressMhz stressWatts',
+     (x.cpuFp64Checks==null||(x.cpuFp64Checks>0&&x.cpuFp64Errors===0))&&x.cpuFloatChecks>0&&x.cpuFloatErrors===0&&x.cpuIntegerChecks>0&&x.cpuIntegerErrors===0&&hasPhase('bench'),
+     x.cpuFp64Errors>0||x.cpuFloatErrors>0||x.cpuIntegerErrors>0,'','Счётчики сверок включают все этапы нагрузки.')
    stage('Бенчмарк SHA-256','benchSec sha256MiBs shaErrors',x.sha256MiBs>0&&x.shaErrors===0,x.shaErrors>0)
  }else if(kind==='ram'){
-   stage('Запись и сверка ОЗУ','bufferMiB ramPatterns ramVerifiedMiB ramErrors fillSec verifySec availableRamMiB availableCommitMiB',
+   stage('Запись и сверка ОЗУ','bufferMiB ramPatterns ramVerifiedMiB ramInversions ramRestoredMiB ramFaultOffset ramFaultBits ramFaultPattern ramErrors fillSec verifySec availableRamMiB availableCommitMiB',
      complete&&r.passes>=12&&x.ramErrors===0&&x.ramVerifiedMiB>0,x.ramErrors>0,x.bufferMiB?display(x.bufferMiB)+' МиБ':'',
      'Буфер показывает размер выборки за проход. Повторная сверка тех же адресов увеличивает суммарный объём. Сбой нельзя приписать конкретной планке.',
      r.passes?{'Полных проходов':r.passes}:{})
@@ -440,14 +448,14 @@ function stageEvidence(r){
  }else if(disk()){
    const bad=['criticalWarning','mediaErrors','pending','reallocated','uncorrectable'].some(k=>x[k]>0)||
      x.percentageUsed>=100||x.availableSpare<x.spareThreshold
-   stage('SMART','smartSamples powerOnHours powerCycles percentageUsed hostWritesGiB criticalWarning mediaErrors availableSpare spareThreshold unsafeShutdowns pending reallocated uncorrectable readErrorRateRaw',
+   stage('SMART','smartSamples sataCrcRaw nvmeWarningMinutes nvmeCriticalMinutes powerOnHours powerCycles percentageUsed hostWritesGiB criticalWarning mediaErrors availableSpare spareThreshold unsafeShutdowns pending reallocated uncorrectable readErrorRateRaw',
      x.smartSamples>0&&(complete||hasPhase('read')||hasPhase('write')||hasPhase('extended')),bad,'',
      'Набор SMART зависит от контроллера и прошивки.',facts.SMART?{SMART:facts.SMART}:{})
    if(write)stage('Запись и сверка файла','writtenMiB writeMiBs fileReadMiBs',x.writtenMiB===64&&x.fileReadMiBs>0,
      r.errors>0&&x.fileReadMiBs==null,'','Скорость повторного чтения файла может зависеть от кэша Windows.')
    const seq=extended()
    stage(seq?'Последовательное чтение':'Выборочное чтение',
-     (seq?'extendedComplete extendedMiB extendedReadMiBs':'sampleMiB sampleReadMiBs')+' readCoveragePct readMaxMs slowReads readErrors readFailureOffset',
+     (seq?'extendedComplete extendedMiB extendedReadMiBs':'sampleMiB sampleReadMiBs')+' readCoveragePct readOps readIOPS readMeanMs readP50Ms readP95Ms readP99Ms readWorstOffset readMaxMs slowReads readErrors readFailureOffset',
      complete&&x.readErrors===0&&(seq?x.extendedComplete===1:x.sampleMiB>0),
      x.readErrors>0||x.readFailureOffset!=null,x.readCoveragePct==null?'':reading('readCoveragePct',x.readCoveragePct)+' %',
      'Указана доля доступных логических адресов диска. Долгое чтение само по себе не доказывает неисправность.'+
@@ -594,9 +602,9 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.0.1')+' · Windows 10 и 11 x64</b></p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.1.0')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>В локальном режиме выберите категорию. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
- modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.0.1')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.1.0')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
  <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{
@@ -646,8 +654,12 @@ function enter(){
  setup(conf.kind||sample?.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'),sample)
  if(locked&&!demo)consent()
 }
+$('systemInfo').onclick=()=>InspectorUI.open()
+$('history').onclick=()=>InspectorUI.history(samples)
 function receive(m){
+ if(['done','problem','cancelled'].includes(m.type))InspectorUI.close()
  switch(m.type) {
+  case 'inspection':InspectorUI.packet(m);break
   case 'preview':
    if(document.body.classList.contains('dxScene')&&state==='running'){
      $('dxLive').src='data:image/png;base64,'+m.png
@@ -688,7 +700,7 @@ function receive(m){
   case 'phase':idx=phaseIndex(m.phase);render();break
   case 'sample':
    gpuStats=m.counters||{};samples.push(m.sample);idx=phaseIndex(m.sample.phase)
-   render();break
+   render();InspectorUI.sample(m.sample);break
   case 'done':
    if(dialog.open)dialog.close()
    comparisonCard=null;result=m.report;state='done';samples=result.samples||[];device=result
@@ -716,6 +728,6 @@ function receive(m){
    modal('Проверка недоступна','<p>'+esc(m.reason)+'</p><p>'+helpLink(BBRecovery.resolve(m))+'</p>');break
  }
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dialog.open&&state==='running')cancel()})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dialog.open&&!$('inspector').open&&state==='running')cancel()})
 if(host){host.addEventListener('message',e=>receive(e.data));send('ready')}
 else receive({type:'init',options:{gpu:[1200,1800],cpu:[900,120,300,600],ram:[900,300,600],ssd:[60],hdd:[120],mb:[0]}})

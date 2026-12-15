@@ -1,0 +1,27 @@
+// Exercise the actual Windows read-only mode. Never start a stress worker.
+const {spawnSync}=require('node:child_process')
+const path=require('node:path')
+const assert=require('node:assert/strict')
+const executable=path.resolve(process.argv[2]||'out/app/ByteBridge.exe')
+function run(input){
+  const child=spawnSync(executable,['--inspect'],{input,encoding:'utf8',timeout:30000,windowsHide:true})
+  if(child.error)throw child.error
+  assert.equal(child.status,0)
+  return child.stdout.trim().split(/\r?\n/).filter(Boolean).map(s=>JSON.parse(s))
+}
+const [summary]=run('overview\n')
+assert.ok(summary.facts?.['Система · ОС'])
+assert.ok(summary.facts['Процессор · Производитель'])
+assert.ok(summary.facts['ОЗУ · Видит Windows'])
+assert.ok(!Object.keys(summary.facts).some(k=>/серийный|serial|uuid/i.test(k)))
+const ticks=run('sensors\nnext\n')
+assert.equal(ticks.length,2)
+assert.ok(ticks[1].sec>=ticks[0].sec)
+for(const tick of ticks){
+  assert.ok(tick.rows?.some(r=>r.id==='ram-used'&&r.value>=0&&r.value<=100))
+  assert.ok(tick.rows.length<=256)
+  assert.ok(tick.rows.every(r=>r.source&&r.label&&r.id&&r.unit&&Number.isFinite(r.value)))
+  assert.equal(tick.facts,undefined)
+}
+assert.equal(run('invalid\n').length,0)
+console.log('Windows inventory, sensor polling and shutdown passed.')

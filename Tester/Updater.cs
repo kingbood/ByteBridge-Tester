@@ -142,6 +142,7 @@ sealed partial class MainForm {
         bool leaving=false;
         var ct=updateCancel.Token;
         try{
+            if(manual&&!await DrainInspector())return false;
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             using var request=new HttpRequestMessage(HttpMethod.Get,"stable.json");

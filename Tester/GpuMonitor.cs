@@ -7,6 +7,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
     readonly ThermalWatch watch=new(report);
     readonly ThrottleMonitor throttle=new(report);
     readonly DriverReasons driver=new(gpu);
+    readonly HashSet<string> loadSources=[];
 
     public Sample Read() {
         watch.Begin();
@@ -48,12 +49,24 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
             Update($"fan{i}Pct",ml.FanPct(i));
             Update($"fan{i}Rpm",ThermalWatch.Metric(sensors.Where(x=>x.Index==i),SensorType.Fan,_=>true,30000));
         }
+        var usage=ml.Utilization();
+        var coreLoad=usage.Core??Measure(SensorType.Load,"GPU Core",100);
+        var load=coreLoad??Measure(SensorType.Load,"GPU Render/Compute",100);
+        if(load!=null) {
+            var source=usage.Core!=null?"NVML":coreLoad!=null?"LibreHardwareMonitor · GPU Core":"LibreHardwareMonitor · Render/Compute";
+            loadSources.Add(source);
+            report.Field("Источник загрузки GPU",string.Join(" + ",loadSources));
+        }
+        // LHM's "GPU Memory" may refer to allocated space. Only the explicit
+        // memory controller channel is comparable with NVML memory utilization.
+        GraphicsInfo.RecordPeaks(report,usage.Memory??Measure(SensorType.Load,"GPU Memory Controller",100),
+            Measure(SensorType.Voltage,"GPU Core Voltage",2.5)??Measure(SensorType.Voltage,"GPU Core",2.5));
         return new(0,"",temp,hot,memory,
             ml.Clock(0)??Measure(SensorType.Clock,"GPU Core",30000),
             ml.Clock(2)??Measure(SensorType.Clock,"GPU Memory",100000)??windows.MemoryMhz,
             ml.Watts()??Measure(SensorType.Power,"GPU Total",3000)??Measure(SensorType.Power,"GPU Package",3000)
                 ??Measure(SensorType.Power,"GPU Power",3000)??Measure(SensorType.Power,"GPU PPT",3000)??Measure(SensorType.Power,"GPU Core",3000),
             ThermalWatch.Metric(sensors,SensorType.Fan,_=>true,30000)??windows.Rpm,
-            ml.Utilization()??Measure(SensorType.Load,"GPU Core",100)??Measure(SensorType.Load,"GPU Render/Compute",100));
+            load);
     }
 }

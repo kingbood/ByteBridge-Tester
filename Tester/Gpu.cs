@@ -19,7 +19,8 @@ internal sealed partial class Worker {
         r.Field("OpenCL · драйвер",card.Driver);
         r.Field("PCI Vendor",card.Vendor.ToString("X4"));
         r.Field("Глобальная память OpenCL, МиБ",card.Bytes>>20);
-        var win=Optional("SELECT Name,PNPDeviceID,VideoMemoryType FROM Win32_VideoController")
+        var address=OpenCl.Describe(card,r);
+        var win=Optional("SELECT Name,PNPDeviceID,VideoMemoryType,DriverVersion FROM Win32_VideoController")
             .Where(x=>x.Get("PNPDeviceID").Contains($"VEN_{card.Vendor:X4}",StringComparison.OrdinalIgnoreCase)).ToArray();
         bool single=cards.Count(x=>x.Vendor==card.Vendor)==1 && win.Length==1;
         // LHM constructs its Intel GPU sensor group only with CPU discovery
@@ -34,9 +35,15 @@ internal sealed partial class Worker {
                 var bound=sensors.Where(h=>h.GetType().GetProperty("BusNumber")?.GetValue(h) is int bus&&bus==card.Bus).ToArray();
                 gpu=bound.Length==1?bound[0]:null;
             }
-            if(nv) ml.Bind(card.Bus);
+            if(nv) ml.Bind(card.Bus,address);
             WarmSensors(comp);
             string? pnp=single?win[0].Get("PNPDeviceID"):gpu?.DeviceId;
+            if(single) {
+                if(GraphicsInfo.PciDisagrees(pnp,ml.Pci)||GraphicsInfo.PciDisagrees(pnp,gpu?.DeviceId))
+                    throw new Stop("Данные PCI видеокарты и датчиков не совпадают. Нагрузка запрещена.",protection:true);
+                var version=win[0].Get("DriverVersion");
+                if(!string.IsNullOrEmpty(version))r.Field("Версия видеодрайвера Windows",version);
+            }
             string? bios=null, memoryType=null;
             long? mib=(long?)Peak(gpu?.Sensors??[],SensorType.SmallData,"GPU Memory Total");
             if(ml.Ready) {
@@ -61,6 +68,7 @@ internal sealed partial class Worker {
             r.Field("PCI ID",pci.Success?pci.Value:null);
             r.Field("VRAM, МиБ",!card.Shared&&mib>0?mib:null);
             if(card.Shared) r.Field("Память GPU","Общая с ОЗУ по данным OpenCL");
+            else if(mib>0)r.Field("Источник объёма видеопамяти",ml.Memory>0?"NVML":"LibreHardwareMonitor");
             r.Field("VBIOS",bios);
             r.Field("Тип видеопамяти",memoryType);
             if(string.IsNullOrEmpty(memoryType)||memoryType.Contains("WMI")) r.Miss("Точный стандарт GDDR / HBM");
