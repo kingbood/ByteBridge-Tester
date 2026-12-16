@@ -13,6 +13,12 @@ public sealed class PagesJob {
     public const string Site="https://kingbood.github.io/ByteBridge/";
     public string Id {get;}
     public bool Buyer {get;}
+    public bool History {get;private init;}
+    public static PagesJob ForHistory(string kind){
+        if(!Plan.Options.ContainsKey(kind))throw new ArgumentException(nameof(kind));
+        return new PagesJob(Guid.NewGuid().ToString("N"),kind,Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),false){History=true};
+    }
+    public string HistoryUrl=>History?Site+"#bb-history/"+Kind+"/"+Id+"/"+Convert.ToHexStringLower(key):throw new InvalidOperationException();
     public string Kind {get;}
     public Plan? SellerPlan {get;private init;}
     public int Seconds=>SellerPlan?.Seconds??Plan.Options[Kind][0];
@@ -85,7 +91,7 @@ public sealed class PagesJob {
     static readonly JsonSerializerOptions Compact=new(JsonSerializerDefaults.Web){Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping};
     public string ReturnLink(JsonElement r) {
         Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-        if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||plan.Scenario||plan.LocalSensors||
+        if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||plan.Scenario||(plan.LocalSensors&&!History)||
            plan.CpuProfile!=null||plan.CpuThreads!=0||(plan.Level==0&&Kind!="gpu"&&plan.Seconds!=Seconds)||(SellerPlan!=null&&plan!=SellerPlan)||(Buyer&&SellerPlan==null&&plan.Level!=0)||!plan.Valid())
             throw new Stop("Неверное задание.");
         var peaks=new Dictionary<string,double>();
@@ -106,7 +112,7 @@ public sealed class PagesJob {
         // when skipped (zero). Older sites reject unknown packed positions.
         var packed=Metrics.Select(k=>values.Remove(k,out var n)?(double?)n:null).ToArray();
         Array.Resize(ref packed,Array.FindLastIndex(packed,n=>n.HasValue)+1);
-        var facts=r.GetProperty("facts").EnumerateObject().Where(p=>PublicField(p.Name))
+        var facts=r.GetProperty("facts").EnumerateObject().Where(p=>PublicField(p.Name)&&(!History||p.Name!="Серийный номер платы"))
             .OrderBy(p=>Priority(p.Name))
             .ToDictionary(p=>p.Name,p=>Trim(p.Value.GetString(),156));
         var absent=r.GetProperty("missing").EnumerateArray().Select(p=>Trim(p.GetString(),140)).ToList();
@@ -143,7 +149,7 @@ public sealed class PagesJob {
         RandomNumberGenerator.Fill(packet.AsSpan(0,12));
         using var aes=new AesGcm(key,16);
         aes.Encrypt(packet.AsSpan(0,12),plain,packet.AsSpan(12,plain.Length),packet.AsSpan(12+plain.Length),
-            Encoding.ASCII.GetBytes((Buyer?"bb-order1/":"bb1/")+Id+"/"+Kind));
+            Encoding.ASCII.GetBytes((History?"bb-history1/":Buyer?"bb-order1/":"bb1/")+Id+"/"+Kind));
         return Site+"#bb-result/"+Id+"."+Convert.ToBase64String(packet).TrimEnd('=').Replace('+','-').Replace('/','_');
     }
 }

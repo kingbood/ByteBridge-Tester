@@ -131,7 +131,7 @@ sealed partial class MainForm {
         }
         booting=false;
         if(launch.Pages!=null)connection=ConnectTab(launch.Pages);
-        Send(new{type="init",sellerPlan=SellerPlan,suggestedMode,portable=Slots.Portable,updateStatus,build=Slots.Current,automatic=Slots.Auto,
+        Send(new{type="init",history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,suggestedMode,portable=Slots.Portable,updateStatus,build=Slots.Current,automatic=Slots.Auto,
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
             origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,

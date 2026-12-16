@@ -76,6 +76,8 @@ foreach(var kind in Plan.Options.Keys) {
     for(int i=0;i<60;i++)example.Miss(new string('ш',100)+i);
     example.Finish("incomplete",new string('я',200));
     var packet=JsonSerializer.SerializeToElement(example,Wire.Opt);
+    var archiveJob=PagesJob.ForHistory(kind);
+    Check(archiveJob.HistoryUrl.StartsWith(PagesJob.Site+"#bb-history/"+kind+"/")&&archiveJob.ReturnLink(packet).StartsWith(PagesJob.Site+"#bb-result/"+archiveJob.Id+"."),"standalone history handoff");
     string url=link.ReturnLink(packet);
     Check(url.Length<1900&&url.StartsWith(PagesJob.Site+"#bb-result/"+id+".")&&!url.Contains(secret),"bounded fragment");
     Check(url!=link.ReturnLink(packet),"random IV");

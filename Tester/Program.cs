@@ -210,6 +210,9 @@ sealed partial class MainForm : Form {
                         throw new Stop("Параметры задания не совпали.");
                     if(LocalOnly&&plan.Kind=="mb")plan=plan with{LocalSensors=true};
                     scenarioFile=null;scenarioReports.Clear();
+                    var previousHistory=historySend;historySend=null;previousHistory?.Cancel();
+                    archiveRequested=LocalOnly&&!Slots.Portable&&plan.Level>0&&!plan.DxProbe&&
+                        m.TryGetProperty("archive",out var archive)&&archive.ValueKind==JsonValueKind.True;
                     busy=true;saved=null;returnLink=null;
                     try {if(await DrainInspector())await Run(plan); else Send(new{type="cancelled"});} finally {busy=false;}
                     break;
@@ -218,6 +221,9 @@ sealed partial class MainForm : Form {
                     worker.StandardInput.WriteLine(m.GetProperty("index").GetInt32());
                     break;
                 case "cancel": scenarioCancel?.Cancel();inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
+                case "retryHistory" when LocalOnly&&!busy&&saved.HasValue&&archiveRequested&&historySend==null:
+                    _=SaveToHistory(saved.Value);
+                    break;
                 case "openProfile":
                     await OpenProfile(m.TryGetProperty("choose",out var pick)&&pick.ValueKind==JsonValueKind.True);
                     break;
@@ -339,6 +345,7 @@ sealed partial class MainForm : Form {
             if(!plan.Scenario)Send(new{type="done",report=saved});
         } finally {waiting=false; StopWorker();currentLog=null;}
         if(!plan.Scenario&&!plan.LocalSensors&&(assignment!=null||launch.Pages!=null)&&saved.HasValue) await Upload();
+        else if(!plan.Scenario&&archiveRequested&&saved.HasValue)_=SaveToHistory(saved.Value);
     }
 }
 

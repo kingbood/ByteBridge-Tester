@@ -69,8 +69,8 @@ public static class TabReturn {
                         agent.Contains("Vivaldi/")?"Vivaldi":agent.Contains("Chrome/")?"Chrome":null;
                     if(browser!=null)onBrowser?.Invoke(browser);
                     delivered=true;
-                    if(!job.Buyer||onCard==null)return true;
-                    lifetime.CancelAfter(TimeSpan.FromSeconds(15));
+                    if((!job.Buyer&&!job.History)||onCard==null)return true;
+                    lifetime.CancelAfter(TimeSpan.FromSeconds(job.History?45:15));
                 }
             }catch(Exception e)when(e is IOException or OperationCanceledException or SocketException){}
         }
