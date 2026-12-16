@@ -8,7 +8,7 @@ namespace ByteBridge;
 // Only the original job holder can request and decrypt the result.
 public static class TabReturn {
     public static int Port(string id)=>40000+Convert.ToInt32(id[..4],16)%8000;
-    public static async Task<bool> SendAsync(PagesJob job,string link,CancellationToken cancel,Action<System.Text.Json.JsonElement>? onCard=null){
+    public static async Task<bool> SendAsync(PagesJob job,string link,CancellationToken cancel,Action<System.Text.Json.JsonElement>? onCard=null,Action<string>? onBrowser=null){
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(cancel);
         lifetime.CancelAfter(TimeSpan.FromMinutes(3));
         var port=Port(job.Id);
@@ -62,6 +62,12 @@ public static class TabReturn {
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(response),request.Token);
                 if(!preflight){
                     if(card.HasValue){onCard?.Invoke(card.Value);return true;}
+                    // Only a request authenticated by the original job may set the browser.
+                    var agent=lines.FirstOrDefault(l=>l.StartsWith("User-Agent:",StringComparison.OrdinalIgnoreCase))??"";
+                    var browser=agent.Contains("YaBrowser/")?"Яндекс":agent.Contains("Edg/")?"Edge":
+                        agent.Contains("Firefox/")?"Firefox":agent.Contains("OPR/")?"Opera":
+                        agent.Contains("Vivaldi/")?"Vivaldi":agent.Contains("Chrome/")?"Chrome":null;
+                    if(browser!=null)onBrowser?.Invoke(browser);
                     delivered=true;
                     if(!job.Buyer||onCard==null)return true;
                     lifetime.CancelAfter(TimeSpan.FromSeconds(15));

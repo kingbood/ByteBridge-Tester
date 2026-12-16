@@ -17,7 +17,7 @@ const accent=new T.Color(blue)
 // The virtual light strips are sampled analytically. No HDR texture, postprocess
 // buffer or network request is needed, even for the metallic edges.
 const metal=new T.ShaderMaterial({
-  vertexColors:true,uniforms:{accent:{value:accent},brandBlue:{value:new T.Color(blue)}},
+  vertexColors:true,uniforms:{preview:{value:false},accent:{value:accent},brandBlue:{value:new T.Color(blue)}},
   vertexShader:`
   varying vec3 base,N,V;
   varying float vane,logo;
@@ -32,6 +32,7 @@ const metal=new T.ShaderMaterial({
   fragmentShader:`
   varying vec3 base,N,V;
   varying float vane,logo;
+  uniform bool preview;
   uniform vec3 accent;
   float lamp(vec3 r,vec3 axis,float w){
     float t=abs(dot(r,normalize(axis))-.33)*w;
@@ -41,14 +42,22 @@ const metal=new T.ShaderMaterial({
     vec3 n=normalize(N),v=normalize(V),r=reflect(-v,n);
     float rim=1.-max(0.,dot(n,v)),edge=rim*rim*rim;
     float key=.28+.73*max(0.,dot(n,normalize(vec3(-.4,.88,.68))));
+    vec3 col;
+    if(preview){
+      // A single broad reflection and rim, no per-pixel multi-lamp pass.
+      float sheen=lamp(r,vec3(-.35,1.,.04),9.);
+      col=base*key+vec3(.39,.46,.54)*sheen*(.38+base)+edge*vec3(.15,.19,.24);
+      col+=vane*vec3(.2,.24,.28)*max(0.,dot(r,vec3(.21,-.37,.91)));
+    }else{
     vec3 panel=vec3(.78,.89,1.)*lamp(r,vec3(-.35,1.,.04),10.)+
       vec3(.41,.51,.64)*lamp(r,vec3(-1.,-.12,.04),13.)+
       vec3(1.,.59,.23)*lamp(r,vec3(.88,.02,.1),15.);
-    vec3 col=base*key+panel*(base*.58+sqrt(base)*.41)+edge*vec3(.15,.19,.24);
+    col=base*key+panel*(base*.58+sqrt(base)*.41)+edge*vec3(.15,.19,.24);
     float strip=max(0.,dot(r,normalize(vec3(.21,-.37,.91))));
     strip*=strip;strip*=strip;float narrow=strip;strip*=strip;strip*=strip;strip*=narrow;
     col=mix(col,col*(.27+.79*key)+vec3(.39,.44,.51)*strip,vane);
 
+    }
     col=mix(col,accent,logo);
     gl_FragColor=vec4(max(col,vec3(0.)),1.);
     #include <colorspace_fragment>
@@ -104,7 +113,7 @@ function stream(){
 // camera, depth sorting, drag controls and rotor transforms in a point view.
 function software(canvas){
   const ctx=canvas.getContext('2d',{alpha:true}),cache=new WeakMap(),dots=[]
-  return function draw(rig,camera){
+  return function draw(rig,camera,preview){
     rig.updateMatrixWorld(true)
     const eye=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     const x=canvas.width/2,y=canvas.height/2,pt=new T.Vector3()
@@ -120,7 +129,10 @@ function software(canvas){
         }
         cache.set(obj,pts)
       }
-      for(const [v,c] of cache.get(obj)){
+      const points=cache.get(obj)
+      const stride=preview?Math.max(1,Math.ceil(points.length/3200)):1
+      for(let index=0;index<points.length;index+=stride){
+        const [v,c]=points[index]
         pt.copy(v).applyMatrix4(m)
         const dot=dots[count]??(dots[count]=[])
         dot[0]=pt.z;dot[1]=(pt.x+1)*x;dot[2]=(1-pt.y)*y;dot[3]=c
@@ -184,11 +196,11 @@ function create(host){
     if(!w||!h)return
     const still=paused&&!drag&&!load
     // Reduce preview fill cost before competing with the hardware workload.
-    const ratio=load?Math.min(1,Math.sqrt((slow?94000:constrained?150000:320000)/(w*h))):
+    const ratio=load?Math.min(1,Math.sqrt((slow?66000:constrained?105000:230000)/(w*h))):
       still?Math.min(1.5,Math.max(1.32,devicePixelRatio),Math.sqrt((constrained?410000:790000)/(w*h))):
       constrained?Math.min(1,Math.sqrt((slow?145000:225000)/(w*h))):
       Math.min(1.5,Math.max(1.15,devicePixelRatio),Math.sqrt(650000/(w*h)))
-    dust.geometry.setDrawRange(0,load?(slow?320:constrained?540:1050):slow?540:constrained?1050:2100)
+    dust.geometry.setDrawRange(0,load?(slow?170:constrained?320:800):slow?540:constrained?1050:2100)
     if(renderer)renderer.setSize(Math.floor(w*ratio),Math.floor(h*ratio),false)
     else {canvas.width=Math.floor(w*Math.min(1,ratio));canvas.height=Math.floor(h*Math.min(1,ratio))}
     dust.material.uniforms.density.value=ratio
@@ -236,8 +248,10 @@ function create(host){
     if(fixed)rig.position.set(0,0,0)
     else rig.position.set(.085,-.146+.046*Math.sin(time*.83),0)
     dust.material.uniforms.clock.value=time
-    if(renderer)renderer.render(world,camera)
-    else fallback(rig,camera)
+    if(renderer){
+      metal.uniforms.preview.value=!!load&&!paused
+      renderer.render(world,camera)
+    }else fallback(rig,camera,!!load&&!paused)
   }
   function schedule(){
     if(document.hidden||contextLost||started||(paused&&!dirty))return
@@ -246,12 +260,12 @@ function create(host){
       started=false
       if(document.hidden||contextLost)return
       // Pace against the display clock. Carry sub-frame error, never queue catch-up draws.
-      const fps=drag?(fallback?24:load?30:60):fallback?14:slow?20:constrained?24:30
+      const fps=load?30:drag?(fallback?24:60):fallback?14:slow?20:constrained?24:30
       const interval=1000/fps
       if(!paused&&now<nextFrame-1)return schedule()
       nextFrame=nextFrame&&now-nextFrame<interval?nextFrame+interval:now+interval
-      if(!paused&&!slow&&last>0&&fallback==null){
-        lateFrames=now-last>(constrained?78:60)?lateFrames+1:Math.max(0,lateFrames-1)
+      if(!paused&&!slow&&last>0&&!fallback){
+        lateFrames=now-last>(load?46:constrained?78:60)?lateFrames+1:Math.max(0,lateFrames-1)
         if(lateFrames>=5){
           slow=constrained;constrained=true;lateFrames=0
           fit()

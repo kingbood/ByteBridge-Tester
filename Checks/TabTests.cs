@@ -7,12 +7,14 @@ static class TabTests {
         var job=PagesJob.Parse("bytebridge://pages/gpu/"+id+"/"+key)!;
         string hash="#bb-result/"+id+"."+new string('x',60);
         using var lifetime=new CancellationTokenSource(10000);
-        var task=TabReturn.SendAsync(job,PagesJob.Site+hash,lifetime.Token);
+        string? browser=null;
+        var task=TabReturn.SendAsync(job,PagesJob.Site+hash,lifetime.Token,onBrowser:name=>browser=name);
         using var client=new HttpClient(new HttpClientHandler{UseProxy=false});
         var proof=Convert.ToHexStringLower(HMACSHA256.HashData(Convert.FromHexString(key),Encoding.ASCII.GetBytes("bb-tab-v1/"+id)));
         async Task<string> Request(string method,string origin,string token){
             using var request=new HttpRequestMessage(new HttpMethod(method),"http://127.0.0.1:"+TabReturn.Port(id)+"/bytebridge/result");
             request.Headers.Add("Origin",origin);
+            request.Headers.TryAddWithoutValidation("User-Agent","Chrome/116 YaBrowser/24");
             if(method=="GET")request.Headers.Add("X-ByteBridge-Job",token);
             using var response=await client.SendAsync(request,lifetime.Token);
             response.EnsureSuccessStatusCode();
@@ -25,6 +27,7 @@ static class TabTests {
             catch(HttpRequestException){}
         }
         if(await Request("OPTIONS",site,"")!=""||await Request("GET",site,proof)!=hash||!await task)throw new Exception("tab return");
+        if(browser!="Яндекс"||job.ProfileFragment.Contains(proof))throw new Exception("Browser handoff failed");
         var buyer=PagesJob.Parse("bytebridge://order/gpu/"+id+"/"+key+"/1200/2/640")!;
         var data=Encoding.UTF8.GetBytes("""{"rows":[["GPU","64","+3","67"]]}""");
         byte[] nonce=RandomNumberGenerator.GetBytes(12),cipher=new byte[data.Length],tag=new byte[16];

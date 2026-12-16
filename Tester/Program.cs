@@ -219,15 +219,10 @@ sealed partial class MainForm : Form {
                     break;
                 case "cancel": scenarioCancel?.Cancel();inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
                 case "openProfile":
-                    using (Process.Start(new ProcessStartInfo(PagesJob.Site+"#profile"){UseShellExecute=true})) {}
+                    await OpenProfile(m.TryGetProperty("choose",out var pick)&&pick.ValueKind==JsonValueKind.True);
                     break;
                 case "returnToSite" when launch.Pages!=null:
-                    try {
-                        using var browser=Process.Start(new ProcessStartInfo(returnLink??PagesJob.Site){UseShellExecute=true});
-                    } catch(Exception browserError) when (browserError is System.ComponentModel.Win32Exception or InvalidOperationException) {
-                        Clipboard.SetText(returnLink??PagesJob.Site);
-                        MessageBox.Show("Не удалось открыть браузер. Ссылка скопирована. Вставьте её в адресную строку браузера, где начали проверку.");
-                    }
+                    OpenInBrowser(returnLink??PagesJob.Site);
                     break;
                 case "copyReturn" when returnLink!=null:
                     Clipboard.SetText(returnLink);
@@ -266,9 +261,13 @@ sealed partial class MainForm : Form {
                 returnLink=launch.Pages.ReturnLink(saved!.Value);
                 submitted=true;
                 Send(new{type="transfer",state="waitingTab"});
+                connecting?.Cancel();
+                await connection;
                 bool delivered=false;JsonElement? comparison=null;
-                try { delivered=await TabReturn.SendAsync(launch.Pages,returnLink,updateCancel.Token,value=>comparison=value); }
+                try { delivered=await TabReturn.SendAsync(launch.Pages,returnLink,updateCancel.Token,value=>comparison=value,RememberBrowser); }
                 catch(Exception e) when(e is OperationCanceledException or System.Net.Sockets.SocketException or IOException) {}
+                if(!delivered&&!IsDisposed&&!updateCancel.IsCancellationRequested&&sourceBrowser!=null)
+                    LaunchIn(sourceBrowser,returnLink);
                 if(!IsDisposed)Send(new{type="transfer",state=delivered?"browser":"manualTab",comparison});
             } else {
                 var card=await bridge.Submit(assignment!,saved!.Value);submitted=true;Send(new{type="transfer",state="sent",comparison=card});

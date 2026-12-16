@@ -130,6 +130,7 @@ sealed partial class MainForm {
             catch(TimeoutException){}
         }
         booting=false;
+        if(launch.Pages!=null)connection=ConnectTab(launch.Pages);
         Send(new{type="init",sellerPlan=SellerPlan,suggestedMode,portable=Slots.Portable,updateStatus,build=Slots.Current,automatic=Slots.Auto,
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,

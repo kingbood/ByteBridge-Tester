@@ -17,6 +17,7 @@ public sealed class PagesJob {
     public Plan? SellerPlan {get;private init;}
     public int Seconds=>SellerPlan?.Seconds??Plan.Options[Kind][0];
     readonly byte[] key;
+    public string ProfileFragment=>"#bb-profile/"+Convert.ToHexStringLower(HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("bb-profile-v1/"+Id)));
     internal string ReturnProof=>Convert.ToHexStringLower(HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("bb-tab-v1/"+Id)));
     PagesJob(string id,string kind,string secret,bool buyer) {
         Buyer=buyer;
