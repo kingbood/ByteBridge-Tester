@@ -236,7 +236,7 @@ function updateHud(live,s){
  if(hud.hidden)return
  const v=gpuStats, dx=s.phase==='render', n=Number.isFinite
  const unit=(x,u='')=>n(x)?display(x)+u:'—'
- const row=(label,x,cap,u,color,extra='')=>'<div class="hudRow"><span>'+label+'</span><i><em style="background:'+color+';width:'+Math.min(100,Math.max(0,n(x)&&cap?100*x/cap:0))+'%"></em></i><b>'+unit(x,u)+extra+'</b></div>'
+ const row=(label,x,cap,u,color,extra='')=>'<div class="hudRow"><span>'+label+'</span><b>'+unit(x,u)+extra+'</b></div>'
  const fan=i=>{
    const rpm=v['fan'+i+'Rpm'],pct=v['fan'+i+'Pct']
    return row('Fan '+i,pct,100,'%', '#82dcd1',n(rpm)?' · '+display(rpm)+' RPM':'')
@@ -679,7 +679,7 @@ function report(){
  const actions=[]
  if(!demo)actions.push(['Сохранить JSON',()=>send('save'),'secondary'])
  if(conf.online&&transfer==='retry')actions.push(['Отправить ещё раз',()=>send('send')])
- if(conf.pages&&['browser','retry','copied','waitingTab','manualTab'].includes(transfer))actions.push(['Скопировать ссылку',()=>{send('copyReturn');return false},'secondary'])
+ if(conf.pages&&['browser','retry','copied','waitingTab','manualTab'].includes(transfer))actions.push(['Возврат на ByteBridge',()=>{send('returnToSite');return false}])
  if(series?.finish)actions.push(['К сценарию',()=>{scenarioSummary();return false}])
  else if(!conf.online)actions.push(['Новая проверка',()=>setup(kind)])
  const incomplete=!['completed','diagnostic'].includes(r.state),fault=r.state==='fault'
@@ -692,7 +692,7 @@ function report(){
    (!r.plan?.dxProbe&&r.elapsed>0?'<span>Выполнено '+time(r.elapsed)+(disk()&&(level===3||!level)?' · лимит ':' из ')+time(seconds)+'</span>':'')+'</div>'
  const followup=next?'<p><b>'+esc(next.steps[0])+'</b><br>'+helpLink(next)+'</p>':''
  const transport=transfer==='retry'?'<p>Отправка не удалась. Сохраните локальный отчёт перед повторной отправкой. '+helpLink(BBRecovery.byId(conf.pages?'return':'send'))+'</p>':
-   conf.pages&&['browser','copied','waitingTab','manualTab'].includes(transfer)?'<p>'+({browser:'Отчёт передан. Вернитесь во вкладку ByteBridge.',waitingTab:'Вернитесь во вкладку ByteBridge и оставьте тестер открытым. Разрешите сайту доступ к локальной сети для получения отчёта.',manualTab:'Вкладка не ответила.',copied:'Ссылка скопирована. Вставьте её в адресную строку исходного браузера.'}[transfer])+(transfer==='copied'?'':' Если страница не обновилась, скопируйте ссылку и откройте её в том же браузере и профиле, где начали проверку.')+'</p>':''
+   conf.pages&&['browser','copied','waitingTab','manualTab'].includes(transfer)?'<p>'+({browser:'Отчёт передан. Вернитесь во вкладку ByteBridge.',waitingTab:'Вернитесь во вкладку ByteBridge и оставьте тестер открытым. Разрешите сайту доступ к локальной сети для получения отчёта.',manualTab:'Вкладка не ответила.',copied:'Ссылка скопирована. Вставьте её в адресную строку исходного браузера.'}[transfer])+(transfer==='copied'?'':' Если открылся другой браузер, <button class="link" id="manualReturn">скопируйте адрес</button> и вставьте его в браузере, где начали проверку.')+'</p>':''
  const tools=demo?'':'<div class="tools"><button class="link" id="reportDetails">'+(r.missing?.length?'Ограничения · '+r.missing.length:'Подробности')+icon('right',14)+'</button><button class="link" id="reportLogs">Журналы</button><button class="link" id="reportManual">Инструкция</button></div>'
  const planInfo=kind==='gpu'&&!r.plan?.dxProbe&&r.plan?.seconds?'<p><b>Нагрузка GPU</b> · '+esc(lengthText(r.plan.seconds))+' · '+modeLabels[r.plan.gpuMode||1]+' · DirectX 11 · '+esc(r.plan.renderWidth||640)+' × '+esc((r.plan.renderWidth||640)*9/16)+'</p>':''
  const severityNote=r.severity==='review'?'<p>Оба кадра одинаковы. Одна точка нарушила правило модели. Проверка приостановлена без оценки. Сохраните отчёт и снимки для разбора. Автоматического продолжения нет.</p>':r.severity==='critical'?'<p>Нагрузка остановлена. Не повторяйте тест до выяснения причины. Оценка не выставлена.</p>':r.severity==='warning'?'<p>Проверка завершена с замечаниями. '+(r.results?.rateChangePct<=-5?'Скорость снизилась на '+esc(Math.abs(r.results.rateChangePct))+'%. ':'')+(r.missing?.length?'Список недоступных показателей есть в подробностях.':'')+'</p>':''
@@ -704,6 +704,7 @@ function report(){
  modal(title,(incomplete?summary+cardHtml():cardHtml()+summary)+planInfo+measured+memoryInfo+severityNote+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
    '<p>Результат относится к этой проверке и не гарантирует дальнейшую исправность.</p>',actions)
  dialog.classList.add('report')
+ if($('manualReturn'))$('manualReturn').onclick=()=>send('copyReturn')
  if(!demo){
    if($('dxOpen'))$('dxOpen').onclick=()=>send('dxEvidence')
    $('reportDetails').onclick=()=>{
@@ -735,9 +736,9 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.4.0')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите категорию или откройте «Конструктор», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.4.1')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите категорию или откройте «Конструктор», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
- modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.4.0')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.4.1')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
  <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{
@@ -907,6 +908,14 @@ function receive(m){
    try{seen=localStorage.getItem(seenKey)==='1'}catch{}
    setText('mode',demo?'Демо · без нагрузки':conf.portable?'Диагностика '+conf.build:conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')
    $('mode').className=demo?'preview':conf.online?'connected':''
+   if(conf.pages&&!demo){
+     const button=document.createElement('button')
+     button.id='mode'
+     button.className='connected siteReturn'
+     button.textContent='Возврат на ByteBridge'
+     button.onclick=()=>send('returnToSite')
+     $('mode').replaceWith(button)
+   }
    if(demo?location.hash==='#intro':!seen)showTour(true)
    else enter()
    break

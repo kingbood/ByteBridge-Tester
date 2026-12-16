@@ -223,8 +223,7 @@ html:has(#tour[open]){overflow:hidden;overscroll-behavior:none}
 #gpuReadings{padding:9px 12px;border-radius:10px;margin-top:3px}
 #gpuReadings small,.hudId{color:#acbdcf}.hudId{padding:3px 0}
 .hudFps strong{font-size:21px;color:#67f1db}
-.hudRow{display:grid;grid-template-columns:58px 1fr auto;align-items:center;gap:6px;margin:3px 0}
-.hudRow i{height:5px;background:#233649;border-radius:3px;overflow:hidden}.hudRow em{display:block;height:100%}
+.hudRow{display:grid;grid-template-columns:74px auto;align-items:center;gap:6px;margin:3px 0}
 @media(max-height:760px){#gpuHud{top:60px;bottom:30px;font-size:10px}#gpuReadings{padding:5px 10px}.hudRow{margin:1px 0}}
 #gpuHud{bottom:42px}
 #gpuReadings{line-height:1.32}
@@ -269,7 +268,6 @@ h1,.control h2,.monitor h2,#dialogTitle,.report h3,.scenehead h2{font-family:var
 .dark #gpuToggle,.dark #gpuReadings{background:#101010f5;color:var(--ink);border-color:var(--line)}
 .dark .hudFps strong,.dark #tour .brand b{color:var(--ink)}
 .dark .hudId,.dark #gpuReadings small{color:var(--muted)}
-.dark .hudRow i{background:#373632}
 .dark #tour{--ice:#f8f1e7;background:radial-gradient(ellipse at 75% 42%,#201f1d,#0b0b0b 70%);color:var(--ink)}
 #tourTitle{font-family:var(--display)}
 .dark #tourBody,.dark #tourLabel,.dark #tourNum,.dark #tourTabs button[aria-current=step]{color:var(--ink)}
@@ -293,8 +291,6 @@ html:not(.dark) #gpuToggle,html:not(.dark) #gpuReadings{
 }
 html:not(.dark) .hudFps strong,html:not(.dark) #gpuToggle{color:#185c9e}
 html:not(.dark) #gpuReadings small,html:not(.dark) .hudId{color:#516577}
-html:not(.dark) .hudRow i{background:#e1e9f1}
-html:not(.dark) .hudRow em{filter:saturate(1.35) brightness(.77)}
 .scenehead h2{font-synthesis:none}
 #modelSource{color:var(--muted)}
 @media(min-width:1050px){
@@ -433,3 +429,4 @@ body>header .brand span.software,#dialogTitle .brand span.software{
 .scenarioRow b{text-align:right;font-size:13px}
 .scenarioRow b.ok{color:var(--green)}
 .scenarioRow b.failed{color:var(--red)}
+#mode.siteReturn{border:1px solid currentColor;border-radius:20px;padding:6px 12px;cursor:pointer;background:transparent}#mode.siteReturn:hover{color:var(--ink)}

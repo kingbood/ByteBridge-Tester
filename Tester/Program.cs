@@ -218,6 +218,14 @@ sealed partial class MainForm : Form {
                     worker.StandardInput.WriteLine(m.GetProperty("index").GetInt32());
                     break;
                 case "cancel": scenarioCancel?.Cancel();inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
+                case "returnToSite" when launch.Pages!=null:
+                    try {
+                        using var browser=Process.Start(new ProcessStartInfo(returnLink??PagesJob.Site){UseShellExecute=true});
+                    } catch(Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) {
+                        Clipboard.SetText(returnLink??PagesJob.Site);
+                        MessageBox.Show("Не удалось открыть браузер. Ссылка скопирована. Вставьте её в адресную строку браузера, где начали проверку.");
+                    }
+                    break;
                 case "copyReturn" when returnLink!=null:
                     Clipboard.SetText(returnLink);
                     Send(new{type="transfer",state="copied"});break;
