@@ -16,6 +16,7 @@ const shapes={
  mb:'M3 3h18v18H3z M6 6h7v7H6z M17 6v7M7 17h10',
  moon:'M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z',
  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+ profile:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 6 0 0 1 16 0',
  help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4.5 2.6Q12 12 12 14M12 17h.01',
  pause:'M8 5v14M16 5v14',play:'M7 4l13 8-13 8Z',stop:'M6 6h12v12H6z',
  shield:'M12 2l8 3v6q0 7-8 11Q4 18 4 11V5Z M8.5 11.5l2.5 2.5 5-5',
@@ -174,6 +175,8 @@ function toggleMotion(){
  $('motion').setAttribute('aria-label',paused?'Включить анимацию':'Приостановить анимацию')
 }
 $('motion').onclick=()=>{if(!scene)return;paused=!paused;toggleMotion()}
+$('profile').innerHTML=icon('profile',21)
+$('profile').onclick=()=>demo?window.open('https://kingbood.github.io/ByteBridge/#profile','_blank','noopener,noreferrer'):send('openProfile')
 $('help').innerHTML=icon('help',21)
 $('close').innerHTML=icon('close')
 $('reset').innerHTML=icon('reset',17);$('reset').onclick=()=>scene?.reset()
@@ -228,11 +231,10 @@ function setup(k,preferred=null,keepSeries=false) {
  $('manual').hidden=$('logs').hidden=demo
  toggleMotion();render()
 }
-let gpuStats={},foldHud=false
+let gpuStats={}
 function updateHud(live,s){
  const hud=$('gpuHud')
  hud.hidden=kind!=='gpu'||!live||!s
- document.body.classList.toggle("besideHud",!hud.hidden&&!foldHud)
  if(hud.hidden)return
  const v=gpuStats, dx=s.phase==='render', n=Number.isFinite
  const unit=(x,u='')=>n(x)?display(x)+u:'—'
@@ -243,9 +245,7 @@ function updateHud(live,s){
  }
  const id=device.facts?.['PCI ID']?.match(/VEN_([0-9a-f]{4})&DEV_([0-9a-f]{4})/i)
  const used=v.gpuUsedMiB,total=v.gpuTotalMiB
- $('gpuToggle').textContent=(foldHud?'▸ ':'▾ ')+(demo?'ДЕМО · ':'')+'GPU  /  '+time(s.sec)
- $('gpuReadings').hidden=foldHud
- if(foldHud)return
+ $('gpuTime').textContent=(demo?'ДЕМО · ':'')+'GPU  /  '+time(s.sec)
  $('gpuReadings').innerHTML='<div class="hudId">D3D11 · '+renderWidth+' × '+(renderWidth*9/16)+''+(id?' · '+id[1]+'-'+id[2]:'')+'</div>'+
  (dx&&!demo?'<div>'+modeLabels[gpuMode]+' · '+(v.dxCooling?'Снижаем нагрузку':modeTargets[gpuMode])+'</div>':'')+
  (dx?'<div class="hudFps"><strong>'+unit(v.sceneFps)+'</strong> FPS · '+unit(v.sceneMs,' мс')+'</div><div>Мин '+unit(v.sceneMin)+' · Макс '+unit(v.sceneMax)+' · Сред '+unit(v.sceneAvg)+'</div><div>'+unit(v.sceneFrames,' кадров')+' · '+unit(v.dxFrames,' пар')+' · '+time(v.sceneElapsed||0)+'</div>':
@@ -255,7 +255,6 @@ function updateHud(live,s){
  fan(0)+fan(1)+row('Питание',s.watts,v.gpuLimitW,' Вт','#b99bff',v.gpuLimitW&&n(s.watts)?' · '+Math.round(100*s.watts/v.gpuLimitW)+'% лим.':'')+
  '<div class="hudId">Ядро '+unit(s.mhz,' МГц')+' · VRAM '+unit(s.memoryMhz,' МГц')+'</div><small>FPS со сверкой и паузами · — нет данных</small>'
 }
-$('gpuToggle').onclick=()=>{foldHud=!foldHud;document.body.classList.toggle('compactHud',foldHud);updateHud(state==='running',samples.at(-1))}
 
 function render(){
  const run=state==='running',end=state==='done',last=samples.at(-1),pass=result?.state==='completed'
@@ -736,9 +735,9 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.4.1')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите категорию или откройте «Конструктор», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.4.2')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите категорию или откройте «Конструктор», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
- modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.4.1')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.4.2')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
  <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{

@@ -218,6 +218,9 @@ sealed partial class MainForm : Form {
                     worker.StandardInput.WriteLine(m.GetProperty("index").GetInt32());
                     break;
                 case "cancel": scenarioCancel?.Cancel();inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
+                case "openProfile":
+                    using (Process.Start(new ProcessStartInfo(PagesJob.Site+"#profile"){UseShellExecute=true})) {}
+                    break;
                 case "returnToSite" when launch.Pages!=null:
                     try {
                         using var browser=Process.Start(new ProcessStartInfo(returnLink??PagesJob.Site){UseShellExecute=true});
