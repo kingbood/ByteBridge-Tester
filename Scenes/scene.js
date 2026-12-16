@@ -103,13 +103,13 @@ function stream(){
 // For WebView installations without WebGL2, retain the same 3D geometry,
 // camera, depth sorting, drag controls and rotor transforms in a point view.
 function software(canvas){
-  const ctx=canvas.getContext('2d',{alpha:true}),cache=new WeakMap()
+  const ctx=canvas.getContext('2d',{alpha:true}),cache=new WeakMap(),dots=[]
   return function draw(rig,camera){
     rig.updateMatrixWorld(true)
     const eye=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     const x=canvas.width/2,y=canvas.height/2,pt=new T.Vector3()
     ctx.clearRect(0,0,x*2,y*2)
-    const dots=[]
+    let count=0
     for(const obj of rig.children){
       const m=new T.Matrix4().multiplyMatrices(eye,obj.matrixWorld)
       if(!cache.has(obj)){
@@ -121,11 +121,16 @@ function software(canvas){
         cache.set(obj,pts)
       }
       for(const [v,c] of cache.get(obj)){
-        pt.copy(v).applyMatrix4(m);dots.push([pt.z,(pt.x+1)*x,(1-pt.y)*y,c])
+        pt.copy(v).applyMatrix4(m)
+        const dot=dots[count]??(dots[count]=[])
+        dot[0]=pt.z;dot[1]=(pt.x+1)*x;dot[2]=(1-pt.y)*y;dot[3]=c
+        count++
       }
     }
+    dots.length=count
+    const accentStyle=accent.getStyle()
     dots.sort((a,b)=>b[0]-a[0])
-    for(const [,u,v,c] of dots){ctx.fillStyle=c??accent.getStyle();ctx.fillRect(u,v,1.8,1.8)}
+    for(const [,u,v,c] of dots){ctx.fillStyle=c??accentStyle;ctx.fillRect(u,v,1.8,1.8)}
   }
 }
 function engraving({text,x,y,z,w,h,color,face,angle}){
@@ -161,7 +166,7 @@ function create(host){
     fallback=software(canvas);canvas.dataset.renderer='software3d'
   }
   let constrained=false,slow=false,lateFrames=0,kind,rotors=[],time=0,last=0,spin=0,energy=0,load=0,paused=false,drag=null,
-    turn=0,tilt=0,zoom=1,dirty=true,started=false,timer,frame,contextLost=false
+    turn=0,tilt=0,zoom=1,dirty=true,started=false,nextFrame=0,frame,contextLost=false
   let fixed=false
   const views={front:[0,0],rear:[Math.PI,0],top:[Math.PI/2,0],bottom:[-Math.PI/2,0],ports:[0,Math.PI/2],end:[0,-Math.PI/2]}
   function view(name){
@@ -178,12 +183,14 @@ function create(host){
     const w=host.clientWidth,h=host.clientHeight
     if(!w||!h)return
     const still=paused&&!drag&&!load
-    const ratio=still?Math.min(1.5,Math.max(1.32,devicePixelRatio),Math.sqrt((constrained?410000:790000)/(w*h))):
+    // Reduce preview fill cost before competing with the hardware workload.
+    const ratio=load?Math.min(1,Math.sqrt((slow?94000:constrained?150000:320000)/(w*h))):
+      still?Math.min(1.5,Math.max(1.32,devicePixelRatio),Math.sqrt((constrained?410000:790000)/(w*h))):
       constrained?Math.min(1,Math.sqrt((slow?145000:225000)/(w*h))):
       Math.min(1.5,Math.max(1.15,devicePixelRatio),Math.sqrt(650000/(w*h)))
-    dust.geometry.setDrawRange(0,slow?540:constrained?1050:2100)
+    dust.geometry.setDrawRange(0,load?(slow?320:constrained?540:1050):slow?540:constrained?1050:2100)
     if(renderer)renderer.setSize(Math.floor(w*ratio),Math.floor(h*ratio),false)
-    else {canvas.width=w;canvas.height=h}
+    else {canvas.width=Math.floor(w*Math.min(1,ratio));canvas.height=Math.floor(h*Math.min(1,ratio))}
     dust.material.uniforms.density.value=ratio
     camera.aspect=w/h
     camera.updateProjectionMatrix();invalidate()
@@ -235,15 +242,16 @@ function create(host){
   function schedule(){
     if(document.hidden||contextLost||started||(paused&&!dirty))return
     started=true
-    // Bound the visual workload independently of the test clock.
-    // Keep stress measurements independent from idle/interactive animation.
-    // Do not limit a low-memory computer to eight frames during manipulation.
-    const fps=load>0?(constrained||fallback?8:16):drag?(fallback?24:60):fallback?14:constrained?24:30
-    timer=setTimeout(()=>{frame=requestAnimationFrame(now=>{
+    frame=requestAnimationFrame(now=>{
       started=false
       if(document.hidden||contextLost)return
-      if(!paused&&!load&&!slow&&last>0){
-        lateFrames=now-last>(constrained?98:73)?lateFrames+1:Math.max(0,lateFrames-1)
+      // Pace against the display clock. Carry sub-frame error, never queue catch-up draws.
+      const fps=drag?(fallback?24:load?30:60):fallback?14:slow?20:constrained?24:30
+      const interval=1000/fps
+      if(!paused&&now<nextFrame-1)return schedule()
+      nextFrame=nextFrame&&now-nextFrame<interval?nextFrame+interval:now+interval
+      if(!paused&&!slow&&last>0&&fallback==null){
+        lateFrames=now-last>(constrained?78:60)?lateFrames+1:Math.max(0,lateFrames-1)
         if(lateFrames>=5){
           slow=constrained;constrained=true;lateFrames=0
           fit()
@@ -252,13 +260,13 @@ function create(host){
       const dt=paused||!last?0:Math.min(.13,(now-last)/1000)
       last=now;dirty=false
       draw(dt);schedule()
-    })},Math.max(0,1000/fps-(performance.now()-last)-6))
+    })
   }
   function invalidate(){dirty=true;schedule()}
-  function suspend(){clearTimeout(timer);cancelAnimationFrame(frame);last=0;started=false}
+  function suspend(){cancelAnimationFrame(frame);nextFrame=last=0;started=false}
   canvas.onpointerdown=e=>{
     drag=[e.clientX,e.clientY,turn,tilt];canvas.setPointerCapture(e.pointerId)
-    if(!load){suspend();if(paused)fit();else invalidate()}
+    suspend();if(paused&&!load)fit();else invalidate()
   }
   canvas.onpointermove=e=>{if(drag){turn=drag[2]+(e.clientX-drag[0])*.012;tilt=drag[3]+(e.clientY-drag[1])*.011;invalidate()}}
   canvas.onlostpointercapture=()=>{drag=null;if(paused&&!load)fit()}
@@ -286,8 +294,8 @@ function create(host){
   return {select,reset,view,setTheme,lowMemory:()=>{
     constrained=true;fit();invalidate()
   },zoom:()=>{zoom=zoom>1?1:1.34;invalidate()},update(stop,active,value){
-    const changed=paused!==stop
-    if(changed)last=0
+    const changed=paused!==stop||!!load!==!!active
+    if(changed){suspend();lateFrames=0}
     paused=stop;load=active?clamp(.24+(Number.isFinite(value)?value:57)*.0076,0,1):0
     if(changed)fit()
     else if(!paused)invalidate()
