@@ -37,10 +37,11 @@ static class Program {
         ApplicationConfiguration.Initialize();
         if(Slots.Portable&&args.Length!=0)return;
         try {
+            if(Slots.RouteProtocol(args))return;
             var launch=Launch.Parse(args);
             if(Slots.Portable||!Slots.Dispatch())Application.Run(new MainForm(launch));
         }
-        catch(ArgumentException) {StartupHelp("Ссылка не распознана.", "BB-LINK","1. Откройте исходное объявление или заказ.\n2. Нажмите «Проверить» и разрешите браузеру открыть ByteBridge.\n3. Если ошибка повторяется, обновите тестер с сайта и запросите новое задание. Не пересылайте ссылки на проверку.");}
+        catch(ArgumentException) {if(Environment.GetEnvironmentVariable("BB_START_TOKEN")!=null)return;StartupHelp("Ссылка не распознана.", "BB-LINK","1. Откройте исходное объявление или заказ.\n2. Нажмите «Проверить» и разрешите браузеру открыть ByteBridge.\n3. Если ошибка повторяется, обновите тестер с сайта и запросите новое задание. Не пересылайте ссылки на проверку.");}
     }
 }
 sealed record Assignment(string Job,string Challenge,string Kind,int Seconds,string Listing,bool Live=false,string Purpose="sale",Plan? SellerPlan=null);

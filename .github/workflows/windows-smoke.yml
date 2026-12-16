@@ -22,12 +22,17 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.405'
-      - name: Simulate an earlier install of this updater on a clean Windows runner
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e0b381e935e2965472323f31c8770e11c8ca495e
+          path: legacy
+          persist-credentials: false
+      - name: Update 0.11.7 and open a Standard buyer link without reinstalling
         shell: pwsh
         run: |
-          dotnet restore Tester --locked-mode
+          dotnet restore legacy/Tester --locked-mode
           if ($LASTEXITCODE) { throw 'Restore failed' }
-          dotnet publish Tester -c Release --no-restore -o out/smoke -p:Version=0.0.1 -p:DebugType=None
+          dotnet publish legacy/Tester -c Release --no-restore -o out/smoke -p:DebugType=None
           if ($LASTEXITCODE) { throw 'Publish failed' }
           Copy-Item Licenses out/smoke/Licenses -Recurse
           $base = (Resolve-Path out/smoke).Path
@@ -49,6 +54,12 @@ jobs:
           if ($published -ne $expected) { throw "Feed version $published, expected $expected" }
           Write-Host "Expected signed update $expected"
           $exe = Join-Path $base ByteBridge.exe
+          $protocol = 'HKCU:\Software\Classes\bytebridge'
+          if (Test-Path $protocol) { throw 'Expected a clean runner' }
+          $command = "$protocol\shell\open\command"
+          New-Item $command -Force | Out-Null
+          Set-ItemProperty $protocol -Name 'URL Protocol' -Value ''
+          Set-Item $command -Value ('"'+$exe+'" "%1"')
           $parent = Start-Process $exe -PassThru
           try {
             for ($n=0; $n -lt 285; $n++) {
@@ -69,6 +80,27 @@ jobs:
             Start-Sleep 5
             if (!(Get-Process ByteBridge -ErrorAction SilentlyContinue | Where-Object Path -eq $updated)) { throw 'New process did not stay open' }
             Write-Host "Verified Windows activation and restart: $version"
+            $registered=(Get-Item $command).GetValue('')
+            if ($registered -ne ('"'+$updated+'" "%1"')) { throw 'Protocol was not migrated' }
+            Get-Process ByteBridge | Where-Object Path -eq $updated | Stop-Process
+            $job=[Guid]::NewGuid().ToString('N')
+            $secret='a'*64
+            $port=40000+([Convert]::ToInt32($job.Substring(0,4),16)%8000)
+            $uri="bytebridge://order/gpu/$job/$secret/2700/1/1280/2"
+            $info=[Diagnostics.ProcessStartInfo]::new($uri)
+            $info.UseShellExecute=$true
+            [Diagnostics.Process]::Start($info) | Out-Null
+            $proof=[Convert]::ToHexString([Security.Cryptography.HMACSHA256]::HashData([Convert]::FromHexString($secret),[Text.Encoding]::ASCII.GetBytes("bb-tab-v1/$job"))).ToLowerInvariant()
+            $ok=$false
+            for ($n=0; $n -lt 60; $n++) {
+              Start-Sleep 1
+              try {
+                $reply=Invoke-WebRequest "http://127.0.0.1:$port/bytebridge/result" -Headers @{Origin='https://kingbood.github.io';'X-ByteBridge-Job'=$proof} -TimeoutSec 3 -NoProxy
+                if ($reply.Content -eq '#bb-connect') { $ok=$true; break }
+              } catch {}
+            }
+            if (!$ok) { throw 'Buyer handshake failed' }
+            Write-Host "Verified Standard GPU buyer handoff from 0.11.7 without reinstall"
           } finally {
             Get-Process ByteBridge -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$base*" } | Stop-Process
           }

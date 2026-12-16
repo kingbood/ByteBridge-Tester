@@ -7,7 +7,7 @@ namespace ByteBridge;
 
 // The installer remains the rescue copy. A signed slot becomes active only
 // after its WebView reports ready, before the one-shot ticket is consumed.
-internal static class Slots {
+internal static partial class Slots {
     public static readonly bool Portable=typeof(Slots).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Any(x=>x.Key=="PortableDiagnostics"&&x.Value=="true");
     public static readonly string Origin=typeof(Slots).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(x=>x.Key=="BridgeOrigin").Value!;
     public static readonly string Current=typeof(Slots).Assembly.GetName().Version!.ToString(3);
@@ -121,6 +121,7 @@ sealed partial class MainForm {
     async Task Begin(){
         bool candidate=Slots.Candidate;
         if(!Slots.Portable&&!Slots.Acknowledge()){Close();return;}
+        if(!Slots.RepairProtocol())updateStatus="Не удалось обновить обработчик ссылок ByteBridge. Проверьте приложение по умолчанию для bytebridge.";
         if(!Slots.Portable&&!candidate&&await CheckUpdates(false))return;
         if(IsDisposed)return;
         if(launch.Ticket!=null)assignment=await bridge.Claim(launch.Ticket);
