@@ -221,7 +221,7 @@ sealed partial class MainForm : Form {
                 case "returnToSite" when launch.Pages!=null:
                     try {
                         using var browser=Process.Start(new ProcessStartInfo(returnLink??PagesJob.Site){UseShellExecute=true});
-                    } catch(Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) {
+                    } catch(Exception browserError) when (browserError is System.ComponentModel.Win32Exception or InvalidOperationException) {
                         Clipboard.SetText(returnLink??PagesJob.Site);
                         MessageBox.Show("Не удалось открыть браузер. Ссылка скопирована. Вставьте её в адресную строку браузера, где начали проверку.");
                     }
