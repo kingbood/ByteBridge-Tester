@@ -214,7 +214,7 @@ function visuals(device=null,example=null){
  catch(error){console.warn(error);scene.select(kind)}
  finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{if(ticket===visualTicket)loader.hidden=true}))}
 }
-const modeLabels=['','Щадящий','Стандартный','Интенсивный']
+const modeLabels=['','Слабый','Стандартный','Интенсивный']
 const modeRanges=[null,[40,60],[70,85],[90,95]]
 const modeTargets=modeRanges.map(range=>range?range.join('–')+'%':'')
 let renderWidth=640,gpuMode=1,probing=false,level=0
@@ -432,7 +432,7 @@ function consent(){
    const hint=()=>{
      const w=+$('gpuSize').value,t=$('gpuMinutes')?+$('gpuMinutes').value:seconds
      const mode=+document.querySelector('input[name=gpuMode]:checked').value
-     setText('modeHint',['','Для ноутбуков и первого запуска.','Для видеокарт с исправным охлаждением и датчиком загрузки.','Повышенная нагрузка. Для ноутбука начните со щадящего режима. Нужны показания загрузки, Hotspot и температуры видеопамяти. Без них тест не запустится.'][mode])
+     setText('modeHint',['','Для ноутбуков и первого запуска.','Для видеокарт с исправным охлаждением и датчиком загрузки.','Повышенная нагрузка. Для ноутбука начните с режима «Слабый». Нужны показания загрузки, Hotspot и температуры видеопамяти. Без них тест не запустится.'][mode])
      setText('gpuHint','Память '+lengthText(t/10)+' · Вычисления '+lengthText(t/5)+' · DirectX 11 '+lengthText(t/2)+' · Горячая память '+lengthText(t/10)+' · Скорость '+lengthText(t/10)+'. '+(w>=2560?'Высокая нагрузка. Для слабых карт выберите 640 × 360.':'Разрешение монитора не изменится.'))
      resetApproval()
    }
@@ -670,7 +670,7 @@ function gpuEvidence(r){
  const sustained=r.state==='completed'&&observed>=d*.9&&high>=d*.8&&longest>=60
  return '<p><b>Длительная нагрузка '+(sustained?'подтверждена':'не подтверждена')+'</b><br>GPU ≥ 90% · '+time(high)+' из '+time(d)+' · непрерывно до '+time(longest)+'</p>'+
     disclosure('Как измерена нагрузка',rows(Object.fromEntries(['dxObservedSec','dxHighSec','dxLongestHighSec','dxTargetSec','dxCoolingSec'].filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]])))+
-    '<p>Требуется завершить тест, получить показания за 90% времени DirectX и удерживать загрузку от 90% минимум 80% этапа, включая минуту подряд. Пропуски свыше двух секунд не учитываются. Щадящий режим не рассчитан на такую нагрузку.</p>')
+    '<p>Требуется завершить тест, получить показания за 90% времени DirectX и удерживать загрузку от 90% минимум 80% этапа, включая минуту подряд. Пропуски свыше двух секунд не учитываются. Режим «Слабый» не рассчитан на такую нагрузку.</p>')
 }
 function directXLoadSummary(r){
  const {dxLoad,dxMode,dxCoolingSamples}=r.results||{}

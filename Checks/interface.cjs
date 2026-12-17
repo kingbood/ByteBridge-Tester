@@ -181,6 +181,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  await n.click('#action')
  assert.deepEqual(await n.locator('#gpuMinutes option').allTextContents(),['20 мин','30 мин'])
  assert(await n.isChecked('input[name=gpuMode][value="1"]'))
+ assert.match(await n.innerText('input[name=gpuMode][value="1"] + span'), /Слабый\s*40–60%/)
  assert.match(await n.innerText('#gpuHint'),/DirectX 11 10 мин/)
  await n.check('#allowTest');await n.check('input[name=gpuMode][value="2"]')
  assert(!await n.isChecked('#allowTest'))
