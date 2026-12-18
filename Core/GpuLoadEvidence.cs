@@ -6,6 +6,19 @@ namespace ByteBridge;
 public static class GpuLoadEvidence {
     const long MaxGapMs=2000;
 
+    // Three 17-bit pair counts per exact JSON integer. Saved with the other
+    // checkpoint counters. The site checks the sum against dxFrames.
+    static readonly string[] PairKeys=Enumerable.Range(0,15).Select(i=>"fpsBin"+i).ToArray();
+    public static void RecordPair(Report report,double elapsed,int duration) {
+        if(!double.IsFinite(elapsed)||elapsed<0||duration<=0||duration>2700)return;
+        int minute=Math.Min((int)(Math.Min(elapsed,duration)/60),(duration-1)/60);
+        string key=PairKeys[minute/3];
+        int shift=17*(minute%3);
+        long block=(long)report.Results.GetValueOrDefault(key);
+        // Never carry into the next minute. Overflow invalidates the chart only.
+        if(((block>>shift)&131071)<131071)report.Results[key]=block+(1L<<shift);
+    }
+
     // Seven 7-bit entries per exact JSON integer keep the encrypted return URL small.
     // 0 is missing, 1..101 encode 0..100%. Use the active clock retained on resume.
     static void MinuteLoads(Report report) {

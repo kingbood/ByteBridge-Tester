@@ -15,6 +15,16 @@ static class GpuLoadTests {
             return report;
         }
 
+        var scene=Read(2);
+        foreach(double t in new[]{0d,59.99,60,179.5,180,600.01})
+            GpuLoadEvidence.RecordPair(scene,t,600);
+        Check(scene.Results["fpsBin0"]==2+(1L<<17)+(1L<<34),"minute boundary");
+        Check(scene.Results["fpsBin1"]==1&&scene.Results["fpsBin3"]==1,"last rendered pair");
+        GpuLoadEvidence.RecordPair(scene,1349.99,1350);
+        Check(scene.Results["fpsBin7"]==(1L<<17),"partial minute");
+        GpuLoadEvidence.RecordPair(scene,2700,2700);
+        Check(scene.Results["fpsBin14"]==(1L<<34),"longest cycle");
+
         var chart=Read(2,At(359,99,"stress"),At(360,0),At(419,61),At(420,null),At(480,0),
             At(481,99,"idle"),At(780,100),At(959,37),At(960,99,"warmVram"));
         Check(chart.Results["dxMin0"]==32+(1L<<14),"mean, absent minute and zero load");

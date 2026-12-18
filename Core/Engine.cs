@@ -213,7 +213,9 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 var start=Stopwatch.GetTimestamp();
                 int iterations=control!.Iterations;
                 double pairsPerSecond=render(iterations);
-                control.PairCompleted(Stopwatch.GetElapsedTime(start).TotalSeconds);
+                double pairSeconds=Stopwatch.GetElapsedTime(start).TotalSeconds;
+                control.PairCompleted(pairSeconds);
+                GpuLoadEvidence.RecordPair(report,t-renderStart!.Value+pairSeconds,schedule.Render);
                 report.Results["dxMaxIterations"]=Math.Max(iterations,report.Results.GetValueOrDefault("dxMaxIterations"));
                 renderTime+=Stopwatch.GetElapsedTime(start).TotalSeconds;
                 report.Results["dxActiveSec"]=Math.Round(renderTime,6);
