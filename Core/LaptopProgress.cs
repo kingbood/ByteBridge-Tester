@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace ByteBridge;
 
-public sealed record CoolingSample(double PeakCpu,double PeakGpu);
+public sealed record CoolingSample(double PeakCpu,double PeakGpu,int? CpuStop=null,int? GpuStop=null);
 public sealed record BookPoint(Plan[] Plans,string Gpu,string? Ticket,bool History,string Identity,long Started,
     Dictionary<string,string> Disks,JsonElement[] Stages,Dictionary<string,string> Manual,CoolingSample? Cooling=null);
 

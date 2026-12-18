@@ -59,6 +59,15 @@ public readonly record struct CpuThermometry(string Profile,bool DirectPackage,b
         return DirectZen && control is >=5 and <=145?control:null;
     }
 
+    // Check the digital package value against the independent LHM poll.
+    // Use the effective target after any configured activation offset.
+    public int? CoolingTarget(uint target,uint status,double? package,bool startup=true) {
+        if(Decode(target,status,null) is not int direct || package is not double observed ||
+            !double.IsFinite(observed) || (startup && Math.Abs(direct-observed)>5))return null;
+        int effective=(int)((target>>16)&255)-(int)((target>>24)&63);
+        return effective is >=80 and <=110?effective:null;
+    }
+
     public int? Decode(uint target,uint status,int? previousTarget) {
         if(!DirectPackage || (status&0x80000000)==0)return null;
         int limit=(int)(target>>16)&255;

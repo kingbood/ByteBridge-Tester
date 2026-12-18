@@ -206,11 +206,13 @@
   blockedReason=ready?'':m.reason||[...groups.keys()].join(' ')||'Нет доступных режимов видеокарты.'
   pairIssue=m.pairIssue||''
   if(!ready||pairIssue)$('nbPair').checked=false
-  if(!running)setText('nbCooling',pairIssue?pairIssue+' Можно запустить обычную проверку или дать ноутбуку остыть и проверить датчики ещё раз.':'')
+  const pairLimits=ready&&Number.isInteger(m.cpuStop)&&Number.isInteger(m.gpuStop)?
+   'Совместная проба · для старта CPU ниже '+(m.cpuStop-8)+' °C, GPU ниже '+(m.gpuStop-8)+' °C. Остановка при '+m.cpuStop+' °C и '+m.gpuStop+' °C соответственно.':''
+  if(!running)setText('nbCooling',pairIssue?pairIssue+' Можно пройти обычную проверку или дать ноутбуку остыть и проверить датчики ещё раз.':pairLimits)
   if(!ready||$('nbMode').selectedOptions[0]?.disabled)$('nbMode').value=enabled[0]?.value||'1'
   const details=Array.from(groups,([reason,labels])=>labels.join(', ')+' — '+reason)
   const summary=enabled.length===3?'Доступны все режимы.':ready?'Доступно режимов — '+enabled.length+' из 3.':'Нагрузка недоступна.'
-  const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Контроль температуры работает. Пик при опросе процессора '+Math.round(m.peakCpu)+' °C. ':''
+  const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Пик при опросе · CPU '+m.peakCpu.toLocaleString('ru-RU')+' °C'+(m.peakGpu?' · GPU '+m.peakGpu.toLocaleString('ru-RU')+' °C':'')+'. ':''
   $('nbModeHint').title=cpu?m.cpuSource:''
   setText('nbModeHint',m.reason||cpu+[m.name+' · '+summary,...details].join(' '))
   if(!running){

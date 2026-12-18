@@ -188,12 +188,13 @@ sealed partial class MainForm {
                         await p.WaitForExitAsync(cancel).WaitAsync(TimeSpan.FromSeconds(8),cancel);
                         if(p.ExitCode!=0)throw new InvalidDataException();
                         notebookGpuKey=key;
-                        Send(new{type="gpuModes",pairIssue=m.TryGetProperty("pairIssue",out var issue)?issue.GetString():null,cpuSource=m.GetProperty("cpuSource").GetString(),peakCpu=m.GetProperty("peakCpu").GetDouble(),name=m.GetProperty("name").GetString(),blocks});
+                        int cpuStop=m.GetProperty("cpuStop").GetInt32(),gpuStop=m.GetProperty("gpuStop").GetInt32();
+                        Send(new{type="gpuModes",cpuStop,gpuStop,peakGpu=m.GetProperty("peakGpu").GetDouble(),pairIssue=m.TryGetProperty("pairIssue",out var issue)?issue.GetString():null,cpuSource=m.GetProperty("cpuSource").GetString(),peakCpu=m.GetProperty("peakCpu").GetDouble(),name=m.GetProperty("name").GetString(),blocks});
                         if(selected>0&&blocks[selected-1] is string reason)throw new Stop(reason);
                         if(paired){
                             var peakCpu=m.GetProperty("peakCpu").GetDouble();
                             var peakGpu=m.GetProperty("peakGpu").GetDouble();
-                            progressNotebook!.Cooling=new CoolingSample(peakCpu,peakGpu);
+                            progressNotebook!.Cooling=new CoolingSample(peakCpu,peakGpu,cpuStop,gpuStop);
                             Send(new{type="coolingDone",peakCpu,peakGpu});
                         }
                         return key;

@@ -158,7 +158,7 @@ internal sealed partial class Worker(Report r) {
                 " Не отключайте защиту Windows.");
             bool margin=processor.HasMargin;
             if(!margin)r.Miss("Расстояние до TjMax");
-            double cap=margin||r.Model.Contains("Ryzen",StringComparison.OrdinalIgnoreCase)?Guard.Limit("cpu"):60;
+            double cap=margin||r.Model.Contains("Ryzen",StringComparison.OrdinalIgnoreCase)?Guard.Limit("cpu",processor.CoolingTarget):60;
             Attach(Wire.Json(r.Facts));
             Engine().Cpu(processor.Read,cap);
         } finally { c.Close(); }

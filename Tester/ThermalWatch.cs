@@ -48,7 +48,9 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
     IntelMsr? module;
     readonly CpuThermometry profile=CpuThermometry.Detect();
     bool probed,started;
-    int? directTarget;
+    int? directTarget,candidate;
+    int confirmations;
+    public int? CoolingTarget {get;private set;}
     AmdFamily17? amd;
     double? ReadControl() {
         // Share the PCI lock with LHM. Only THM_TCON_CUR_TMP is read.
@@ -83,7 +85,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
         watch.Begin();
         foreach(var cpu in cpus)cpu.Update();
         var sensors=cpus.SelectMany(x=>x.Sensors).ToList();
-        double? temperature=null,margin=null;
+        double? temperature=null,margin=null,packageReading=null;
         SensorState=cpus.Length==0?"noCpu":"noChannel";
         bool package=false,ccd=false,control=false,die=false,combined=false,invalid=false;
         int cores=0;
@@ -103,7 +105,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             if(!t.HasValue)continue;
             temperature=ThermalWatch.Maximum(temperature,t);
             switch(channel) {
-                case CpuChannel.Package:package=true;break;
+                case CpuChannel.Package:package=true;packageReading=t;break;
                 case CpuChannel.Chiplet:ccd=true;break;
                 case CpuChannel.Control:control=true;break;
                 case CpuChannel.Die:die=true;break;
@@ -138,6 +140,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             probed=true;
             try { module=new IntelMsr(); } catch(Exception e) when(e is IOException or UnauthorizedAccessException or DllNotFoundException) {}
         }
+        int? verified=null;
         if(module!=null) {
             ThrottleFlags? flags=null;
             if(module.ReadMsr(0x1B1,out uint bits,out _) && (bits&0x80000000)!=0) {
@@ -149,6 +152,9 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
                         Source=(temperature>value?Source+" + ":"")+"Intel DTS · CPU Package";
                     }
                 }
+                if(profile.DirectPackage && packageReading.HasValue &&
+                   module.ReadMsr(0x1A2,out uint raw,out _))
+                    verified=profile.CoolingTarget(raw,bits,packageReading,confirmations<3);
                 flags=ThrottleFlags.IntelPackage(bits);
                 double d=(bits>>16)&127;
                 margin=Math.Min(margin??d,d);
@@ -156,6 +162,13 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             throttle.Observe("Intel · IA32_PACKAGE_THERM_STATUS",flags);
         }
         watch.Complete();
+        // Pin only during the three initial samples. A changed or missing
+        // target must never cause a more permissive threshold under load.
+        if(confirmations<3) {
+            candidate=confirmations==0?verified:candidate==verified?candidate:null;
+            if(++confirmations==3)CoolingTarget=candidate;
+        } else if(CoolingTarget.HasValue && verified!=CoolingTarget)
+            throw ThrottleMonitor.Lost(report,"Intel TjMax");
         if(Source!=null)report.Field(report.Plan.Combined?"Датчик температуры CPU":"Датчик температуры",Source);
         if(margin.HasValue) {
             HasMargin=true;

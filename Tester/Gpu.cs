@@ -145,9 +145,8 @@ internal sealed partial class Worker {
                     if(processor==null)return;
                     var cpu=processor.Read();
                     if(cpu.Temp==null)throw new MissingCpuTemperature(sensor:processor.SensorState);
-                    NotebookGuard.Check(cpu,sample,limits,paired,start,previousCpu,previousGpu,processor.HasMargin);
-                    if(!paired && start && cpu.Temp>=52)
-                        pairIssue=$"Для дополнительной пробы процессор должен быть холоднее 52 °C. При опросе было {cpu.Temp:0.###} °C.";
+                    NotebookGuard.Check(cpu,sample,limits,paired,start,previousCpu,previousGpu,processor.HasMargin,processor.CoolingTarget);
+                    if(!paired && start)pairIssue??=NotebookGuard.StartIssue(cpu,sample,limits,true,processor.HasMargin,processor.CoolingTarget);
                     peakCpu=Math.Max(peakCpu,cpu.Temp.Value);
                     peakGpu=Math.Max(peakGpu,sample.Temp!.Value);
                     previousCpu=cpu;previousGpu=sample;
@@ -190,7 +189,9 @@ internal sealed partial class Worker {
                     }
                     if(pulses<10)throw new Stop("Недостаточно кадров для совместной пробы.");
                 }
-                Send(new{type="gpuModes",cpuSource=processor?.Source,pairIssue,peakCpu,peakGpu,key=GpuSelection.Key(card),name=card.Name,
+                Send(new{type="gpuModes",cpuSource=processor?.Source,pairIssue,
+                    cpuStop=NotebookGuard.PairCpu(processor?.CoolingTarget,processor?.HasMargin==true),
+                    gpuStop=NotebookGuard.PairGpu(limits),peakCpu,peakGpu,key=GpuSelection.Key(card),name=card.Name,
                     blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
                 return;
             }

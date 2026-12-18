@@ -17,6 +17,21 @@ static class GpuThermalTests {
         var mobile=Profile("GT 720M",GpuPlatform.Mobile);
         Sample probeSample=new(0,"idle",40);
         NotebookGuard.Check(probeSample,probeSample,mobile,true,true);
+        var ivy=CpuThermometry.Select("GenuineIntel",0x306a9,0,32,65);
+        Require(ivy.CoolingTarget(105u<<16,0x80340000,53)==105,"package target confirmed");
+        Require(ivy.CoolingTarget((105u<<16)|(5u<<24),0x80340000,53)==100,"activation offset");
+        Require(ivy.CoolingTarget(105u<<16,0x80340000,40)==null &&
+            ivy.CoolingTarget(105u<<16,0x00340000,53)==null && ivy.CoolingTarget(0,0x80340000,53)==null,"reject inconsistent limit");
+        Require(NotebookGuard.PairCpu(105)==70 && NotebookGuard.PairCpu(100)==65 && NotebookGuard.PairCpu(95)==60 &&
+            NotebookGuard.PairCpu(null)==60 && NotebookGuard.PairCpu(105,false)==60,"adaptive and fallback");
+        NotebookGuard.Check(probeSample with{Temp=61.99},probeSample,mobile,true,true,target:105);
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=62},probeSample,mobile,true,true,target:105),"adaptive reserve");
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=70},probeSample,mobile,true,false,target:105),"adaptive stop");
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=53},probeSample,mobile,true,true,target:null),"fallback reserve");
+        var low=Profile("Mobile",GpuPlatform.Mobile,warning:75);
+        Require(NotebookGuard.PairGpu(low)==59,"mobile driver lower bound");
+        Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=51},low,true,true,target:105),"GPU reserve");
+        Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=59},low,true,false,target:105),"GPU stop");
         NotebookGuard.Check(probeSample with{Temp=51.99},probeSample,mobile,true,true);
         NotebookGuard.Check(probeSample with{Temp=52},probeSample,mobile,false,true);
         Protected(()=>NotebookGuard.Check(probeSample with{Temp=52},probeSample,mobile,true,true),"paired reserve");
