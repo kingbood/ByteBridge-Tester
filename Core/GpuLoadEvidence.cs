@@ -19,6 +19,9 @@ public static class GpuLoadEvidence {
         values.Remove("dxTargetSec");
         values.Remove("dxLongestHighSec");
 
+        values.Remove("dx70Sec");
+        values.Remove("dx70LongestSec");
+        long adaptive=0,run=0,best=0;
         long observed=0,busy=0,target=0,longest=0,streak=0;
         long previous=-1,latest=-1;
         double previousLoad=0;
@@ -26,14 +29,14 @@ public static class GpuLoadEvidence {
             // Samples use millisecond timestamps. Subtract integer ticks so
             // that a gap of precisely two seconds is handled consistently.
             if(!double.IsFinite(sample.Sec)||sample.Sec<0||sample.Sec>plan.Seconds+3){
-                previous=-1;streak=0;
+                previous=-1;streak=run=0;
                 continue;
             }
             long now=(long)Math.Round(sample.Sec*1000,MidpointRounding.AwayFromZero);
             bool rewind=now<latest;
             latest=Math.Max(latest,now);
             if(rewind||sample.Phase!="render"||sample.Load is not (>=0 and <=100)) {
-                previous=-1;streak=0;
+                previous=-1;streak=run=0;
                 continue;
             }
             double load=sample.Load.Value;
@@ -47,8 +50,13 @@ public static class GpuLoadEvidence {
                     streak+=dt;
                     longest=Math.Max(longest,streak);
                 } else streak=0;
+                if(previousLoad>=70&&load>=70) {
+                    adaptive+=dt;
+                    run+=dt;
+                    best=Math.Max(best,run);
+                } else run=0;
                 if(previousLoad>=low&&previousLoad<=high&&load>=low&&load<=high)target+=dt;
-            } else streak=0;
+            } else streak=run=0;
             previous=now;
             previousLoad=load;
         }
@@ -56,6 +64,11 @@ public static class GpuLoadEvidence {
         // Truncate once, after summing, so 59.999 s never becomes 60 s.
         if(observed==0)return;
         static double Seconds(long ms)=>(ms/10)/100d;
+        // Presence (including zero attempts) identifies automatic limited-sensor runs.
+        if(plan.SelectedMode==2&&values.ContainsKey("dxPulseCount")){
+            values["dx70Sec"]=Seconds(adaptive);
+            values["dx70LongestSec"]=Seconds(best);
+        }
         values["dxObservedSec"]=Seconds(observed);
         values["dxHighSec"]=Seconds(busy);
         values["dxTargetSec"]=Seconds(target);

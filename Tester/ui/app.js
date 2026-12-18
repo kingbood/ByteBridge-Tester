@@ -38,7 +38,7 @@ const profiles={
 }
 const keys={ temp:['Температура','°C','#ed7946','temp'],hotspot:['Hotspot','°C','#ed7946','temp'],load:['Загрузка','%','#2b81de','load'],mhz:['Частота ядра','МГц','#8262de','mhz'],watts:['Мощность','Вт','#0ca78e','watts'],rpm:['Вентилятор','об/мин','#5685ce','load'],memoryMhz:['Частота памяти','МГц','#7654d9','mhz'],memoryC:['Память','°C','#ed7946','temp'],rate:['Скорость','МиБ/с','#2795aa','mhz'],sec:['Время','с','#7493ab','time'],passes:['Проходы','','#427ed6','check'],errors:['Ошибки','','#e58638','help']}
 const labels={
- dxObservedSec:'Загрузка GPU измерена, с',dxHighSec:'Загрузка GPU от 90%, с',dxTargetSec:'В целевом диапазоне, с',dxLongestHighSec:'От 90% непрерывно, с',dxCoolingSec:'Ограничение нагрузки для охлаждения, с',
+ dx70Sec:'GPU от 70%, с',dx70LongestSec:'GPU от 70% подряд, с',dxObservedSec:'Загрузка GPU измерена, с',dxHighSec:'Загрузка GPU от 90%, с',dxTargetSec:'В целевом диапазоне, с',dxLongestHighSec:'От 90% непрерывно, с',dxCoolingSec:'Ограничение нагрузки для охлаждения, с',
   hotspotStopC:'Остановка по Hotspot, °C',vramStopC:'Остановка по видеопамяти, °C',
   cpuFpuChecks:'Сверено результатов FPU',cpuAvxChecks:'Сверено результатов AVX',cpuAvx2Checks:'Сверено результатов AVX2',cpuAvx512Checks:'Сверено результатов AVX-512F',cpuVectorErrors:'Ошибки FPU и AVX',
   gpuPciePeakGen:'PCIe · поколение под нагрузкой, пик',gpuPciePeakWidth:'PCIe · линий под нагрузкой, пик',gpuMemoryBusBits:'Шина видеопамяти, бит',gpuVramPeakUsedMiB:'Занято VRAM, пик, МиБ',
@@ -715,7 +715,13 @@ function gpuEvidence(r){
  if(![observed,high,longest].every(Number.isFinite)||observed<=0||observed>d||high<0||high>observed||longest<0||longest>high)
     return '<p>Нет данных о длительности высокой нагрузки.</p>'
  const sustained=r.state==='completed'&&observed>=d*.9&&high>=d*.8&&longest>=60
- return '<p><b>Длительная нагрузка '+(sustained?'подтверждена':'не подтверждена')+'</b><br>GPU ≥ 90% · '+time(high)+' из '+time(d)+' · непрерывно до '+time(longest)+'</p>'+
+ const total=x.dx70Sec,run=x.dx70LongestSec
+ const measured=[total,run].every(Number.isFinite)&&run>=longest&&run<=total&&total<=observed&&total+.001>=high+x.dxTargetSec
+ const passed=measured&&r.state==='completed'&&r.errors===0&&r.severity!=='critical'&&!x.thermalFlags&&!x.displayResets&&!x.wheaEvents&&observed>=d*.9&&total>=d*.8&&run>=60
+ const adaptive=x.dxMode===2&&Number.isInteger(x.dxPulseCount)?'<p><b>Адаптивный стресс-тест · '+(!measured?'нет данных':passed?'подтверждён':'не подтверждён')+'</b>'+
+    (measured?'<br>GPU ≥ 70% · '+time(total)+' из '+time(d)+' · непрерывно до '+time(run):'')+
+    '<br>Нужны завершённый тест без ошибок, замеры за 90% этапа DirectX и загрузка от 70% хотя бы 80% этапа, включая минуту подряд. Короткие пики сами по себе не подтверждают длительную работу от 90%.</p>':''
+ return adaptive+'<p><b>Длительная нагрузка '+(sustained?'подтверждена':'не подтверждена')+'</b><br>GPU ≥ 90% · '+time(high)+' из '+time(d)+' · непрерывно до '+time(longest)+'</p>'+
     disclosure('Как измерена нагрузка',rows(Object.fromEntries(['dxObservedSec','dxHighSec','dxLongestHighSec','dxTargetSec','dxCoolingSec'].filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]])))+
     '<p>Требуется завершить тест, получить показания за 90% времени DirectX и удерживать загрузку от 90% минимум 80% этапа, включая минуту подряд. Пропуски свыше двух секунд не учитываются. Режим «Слабый» не рассчитан на такую нагрузку.</p>')
 }

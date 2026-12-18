@@ -23,6 +23,11 @@ static class GpuLoadTests {
         extended.Results["dxAdaptive"]=1;
         GpuLoadEvidence.Summarize(extended);
         Check(extended.Results["dxTargetSec"]==1,"adaptive target includes 100%");
+        var limited=Read(2,At(0,70),At(1,88),At(2,100),At(3,69),At(4,70),At(5,70),At(8,78),At(9,78));
+        Check(!limited.Results.ContainsKey("dx70Sec"),"manual mode not adaptive");
+        limited.Results["dxPulseCount"]=0;
+        GpuLoadEvidence.Summarize(limited);
+        Check(limited.Results["dx70Sec"]==4&&limited.Results["dx70LongestSec"]==2,"adaptive includes peaks, breaks on dips and gaps");
         var governor=new AdaptiveDuty();
         var dx=new RenderControl(3);
         for(int i=0;i<80;i++){
