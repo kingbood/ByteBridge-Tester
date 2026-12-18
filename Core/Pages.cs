@@ -15,6 +15,14 @@ public sealed class PagesJob {
     public bool Buyer {get;}
     public bool History {get;private init;}
     public static PagesJob LaptopJob(string id,string secret)=>new(id,"laptop",secret,false);
+    // A separate, domain-separated key authenticates export files from this browser launch.
+    public JsonElement NotebookPacket(JsonElement report){
+        if(Kind!="laptop")throw new InvalidOperationException();
+        var data=JsonSerializer.SerializeToUtf8Bytes(report);
+        var recovery=HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("bb-nb-export/"+Id));
+        return JsonSerializer.SerializeToElement(new{schema="bb-nb-export-1",payload=Convert.ToBase64String(data),
+            mac=Convert.ToHexStringLower(HMACSHA256.HashData(recovery,data))});
+    }
     public string LaptopLink(JsonElement report){
         if(Kind!="laptop")throw new InvalidOperationException();
         var plain=JsonSerializer.SerializeToUtf8Bytes(report);

@@ -13,6 +13,8 @@
  <p id="nbTime"></p><details open><summary>Осмотр продавцом</summary><div id="nbChecks"></div></details>
  <p>Поставьте ноутбук на твёрдую поверхность. При вздутии батареи, запахе гари или повреждении питания тест запускать нельзя. Оставайтесь рядом.</p>
  <label><input id="nbConsent" type="checkbox"> Питание от сети подключено, осмотр выполнен. Согласен на нагрузку и передачу отчёта в открытый черновик, если проверка запущена с сайта.</label>
+ <small id="nbPrivacy" hidden>Для сверки сайт получает отпечаток этого экземпляра для объявления. UUID и серийные номера остаются на компьютере.</small>
+ <button id="nbCompare" hidden>Сверить экземпляр без нагрузки</button>
  <button id="nbStart">Начать проверку</button></fieldset>
  <p id="nbStatus" role="status"></p><div id="nbPick"></div><button hidden id="nbStop">Остановить</button><button hidden id="nbSave">Сохранить JSON</button></div></section>`
  document.body.append(panel)
@@ -45,6 +47,10 @@
   $('nbConsent').checked=false;plan();send('laptopInfo')
  }
  panel.oncancel=e=>{if(running)e.preventDefault()}
+ $('nbCompare').onclick=()=>{
+  if(running||!conf.laptopId)return
+  $('nbCompare').disabled=true;status('Сверяем экземпляр…');send('compareNotebook')
+ }
  $('nbClose').onclick=()=>panel.close()
  panel.onclose=()=>{render?.(null);if(scene)toggleMotion()}
  function lock(value){
@@ -64,6 +70,8 @@
   switch(m.type){
    case 'laptopInfo':{
     const a=m.info,p=identify(a)
+    $('nbPrivacy').hidden=$('nbCompare').hidden=!conf.laptopId
+    $('nbCompare').disabled=false
     $('nbName').textContent=[a.maker,a.family||a.model].join(' ')
     $('nbCase').value=p?models.indexOf(p):'';$('nbCase').onchange()
     $('nbPower').textContent=(a.online?'От сети':'Подключите зарядку')+' · '+(a.batteries.map(b=>'Ёмкость '+Math.round(b.full/b.design*100)+'%').join(', ')||'Нет данных батареи')
@@ -77,8 +85,8 @@
    case 'laptopStage':$('nbSteps').children[i].textContent+=' · '+m.stage.model;break
    case 'laptopPause':status('Охлаждение · 2 минуты');break
    case 'problem':if(!running)return false
-   case 'laptopEnd':lock(false);$('nbSave').hidden=!m.canSave;status(m.reason||'Готово. Сохраните JSON и проверьте паспорт на сайте.');break
-   case 'laptopReturn':status(m.delivered?'Отчёт передан. Проверьте черновик.':'Сохраните JSON и прикрепите его в черновике.');break
+   case 'laptopEnd':$('nbCompare').disabled=false;lock(false);$('nbSave').hidden=!m.canSave;status(m.reason||'Готово. Сохраните JSON и проверьте паспорт на сайте.');break
+   case 'laptopReturn':if($('nbCompare').disabled){$('nbCompare').disabled=false;status(m.delivered?'Откройте вкладку сайта для результата сверки.':'Повторите сверку из открытой вкладки сайта.');break}status(m.delivered?'Отчёт передан. Проверьте черновик.':'Сохраните JSON и прикрепите его в черновике.');break
    default:return false
   }
   return true

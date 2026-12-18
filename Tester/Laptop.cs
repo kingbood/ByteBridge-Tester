@@ -47,7 +47,7 @@ sealed partial class MainForm {
         }catch{/* Optional metadata for preview only. */}
         return null;
     }
-    static object ReadLaptop(bool preview=false){
+    static object ReadLaptop(bool preview=false,string? ticket=null){
         string Field(string scope,string table,string key){
             try{
                 using var query=new ManagementObjectSearcher(scope,"SELECT "+key+" FROM "+table);
@@ -63,6 +63,13 @@ sealed partial class MainForm {
         const string cim=@"root\cimv2";
         string maker=Field(cim,"Win32_ComputerSystem","Manufacturer"),model=Field(cim,"Win32_ComputerSystem","Model");
         string family=maker.Contains("Lenovo",StringComparison.OrdinalIgnoreCase)?Field(cim,"Win32_ComputerSystemProduct","Version"):"";
+        var fingerprint="";
+        if(ticket!=null){
+            if(!DetectNotebook())throw new Stop("Windows не подтвердила, что это ноутбук. Привязка недоступна.");
+            fingerprint=NotebookIdentity.Fingerprint(ticket,Field(cim,"Win32_ComputerSystemProduct","UUID"),
+                Field(cim,"Win32_BIOS","SerialNumber"),Field(cim,"Win32_BaseBoard","SerialNumber"));
+            if(maker==""||(model==""&&family==""))throw new Stop("Не удалось определить производителя или модель.");
+        }
         // Never divide capacities from two different batteries.
         var batteries=new List<object>();
         try{
@@ -94,12 +101,22 @@ sealed partial class MainForm {
         }catch{}
         if(preview)return new{maker,model,family,batteries,online=OnAC(),disk,display=InternalDisplay(),
             gpu=Field(cim,"Win32_VideoController","Name")};
-        return new{maker,model,family,batteries,online=OnAC(),disk};
+        return new{maker,model,family,batteries,online=OnAC(),disk,fingerprint};
     }
     async Task ReturnLaptop(PagesJob job,JsonElement result){
         bool delivered=false;
         try{delivered=await TabReturn.SendAsync(job,job.LaptopLink(result),updateCancel.Token);}catch{}
         if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopReturn",delivered});
+    }
+    async Task CompareNotebook(PagesJob job){
+        busy=true;
+        try{
+            var info=await Task.Run(()=>ReadLaptop(ticket:job.Id));
+            var proof=JsonSerializer.SerializeToElement(new{schema="bb-nb-match-1",ticket=job.Id,info,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},Wire.Opt);
+            await ReturnLaptop(job,job.NotebookPacket(proof));
+        }catch(Exception e){
+            Send(new{type="laptopEnd",reason=e is Stop?e.Message:"Не удалось сверить ноутбук.",canSave=false});
+        }finally{busy=false;}
     }
     async Task StartLaptop(JsonElement request){
         if(request.GetProperty("consent").ValueKind!=JsonValueKind.True||!OnAC())throw new Stop("Подключите зарядное устройство и подтвердите условия.");
@@ -117,7 +134,7 @@ sealed partial class MainForm {
         try{
             watchdog.Start();
             if(!await DrainInspector())throw new Stop("Закройте мониторинг и повторите запуск.");
-            var info=await Task.Run(()=>ReadLaptop());
+            var info=await Task.Run(()=>ReadLaptop(ticket:launch.Notebook?.Id));
             for(int i=0;i<plans.Length;i++){
                 cancel.Token.ThrowIfCancellationRequested();
                 if(!OnAC())throw new Stop("Питание от сети недоступно.");
@@ -143,9 +160,20 @@ sealed partial class MainForm {
                 }
             }
             cancel.Token.ThrowIfCancellationRequested();
+            if(launch.Notebook is {} bound&&reason==""){
+                var after=await Task.Run(()=>ReadLaptop(ticket:bound.Id));
+                var before=JsonSerializer.SerializeToElement(info,Wire.Opt);
+                var latest=JsonSerializer.SerializeToElement(after,Wire.Opt);
+                foreach(var field in new[]{"maker","model","family","fingerprint"})
+                    if(before.GetProperty(field).GetString()!=latest.GetProperty(field).GetString())
+                        throw new Stop("Изменились данные ноутбука. Отчёт не привязан.");
+            }
             laptopFile=JsonSerializer.SerializeToElement(new{schema="bb-laptop-1",ticket=launch.Notebook?.Id,started,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 info,manual,stages,complete=reason==""&&stages.Count==plans.Length},Wire.Opt);
-            if(launch.Notebook is {} job && reason=="")_ = ReturnLaptop(job,laptopFile.Value);
+            if(launch.Notebook is {} job && reason==""){
+                laptopFile=job.NotebookPacket(laptopFile.Value);
+                _ = ReturnLaptop(job,laptopFile.Value);
+            }
         }catch(Exception e){
             reason=unplugged?"Отключено питание от сети.":cancel.IsCancellationRequested?"Проверка отменена.":e is Stop?e.Message:"Проверка прервана. "+e.GetType().Name;
         }finally{

@@ -195,6 +195,9 @@ sealed partial class MainForm : Form {
                 case "laptopInfo" when LocalOnly&&initialized&&!busy&&!checking&&!booting:
                     Send(new{type="laptopInfo",info=await Task.Run(()=>ReadLaptop(true))});
                     break;
+                case "compareNotebook" when LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting&&launch.Notebook is {} bound:
+                    await CompareNotebook(bound);
+                    break;
                 case "laptop" when LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
                     await StartLaptop(m);
                     break;

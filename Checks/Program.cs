@@ -45,6 +45,17 @@ foreach(int l in new[]{1,2})foreach(string disk in new[]{"ssd","hdd","both"}){
     }
     try{Laptop.Plans(3,"both");throw new Exception("unsafe laptop plan");}catch(Stop){}
 }
+{
+ var uuid=Guid.NewGuid().ToString();
+ var nbHash=NotebookIdentity.Fingerprint("a",uuid,"","Default String");
+ Check(nbHash.Length==64&&nbHash==NotebookIdentity.Fingerprint("a",uuid.ToUpperInvariant(),"",""),"stable notebook hash");
+ Check(nbHash!=NotebookIdentity.Fingerprint("b",uuid,"","")&&nbHash!=NotebookIdentity.Fingerprint("a",Guid.NewGuid().ToString(),"",""),"instance and listing separation");
+ try{NotebookIdentity.Fingerprint("a",Guid.Empty.ToString(),"To be filled by O.E.M.","Default String");throw new Exception("placeholder accepted");}catch(Stop){}
+ var key=RandomNumberGenerator.GetBytes(32);
+ var file=PagesJob.LaptopJob("a",Convert.ToHexString(key)).NotebookPacket(JsonSerializer.SerializeToElement(new{test=42}));
+ var auth=HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("bb-nb-export/a"));
+ Check(Convert.ToHexStringLower(HMACSHA256.HashData(auth,file.GetProperty("payload").GetBytesFromBase64()))==file.GetProperty("mac").GetString(),"notebook export authentication");
+}
 Check(Launch.Parse(["bytebridge://laptop/"+new string('a',32)+"/"+new string('b',64)]).Notebook?.Kind=="laptop","laptop job");
 {
     var integrated=new Card(1,"Intel(R) HD Graphics 4000",0x8086,0,null,"");
