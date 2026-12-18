@@ -17,7 +17,25 @@ static class InventoryTests {
             !CpuThermometry.Select("GenuineIntel",0x306a9,int.MinValue,32,65).DirectPackage &&
             !CpuThermometry.Select("GenuineIntel",0x306a9,0,32,1).DirectPackage &&
             !CpuThermometry.Select("GenuineIntel",0x306a9,0,0,65).DirectPackage &&
-            !CpuThermometry.Select("GenuineIntel",0x906ea,0,32,65).DirectPackage,"unsupported package access");
+            !CpuThermometry.Select("GenuineIntel",0xf06fa,0,32,65).DirectPackage,"unsupported package access");
+        foreach(int model in new[]{0x2a,0x3a,0x3c,0x47,0x5e,0x9e,0xa5,0xa7,0x97,0xba,0xaa,0xbd,0xc6,0x8f}){
+            int signature=0x600|((model&15)<<4)|((model&240)<<12);
+            var intel=CpuThermometry.Select("GenuineIntel",signature,0,32,65);
+            Check(intel.DirectPackage&&intel.Channel("CPU Package")==CpuChannel.Package&&
+                intel.Channel("E-Core #2")==CpuChannel.Core&&intel.Channel("Core Max")==CpuChannel.Ignore,"Intel "+model);
+        }
+        foreach(int family in new[]{0x17,0x19,0x1a}){
+            int signature=((family-15)<<20)|0xf00;
+            var zen=CpuThermometry.Select("AuthenticAMD",signature,0,0,0);
+            Check(zen.DecodeZen(400u<<21)==50 && zen.DecodeZen((792u<<21)|0x80000)==50 &&
+                zen.DecodeZen(0)==null&&zen.DecodeZen(uint.MaxValue)==null,"AMD control temperature");
+            Check(zen.Channel("Core (Tctl/Tdie)")==CpuChannel.Combined&&zen.Channel("CCD11 (Tdie)")==CpuChannel.Chiplet&&
+                zen.Channel("CCDs Max (Tdie)")==CpuChannel.Ignore&&zen.Channel("Core (Tdie)")==CpuChannel.Die&&
+                zen.Channel("Core (Tctl)")==CpuChannel.Control,"AMD sensor roles");
+            Check(!CpuThermometry.Select("AuthenticAMD",signature,int.MinValue,0,0).DirectZen,"virtual AMD");
+        }
+        Check(CpuThermometry.Select("AuthenticAMD",0x600f00,0,0,0).UnsupportedAmd,"FX unsupported");
+        Check(CpuThermometry.Select("AuthenticAMD",0xf00,0,0,0).Channel("Core #1")==CpuChannel.Core,"K8");
         var facts=new Dictionary<string,string>();
         Inventory.Processor(facts);
         Check(facts.Keys.All(k=>k.StartsWith("Процессор · ")),"CPU scope");

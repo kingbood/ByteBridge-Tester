@@ -207,7 +207,8 @@
   if(!ready||$('nbMode').selectedOptions[0]?.disabled)$('nbMode').value=enabled[0]?.value||'1'
   const details=Array.from(groups,([reason,labels])=>labels.join(', ')+' — '+reason)
   const summary=enabled.length===3?'Доступны все режимы.':ready?'Доступно режимов — '+enabled.length+' из 3.':'Нагрузка недоступна.'
-  const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Пик CPU при проверке датчиков '+Math.round(m.peakCpu)+' °C ('+m.cpuSource+'). ':''
+  const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Контроль температуры работает. Пик при опросе процессора '+Math.round(m.peakCpu)+' °C. ':''
+  $('nbModeHint').title=cpu?m.cpuSource:''
   setText('nbModeHint',m.reason||cpu+[m.name+' · '+summary,...details].join(' '))
   if(!running){
    lock(false)
@@ -410,12 +411,13 @@
     cpuMissing=true;stopClocks();scanning=false;ready=false
     unlock();$('nbPair').checked=$('nbConsent').checked=false
     $('nbRefresh').textContent='Проверить датчики ещё раз'
+    $('nbModeHint').title=''
     setText('nbModeHint','Нет температуры процессора. Доступна проверка без нагрузки.')
     setText('nbPhase','Нагрузка заблокирована')
     status('Нажмите «Начать проверку», чтобы узнать, как восстановить показания или продолжить без нагрузки.')
     $('nbMoreHelp').open=false
     adminBusy(false)
-    const access=m.access||(m.pawn===false?'missing':'unknown')
+    const access=m.sensor==='legacyAmd'?'legacyAmd':m.access||(m.pawn===false?'missing':'unknown')
     $('nbAsAdmin').hidden=access!=='denied'
     $('nbAccessHelp').hidden=access==='missing'
     const details={
@@ -425,7 +427,7 @@
      stale:'Показания температуры устарели или время измерения некорректно. Проверьте часы Windows.',
      range:'Температура вне допустимого диапазона. Дождитесь остывания ноутбука и проверьте охлаждение.'
     }
-    setText('nbAccessHelp',access==='open'&&details[m.sensor]?'Доступ к PawnIO есть. '+details[m.sensor]:accessHelp[access]||accessHelp.unknown)
+    setText('nbAccessHelp',access==='legacyAmd'?'Для этого поколения AMD тестер пока не может безопасно измерить температуру. Переустанавливать драйвер не нужно. Выберите «Продолжить без нагрузки».':access==='open'&&details[m.sensor]?'Доступ к PawnIO есть. '+details[m.sensor]:accessHelp[access]||accessHelp.unknown)
     const zones=(Array.isArray(m.firmware)?m.firmware:[]).filter(z=>Number.isFinite(z?.celsius)&&z.celsius>0&&z.celsius<150)
     const snapshot=zones.map((z,i)=>(z.cpuLabel?'Зона с меткой CPU':'Зона '+(i+1))+' · '+z.celsius.toLocaleString('ru-RU')+' °C')
     $('nbFirmware').hidden=!Array.isArray(m.firmware)

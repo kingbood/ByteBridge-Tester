@@ -49,41 +49,86 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
     readonly CpuThermometry profile=CpuThermometry.Detect();
     bool probed,started;
     int? directTarget;
+    AmdFamily17? amd;
+    double? ReadControl() {
+        // Share the PCI lock with LHM. Only THM_TCON_CUR_TMP is read.
+        try {
+            amd??=new AmdFamily17();
+            using var bus=Mutex.OpenExisting(@"Global\Access_PCI");
+            try { if(!bus.WaitOne(50))return null; }
+            catch(AbandonedMutexException){bus.ReleaseMutex();return null;}
+            try { return profile.DecodeZen(amd.ReadSmn(0x00059800)); }
+            finally { bus.ReleaseMutex(); }
+        } catch(Exception e) when(e is IOException or UnauthorizedAccessException or DllNotFoundException
+            or WaitHandleCannotBeOpenedException or InvalidOperationException or System.ComponentModel.Win32Exception) {return null;}
+    }
     public string? Source {get;private set;}
     public string SensorState {get;private set;}="unavailable";
     public bool HasMargin {get;private set;}
     public Sample Read() {
+        if(started)return Poll();
+        // Confirm live channels before the caller can start a workload.
+        var first=Poll();
+        if(first.Temp==null)return first;
+        double? peak=first.Temp;
+        for(int i=0;i<2;i++) {
+            Thread.Sleep(100);
+            first=Poll();
+            if(first.Temp==null)throw ThrottleMonitor.Lost(report,"CPU");
+            peak=ThermalWatch.Maximum(peak,first.Temp);
+        }
+        return first with {Temp=peak};
+    }
+    Sample Poll() {
         watch.Begin();
         foreach(var cpu in cpus)cpu.Update();
         var sensors=cpus.SelectMany(x=>x.Sensors).ToList();
         double? temperature=null,margin=null;
         SensorState=cpus.Length==0?"noCpu":"noChannel";
-        bool package=false,ccd=false;
+        bool package=false,ccd=false,control=false,die=false,combined=false,invalid=false;
         int cores=0;
         foreach(var s in sensors.Where(x=>x.SensorType==SensorType.Temperature)) {
             if(s.Name.EndsWith("Distance to TjMax",StringComparison.OrdinalIgnoreCase)) {
                 if(watch.Lhm(s,true) is double d)margin=Math.Min(margin??d,d);
                 continue;
             }
-            if(s.Name is "Core Max" or "Core Average" || s.Name.StartsWith("CCDs "))continue;
-            if(!s.Name.Contains("Core")&&!s.Name.Contains("Package")&&!s.Name.Contains("Tdie")&&!s.Name.Contains("CPU"))continue;
+            var channel=profile.Channel(s.Name);
+            if(channel==CpuChannel.Ignore)continue;
+
             if(s.Value is float reading&&float.IsFinite(reading)){
-                if(reading is <5 or >145){if(SensorState!="stale")SensorState="range";}
-                else SensorState="stale";
+                if(reading is <5 or >145){invalid=true;SensorState="range";}
+                else if(!invalid)SensorState="stale";
             }else if(SensorState=="noChannel")SensorState="empty";
             var t=watch.Lhm(s);
             if(!t.HasValue)continue;
             temperature=ThermalWatch.Maximum(temperature,t);
-            if(s.Name=="CPU Package")package=true;
-            else if(s.Name.StartsWith("CCD"))ccd=true;
-            else cores++;
+            switch(channel) {
+                case CpuChannel.Package:package=true;break;
+                case CpuChannel.Chiplet:ccd=true;break;
+                case CpuChannel.Control:control=true;break;
+                case CpuChannel.Die:die=true;break;
+                case CpuChannel.Combined:combined=true;break;
+                default:cores++;break;
+            }
         }
-        bool fallback=!started && temperature==null && profile.DirectPackage && cpus.Length==1 && SensorState!="range";
+        bool fallback=!started && temperature==null && profile.DirectPackage && cpus.Length==1 && !invalid;
+        if(profile.UnsupportedAmd && temperature==null)SensorState="legacyAmd";
+        // An individual CCD cannot establish coverage of the entire processor.
+        if(amd!=null || (!started && profile.DirectZen && cpus.Length==1 && !invalid && !control && !combined && !die)) {
+            if(watch.Track("zen-control",ReadControl(),"AMD Tctl") is double bound) {
+                temperature=ThermalWatch.Maximum(temperature,bound);
+                control=true;
+            }
+        }
+        if(profile.Zen && !control && !combined && !die)temperature=null;
         started=true;
         if(temperature.HasValue) {
             var names=new List<string>();
             if(cores>0)names.Add("ядра");
             if(package)names.Add("CPU Package");
+            if(combined)names.Add("Tctl/Tdie");
+            if(control)names.Add(amd==null?"Tctl":"Tctl (PawnIO)");
+            if(die)names.Add("Tdie");
             if(ccd)names.Add("CCD");
             Source="LibreHardwareMonitor · максимум · "+string.Join(", ",names);
         }
@@ -122,5 +167,5 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             Watts:ThermalWatch.Metric(sensors,SensorType.Power,n=>n.Contains("Package"),2000),
             Load:ThermalWatch.Metric(sensors,SensorType.Load,n=>n=="CPU Total",100));
     }
-    public void Dispose()=>module?.Close();
+    public void Dispose(){module?.Close();amd?.Close();}
 }
