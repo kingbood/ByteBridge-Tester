@@ -18,7 +18,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     uint previous;
     void Timing() {
         var v=report.Results;
-        double now=elapsed3D.Elapsed.TotalSeconds;
+        double now=elapsed3D.Elapsed.TotalSeconds+(report.Resume?.Values.GetValueOrDefault("sceneElapsed")??0);
         v["sceneFrames"]=frame*2d;
         v["sceneElapsed"]=now;
         v["sceneAvg"]=frame*2d/Math.Max(now,1e-6);
@@ -74,7 +74,14 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             }
         }
     }
-    public double Step(int iterations)=>StepScene(frame+1,iterations);
+    public double Step(int iterations){
+        if(frame==0&&report.Resume!=null){
+            frame=previous=checked((uint)report.Results.GetValueOrDefault("dxFrames"));
+            window=report.Results.GetValueOrDefault("sceneElapsed");
+            activeSeconds=report.Results.GetValueOrDefault("dxActiveSec");
+        }
+        return StepScene(frame+1,iterations);
+    }
     internal double StepScene(uint scene,int iterations=96) {
         if(iterations is <96 or >576)throw new ArgumentOutOfRangeException(nameof(iterations));
         ObjectDisposedException.ThrowIf(ctx==0,this);

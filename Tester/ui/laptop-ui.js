@@ -81,7 +81,7 @@
   $('nbDisk').disabled=$('nbLevel').disabled=$('nbArchive').disabled=running||continuing
   $('nbStart').innerHTML=icon('play',16)+(continuing?'Продолжить · '+(names[sequence[resumeIndex]]||'Паспорт'):'Начать проверку')
   if(!continuing)return
-  setText('nbKept','Сохранено этапов — '+resumeIndex+' из '+sequence.length+'. Устраните причину остановки и подтвердите условия внизу. Продолжение доступно в этом окне в течение суток с начала теста.')
+  setText('nbKept','Сохранено этапов — '+resumeIndex+' из '+sequence.length+'. Устраните причину остановки и подтвердите условия внизу. Можно закрыть тестер и продолжить в течение суток с начала теста. Для объявления откройте его снова.')
   for(let n=0;n<resumeIndex;n++)$('nbSteps').children[n].className='step ok'
   progress(Math.floor(100*resumeIndex/sequence.length))
  }
@@ -242,6 +242,15 @@
     try{render??=Laptop3D.viewer($('nbView'));render(p)}
     catch{status('3D недоступно. Диагностика работает отдельно.')}
     setText('nbPower',(a.online?'От сети':'Подключите зарядку')+' · '+(a.batteries.map(b=>'Ёмкость '+Math.round(b.full/b.design*100)+'%').join(', ')||'Нет данных батареи'))
+    if(m.cycle){
+     const c=m.cycle
+     resumeIndex=c.index
+     $('nbDisk').dataset.chosen='1';$('nbDisk').value=c.disk
+     $('nbLevel').value=String(c.level);$('nbMode').value=String(c.mode)
+     $('nbArchive').checked=c.archive
+     for(const k of Object.keys(fields))if(k!=='charger')$('nb-'+k).value=c.manual[k]||'unknown'
+     $('nbConsent').checked=false
+    }
     if(!$('nbDisk').dataset.chosen)$('nbDisk').value=a.disk;plan();break
    }
    case 'preview':

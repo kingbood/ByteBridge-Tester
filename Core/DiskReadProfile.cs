@@ -63,6 +63,15 @@ public sealed class DiskReadProfile {
         lastSampleBytes=Bytes;
         return activeMs>0&&bytes>0?Math.Round(bytes*1000d/BlockBytes/activeMs,2):null;
     }
+    public record Cursor(long Size,long Completed,long Bytes,double Io,double Peak,long Slow,long PeakOffset,long[] Latency);
+    public Cursor Save()=>new(Size,Completed,Bytes,ioMs,peakMs,slow,peakOffset,(long[])latency.Clone());
+    public void Restore(Cursor c){
+        if(c.Size!=Size||c.Completed<1||c.Latency.Length!=latency.Length||c.Latency.Sum()!=c.Completed||
+           c.Bytes!=checked(c.Completed*BlockBytes)||!TimedSample&&c.Completed>=Blocks||c.Io<=0)
+            throw new Stop("Размер открытого физического диска не подтверждён. Чтение отменено.");
+        Completed=c.Completed;Bytes=lastSampleBytes=c.Bytes;ioMs=lastSampleMs=c.Io;
+        slow=c.Slow;peakOffset=c.PeakOffset;peakMs=c.Peak;c.Latency.CopyTo(latency,0);
+    }
     public void Advance(double ms) {
         if(ms<0||!double.IsFinite(ms)) throw new ArgumentOutOfRangeException(nameof(ms));
         var (offset,count)=Next();

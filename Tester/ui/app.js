@@ -261,6 +261,12 @@ function setup(k,preferred=null,keepSeries=false) {
  if(k==='gpu'&&seller){
    renderWidth=seller.renderWidth||640;gpuMode=seller.gpuMode||1
  }
+ const pending=conf.progress?.find(x=>x.plan.kind===k)
+ if(pending&&!seller&&!keepSeries){
+  const saved=pending.plan
+  seconds=saved.seconds;level=saved.level||0
+  gpuMode=saved.gpuMode||1;renderWidth=saved.renderWidth||640
+ }
  setText('heading','Проверка '+p[1])
  const notebookTab=$('notebook')
  $('tabs').innerHTML=Object.entries(profiles).map(([v,d])=>`<button data-kind="${v}" class="${v===k?'active':''}" aria-pressed="${v===k}">${icon(v,20)}${d[0]}</button>`).join('')
@@ -311,13 +317,16 @@ function render(){
  $('manual').disabled=$('logs').disabled=run
  $('dxDiagnostic').hidden=!(local()&&kind==='gpu'&&state==='idle')
  $('memoryDiagnostic').hidden=!(local()&&kind==='ram'&&state==='idle')
+ const point=conf.progress?.find(x=>x.plan.kind===kind)
+ $('resumeInfo').hidden=!point||state!=='idle'
+ if(point)setText('resumeInfo','Сохранено '+time(point.at)+' из '+time(point.plan.seconds)+'. Нажмите «Начать проверку», чтобы продолжить или начать заново.')
  $('safety').innerHTML=icon('shield',17)+(kind==='mb'?'Наблюдение без нагрузки. Настройки BIOS не меняются.':disk()&&level?(level===3?'Без записи. Полное чтение может занять до 24 часов.':'Без записи. Тест охватывает выборку участков диска.'):extended()?'Без записи. За час может быть прочитана только часть диска.':kind==='hdd'?'Без записи на диск. Тест охватывает только выборку секторов.':kind==='ssd'?'Пробная запись включается только с вашего согласия.':kind==='ram'?'Тест охватывает только выделенную память.':'Контроль температуры и автоматическая остановка нагрузки.')
  if(kind==='gpu'&&!demo&&(run||end)){
    const v=end?result.results||{}:gpuStats
    if(Number.isFinite(v.hotspotStopC)&&Number.isFinite(v.vramStopC)&&Number.isFinite(v.stopC)){
      const reserve=Math.min(v.stopC-(last?.temp??0),v.hotspotStopC-(last?.hotspot??0),v.vramStopC-(last?.memoryC??0))
      const hint=run&&reserve<=12?(reserve<=0?'Предел достигнут · ':'Снижаем нагрузку · '):''
-     $('safety').innerHTML=icon('shield',17)+hint+'Пороги остановки · GPU '+v.stopC+' °C · Hotspot '+v.hotspotStopC+' °C · VRAM '+v.vramStopC+' °C'
+ $('safety').innerHTML=icon('shield',17)+hint+'Пороги остановки · GPU '+v.stopC+' °C · Hotspot '+v.hotspotStopC+' °C · VRAM '+v.vramStopC+' °C'
    }
  }
  document.body.classList.toggle('running',run)
@@ -742,6 +751,7 @@ function report(){
  const passed=completedLevel(r)
  const award=passed?'<span class="passedLevel" title="Пройденный уровень">'+icon('check',15)+passed+'</span>':''
  const summary='<div class="notice '+(incomplete?'warning':'')+'"><div class="reportHead"><b>'+esc(r.model||profiles[kind][0])+'</b>'+award+'</div><p>'+esc(r.reason)+'</p>'+
+   (r.results?.resumeCount?'<span>Проверка с перерывами · простой исключён</span>':'')+
    (!r.plan?.dxProbe&&r.elapsed>0?'<span>Выполнено '+time(r.elapsed)+(disk()&&(level===3||!level)?' · лимит ':' из ')+time(seconds)+'</span>':'')+'</div>'
  const followup=next?'<p><b>'+esc(next.steps[0])+'</b><br>'+helpLink(next)+'</p>':''
  const archiveNotice={archiving:'Сохраняем в «Мои тесты». Оставьте тестер и вкладку открытыми.',archived:'Сохранено в «Мои тесты» в браузере.',archiveRetry:'Сохранение не подтверждено. Повторите попытку или сохраните JSON.'}[transfer]
@@ -839,7 +849,7 @@ function enter(){
  if(conf.lowMemory)scene.lowMemory()
  const preview=location.hash.slice(1)
  const sample=demo?models.find(x=>preview==='model/'+x.id):null
- setup(conf.kind||sample?.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'),sample)
+ setup(conf.kind||sample?.kind||conf.progress?.[0]?.plan.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'),sample)
  if(locked&&!demo)consent()
 }
 $('systemInfo').onclick=()=>InspectorUI.open()
@@ -957,6 +967,8 @@ function receive(m){
     updateSettings()
    }else if(!conf.options)$('bootWait').hidden=false
    break
+  case 'saveWarning':
+   $('saveWarning').hidden=false;break
   case 'init':
    if(m.build)setText('buildVersion','v'+m.build)
    $('bootWait').hidden=true
@@ -989,6 +1001,8 @@ function receive(m){
    gpuStats=m.counters||{};samples.push(m.sample);if(samples.length>graphLimit)samples=graphSamples(samples);idx=phaseIndex(m.sample.phase)
    render();InspectorUI.sample(m.sample);break
   case 'done':
+   if(m.report?.state==='completed'&&conf.progress)conf.progress=conf.progress.filter(x=>x.plan.kind!==kind)
+
    componentClock.stop()
    if(dialog.open)dialog.close()
    comparisonCard=null;result=m.report;state='done';samples=graphSamples(result.samples||[]);result.samples=samples;device=result

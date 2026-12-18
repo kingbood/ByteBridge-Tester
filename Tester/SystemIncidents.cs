@@ -9,7 +9,7 @@ internal static class SystemIncidents {
     internal static void Review(Report r) {
         if(r.Plan.Kind=="mb"||r.Elapsed<=0)return;
         var end=DateTimeOffset.UtcNow;
-        var start=r.Samples.Count>0?end.AddSeconds(-r.Elapsed):r.Started;
+        var start=r.Resume!=null?r.Started:r.Samples.Count>0?end.AddSeconds(-r.Elapsed):r.Started;
         var query=Task.Run(()=>Read(start,end,r.Plan.Kind));
         Dictionary<string,int>? results;
         try {results=query.WaitAsync(TimeSpan.FromMilliseconds(900)).GetAwaiter().GetResult();}

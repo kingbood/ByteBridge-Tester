@@ -167,7 +167,10 @@ internal sealed partial class Worker {
             if(free.HasValue)r.Results["videoBudgetMiB"]=Math.Round(free.Value,1);
             var budget=GpuMemoryBudget.Budget(Math.Min(initial.AvailableMiB,current.AvailableMiB),
                 Math.Min(initial.CommitMiB,current.CommitMiB),free,card.Shared,false);
-            using var workload=new OpenCl(card,budget.Size,DuringAllocation);
+            Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,bios}));
+            int requested=r.Resume==null?budget.Size:(int)r.Resume.Values["vramBufferMiB"];
+            if(requested>budget.Size)throw new Stop("Параметры задания не совпали. Освободите видеопамять.");
+            using var workload=new OpenCl(card,requested,DuringAllocation);
             r.Results["vramLimit"]=workload.MiB<budget.Size?6:budget.Reason;
             WarmSensors(comp);
             Engine(limits).Gpu(workload,Read,limits.Core,dx.Step);

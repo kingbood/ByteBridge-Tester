@@ -317,7 +317,24 @@ sealed partial class MainForm : Form {
             string? pin=laptop?plan.Kind switch{
                 "gpu"=>notebookGpuKey,"ssd" or "hdd"=>progressNotebook!.Disks[plan.Kind],_=>null
             }:null;
-            p.StandardInput.WriteLine(pin==null?Wire.Json(plan):$"pinned:{pin}:{Wire.Json(plan)}");
+            string command=pin==null?Wire.Json(plan):$"pinned:{pin}:{Wire.Json(plan)}";
+            if(OfflineProgress&&!laptop&&!plan.Scenario&&!plan.DxProbe&&!plan.Write&&plan.Seconds>0){
+                string key=Scope(plan.Kind);
+                bool resume=false;
+                if(Pending(plan.Kind) is {} prior){
+                    bool matches=prior.Plan==plan;
+                    var answer=MessageBox.Show(this,matches
+                        ? $@"Пройдено {TimeSpan.FromSeconds(prior.Seconds):hh\:mm\:ss}. Продолжить с сохранённой точки? Кнопка «Нет» начнёт проверку заново."
+                        : "Для этого компонента сохранена проверка с другими настройками. Заменить её новой?",
+                        "ByteBridge · Сохранённая проверка",matches?MessageBoxButtons.YesNoCancel:MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Question, matches?MessageBoxDefaultButton.Button1:MessageBoxDefaultButton.Button2);
+                    if(answer==DialogResult.Cancel||!matches&&answer!=DialogResult.Yes){Send(new{type="cancelled"});return;}
+                    resume=matches&&answer==DialogResult.Yes;
+                }
+                if(!resume)ProgressStore.Clear(key);
+                command=$"progress:{key}:{(resume?"yes":"no")}:{command}";
+            }
+            p.StandardInput.WriteLine(command);
             while(true) {
                 string? line;
                 try {line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:loading?5:45));}

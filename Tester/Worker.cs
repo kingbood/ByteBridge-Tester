@@ -32,6 +32,13 @@ internal sealed partial class Worker(Report r) {
         // A worker won't touch hardware until the parent binds the Windows job and writes the plan.
         var line=Input.ReadLine();
         if(line is null)return;
+        string? scope=null;
+        bool resume=false;
+        if(line.StartsWith("progress:",StringComparison.Ordinal)){
+            var args=line.Split(':',4);
+            if(args.Length!=4||args[1].Length!=64)return;
+            scope=args[1];resume=args[2]=="yes";line=args[3];
+        }
         // Only the parent sends a probe or pin. No probe produces a completed report.
         bool probe=line.StartsWith("probe:",StringComparison.Ordinal);
         string? pin=null;
@@ -48,7 +55,7 @@ internal sealed partial class Worker(Report r) {
         catch(Stop e) {Send(new{type="problem",reason=e.Message});return;}
         var report=new Report(plan);
         try {
-            var w=new Worker(report);
+            var w=new Worker(report){slot=scope,restoring=resume};
             if(plan.Kind!="mb") Power();
             w.Phase("detect");
             switch(plan.Kind) {
@@ -67,6 +74,8 @@ internal sealed partial class Worker(Report r) {
         catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}
         catch(Exception e) {report.Finish("incomplete","Проверка прервана · "+e.GetType().Name+" · "+e.HResult.ToString("X8"));}
         if(probe){Send(new{type="problem",reason=report.Reason});return;}
+        if(scope!=null&&(!resume||report.Resume!=null)&&(report.State=="completed"||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
+            ProgressStore.Clear(scope);
         Send(new{type="done",report});
     }
     static (long,long) Available() {
@@ -134,6 +143,7 @@ internal sealed partial class Worker(Report r) {
             bool margin=processor.HasMargin;
             if(!margin)r.Miss("Расстояние до TjMax");
             double cap=margin||r.Model.Contains("Ryzen",StringComparison.OrdinalIgnoreCase)?Guard.Limit("cpu"):60;
+            Attach(Wire.Json(r.Facts));
             Engine().Cpu(processor.Read,cap);
         } finally { c.Close(); }
     }
@@ -188,15 +198,17 @@ internal sealed partial class Worker(Report r) {
             bool gentle=first.Temp==null;
             if(gentle&&r.Plan.Level!=0) throw new Stop("Не видна температура CPU. Нагрузка заблокирована.",protection:true);
             if(gentle) r.Miss("Температура CPU · щадящая выборка");
+            Attach(Wire.Json(r.Facts));
             Engine().Ram(Read,Available,gentle);
         } finally { c.Close(); }
     }
     void Board() {
-        var observation=r.Plan.Level==0?null:new BoardObservation(r);
+        BoardObservation? observation=null;
+        double offset=0;
         var clock=new Stopwatch();
         var lastMessage=Stopwatch.StartNew();
         void Pulse(){
-            if(clock.IsRunning&&observation!.Tick(clock.Elapsed.TotalSeconds) is { } sample){
+            if(clock.IsRunning&&observation!.Tick(offset+clock.Elapsed.TotalSeconds) is { } sample){
                 Send(new{type="sample",sample,counters=r.Results,r.Passes});
                 lastMessage.Restart();
             } else if(lastMessage.ElapsedMilliseconds>=900){
@@ -234,6 +246,9 @@ internal sealed partial class Worker(Report r) {
         Identify();
         if(!r.Facts.ContainsKey("BIOS"))throw new Stop("Не удалось прочитать версию BIOS.");
         if(string.IsNullOrWhiteSpace(r.Model))throw new Stop("Не удалось определить модель платы.");
+        Attach(Wire.Json(r.Facts));
+        offset=r.Elapsed;
+        observation=r.Plan.Level==0?null:new BoardObservation(r);
         BoardSensorReport.Collect(r,()=>Read(()=>BoardSensors.Snapshot()));
         r.Miss("Матрица поддерживаемых процессоров и версий BIOS");
         r.Miss("Физическая исправность каждого слота, разъёма и порта");
@@ -279,8 +294,8 @@ internal sealed partial class Worker(Report r) {
         }
         Scan(true);
         if(observation==null)return;
-        var start=DateTimeOffset.UtcNow;
-        var first=observation.Tick(0)!;
+        var start=r.Resume?.Started??DateTimeOffset.UtcNow;
+        var first=observation.Tick(offset)!;
         Send(new{type="sample",sample=first,counters=r.Results,r.Passes});
         lastMessage.Restart();
         clock.Start();
@@ -288,13 +303,14 @@ internal sealed partial class Worker(Report r) {
             Thread.Sleep(200);
             Pulse();
             if(observation.Due)Scan(false);
+            if(!observation.Due)r.Checkpoint?.Invoke(r.Elapsed,null);
         }
         clock.Stop();
         // Keep only counts. Do not copy event text, hardware IDs or paths.
         (int Whea,int Pnp)? Events(){
             try {
                 static string Utc(DateTimeOffset t)=>t.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'",CultureInfo.InvariantCulture);
-                var filter=$"*[System[TimeCreated[@SystemTime >= '{Utc(start)}' and @SystemTime <= '{Utc(start.AddSeconds(r.Plan.Seconds))}'] and "+
+                var filter=$"*[System[TimeCreated[@SystemTime >= '{Utc(start)}' and @SystemTime <= '{Utc(DateTimeOffset.UtcNow)}'] and "+
                     "(Level=1 or Level=2 or Level=3) and (Provider[@Name='Microsoft-Windows-WHEA-Logger'] or Provider[@Name='Microsoft-Windows-Kernel-PnP'])]]";
                 var query=new System.Diagnostics.Eventing.Reader.EventLogQuery("System",System.Diagnostics.Eventing.Reader.PathType.LogName,filter);
                 using var reader=new System.Diagnostics.Eventing.Reader.EventLogReader(query);

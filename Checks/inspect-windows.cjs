@@ -25,3 +25,7 @@ for(const tick of ticks){
 }
 assert.equal(run('invalid\n').length,0)
 console.log('Windows inventory, sensor polling and shutdown passed.')
+
+const recovery=spawnSync('dotnet',['run','--project',path.resolve(__dirname,'../ResumeChecks'),'-c','Release'],{stdio:'inherit',timeout:120000})
+if(recovery.error)throw recovery.error
+assert.equal(recovery.status,0,'Windows recovery check')

@@ -73,6 +73,9 @@ internal sealed partial class Worker {
         }
         double limit=Guard.Limit(r.Plan.Kind,smart.TemperatureWarning);
         r.Results["stopC"]=limit;
+        if(!probe)Attach(keys[picked]);
+        r.Results["stopC"]=limit;
+        double offset=r.Elapsed;
         var timer=Stopwatch.StartNew();
         var readClock=new Stopwatch();
         var trace=new StorageTrace(r.Plan.Seconds,s=>{
@@ -85,7 +88,7 @@ internal sealed partial class Worker {
             // Leveled budgets apply to the reading phase. Always allow the
             // closing SMART and power checks, even on a timed-out full scan.
             if(leveled||timer.Elapsed.TotalSeconds<r.Plan.Seconds) return;
-            r.Elapsed=Math.Round(timer.Elapsed.TotalSeconds,3);
+            r.Elapsed=Math.Round(offset+timer.Elapsed.TotalSeconds,3);
             throw new Stop(r.Plan.Extended
                 ?"Лимит 60 минут. Сохранены результаты прочитанных участков. Полный цикл не подтверждён."
                 :"Достигнут лимит времени проверки накопителя.");
@@ -94,14 +97,14 @@ internal sealed partial class Worker {
             Deadline();
             if(!force&&timer.Elapsed.TotalSeconds-last<1) return latest!;
             Power();
-            if(r.Plan.Level==3) Send(new{type="heartbeat",sec=Math.Round(timer.Elapsed.TotalSeconds,3)});
+            if(r.Plan.Level==3) Send(new{type="heartbeat",sec=Math.Round(offset+timer.Elapsed.TotalSeconds,3)});
             if(!StorageManager.Storages.Contains(disk)) throw new Stop("Накопитель отключён.");
             var before=smart.SmartAttributes.FirstOrDefault();
             double started=timer.Elapsed.TotalSeconds;
             if(leveled&&last>=0&&started-last>3)
                 throw new Stop("Нет свежих показаний SMART. Чтение остановлено.",protection:true);
             disk.Update();
-            r.Elapsed=Math.Round(timer.Elapsed.TotalSeconds,3);
+            r.Elapsed=Math.Round(offset+timer.Elapsed.TotalSeconds,3);
             r.Field("SMART",smart.DiskStatus);
             if(smart.SmartAttributes.Count==0) throw new Stop("SMART не прочитан.");
             // DiskInfoToolkit 1.1.2 replaces attribute objects on a successful refresh.
@@ -144,13 +147,14 @@ internal sealed partial class Worker {
                     &&a.Attribute.ID is 0xC2 or 0xBE or 0xF3&&a.Attribute.RawValue[0]>0);
             var s=new Sample(r.Elapsed,phase,hasTemp?smart.Temperature:null,Rate:reading?.TakeIntervalRate());
             if(s.Temp==null) r.Miss("Температура накопителя");
-            if(leveled&&reading!=null)StorageLevels.Progress(r.Results,reading,readClock.Elapsed.TotalSeconds);
-            r.Results["smartSamples"]=trace.Polls+1;
+            if(leveled&&reading!=null)StorageLevels.Progress(r.Results,reading,((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds));
+            r.Results["smartSamples"]=(r.Resume?.Values.GetValueOrDefault("smartSamples")??0)+trace.Polls+1;
             trace.Add(s,force);
             DiskHealth.Check(r.Results,ssd,disk.IsNVMe,smart.DiskStatus==DiskStatus.Good,winHealth);
             Guard.Check(s,limit,last<0);
             Power();
             Deadline();
+            if(reading is {Completed:>0,Complete:false})r.Checkpoint?.Invoke(r.Elapsed,reading);
             latest=s;
             last=timer.Elapsed.TotalSeconds;
             return s;
@@ -219,6 +223,7 @@ internal sealed partial class Worker {
            BitConverter.ToUInt64(geometry,24)!=disk.TotalSize||disk.TotalSize>long.MaxValue)
             throw new Stop("Размер открытого физического диска не подтверждён. Чтение отменено.");
         var profile=new DiskReadProfile((long)disk.TotalSize,BitConverter.ToInt32(geometry,20),r.Plan.Kind=="ssd",extended,leveled&&!extended);
+        if(r.Resume?.Disk is {} cursor)profile.Restore(cursor);
         var ptr=NativeMemory.AlignedAlloc(MiB,4096);
         if(ptr==null) throw new OutOfMemoryException();
         bool failed=false;
@@ -230,7 +235,7 @@ internal sealed partial class Worker {
                 // Always control the next I/O using live SMART, even when
                 // the report keeps only a temperature peak every 24 s.
                 var sample=monitor(false,profile);
-                if(leveled&&readClock.Elapsed.TotalSeconds>=r.Plan.Seconds)break;
+                if(leveled&&((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds)>=r.Plan.Seconds)break;
                 var (offset,count)=profile.Next();
                 long start=Stopwatch.GetTimestamp();
                 bool ok=SetFilePointerEx(h,offset,out long pos,0);
@@ -245,14 +250,14 @@ internal sealed partial class Worker {
                 double ms=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 profile.Advance(ms);
                 r.Passes++;
-                if(profile.Complete||leveled&&readClock.Elapsed.TotalSeconds>=r.Plan.Seconds)break;
+                if(profile.Complete||leveled&&((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds)>=r.Plan.Seconds)break;
                 if(!extended&&!leveled) {
                     Thread.Sleep(8);
                     continue;
                 }
                 // QD=1. Pace using active IO time and temperature margin, outside the rate
                 // measurement. Batch tiny waits for high-speed SSDs. No request retries.
-                double duty=Guard.Duty(sample.Sec,sample.Temp!.Value,limit);
+                double duty=Guard.Duty(sample.Sec-(r.Resume?.Seconds??0),sample.Temp!.Value,limit);
                 debtMs+=ms*(1/duty-1);
                 if(debtMs>=10) {
                     long pause=Stopwatch.GetTimestamp();
@@ -262,15 +267,15 @@ internal sealed partial class Worker {
             }
             readClock.Stop();
             monitor(true,profile);
-            if(leveled)StorageLevels.RequireFinished(profile,readClock.Elapsed.TotalSeconds,r.Plan.Seconds);
+            if(leveled)StorageLevels.RequireFinished(profile,((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds),r.Plan.Seconds);
         } finally {
             readClock.Stop();
             CryptographicOperations.ZeroMemory(new Span<byte>(ptr,MiB));
             NativeMemory.AlignedFree(ptr);
             profile.Publish(r.Results,failed);
             if(leveled) {
-                StorageLevels.Progress(r.Results,profile,readClock.Elapsed.TotalSeconds);
-                if(extended&&readClock.Elapsed.TotalSeconds>r.Plan.Seconds)r.Results["extendedComplete"]=0;
+                StorageLevels.Progress(r.Results,profile,((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds));
+                if(extended&&((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds)>r.Plan.Seconds)r.Results["extendedComplete"]=0;
             }
             if(extended&&r.Results["extendedComplete"]==0) r.Miss("Полный диапазон логических адресов накопителя");
         }

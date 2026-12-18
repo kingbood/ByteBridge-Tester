@@ -11,6 +11,10 @@ internal sealed class RamSweep(bool gentle,int chunkWords=262144) {
     Phase phase;
     int processed;
     public uint Passes {get;private set;}
+    public void Restore(long passes){
+        if(passes<0||passes>uint.MaxValue||passes%2!=0||processed!=0||phase!=Phase.Fill)throw new InvalidDataException();
+        Passes=(uint)passes;
+    }
     public bool Filling=>phase==Phase.Fill;
 
     // One bounded piece, at most 1 MiB. The caller checks memory pressure and

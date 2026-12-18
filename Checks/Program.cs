@@ -9,6 +9,7 @@ static byte[] Decode(byte[] plain) {
     return decoded.ToArray();
 }
 InventoryTests.Run();
+ProgressTests.Run();
 GraphicsInfoTests.Run();
 GpuThermalTests.Run();
 GpuLoadTests.Run();

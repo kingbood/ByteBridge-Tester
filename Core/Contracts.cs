@@ -80,6 +80,8 @@ public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspo
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? CpuC=null,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? CpuLoad=null);
 public class Report(Plan plan) {
+    [System.Text.Json.Serialization.JsonIgnore] public TestProgress? Resume {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore] public Action<double,DiskReadProfile?>? Checkpoint {get;set;}
     public const string CurrentVersion="0.8.0";
     public string Version {get;}=CurrentVersion;
     public Plan Plan {get;}=plan;

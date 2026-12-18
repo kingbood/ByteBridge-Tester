@@ -29,10 +29,16 @@ internal sealed class CpuCycle {
         matrices=Enumerable.Range(0,n).Select(i=>new CpuMatrix(i)).ToArray();
         // Independent double reference for binary32 results, generated once.
         expected=Patterns.Reference(0);
+        if(report.Resume!=null){
+            if(report.Results["workers"]!=n)throw new Stop("Параметры задания не совпали. Изменилось число потоков CPU.");
+            fp64Checks=(long)report.Results.GetValueOrDefault("cpuFp64Checks");
+            time=report.Results.GetValueOrDefault("benchWorkSec");
+            bytes=(long)report.Results.GetValueOrDefault("benchBytes");
+        }
         report.Results["workers"]=n;
         report.Results["cpuVectorErrors"]=0;
         foreach(var stage in Enum.GetValues<CpuStage>()){
-            report.Results[CpuVectors.Metric(stage)]=0;
+            report.Results.TryAdd(CpuVectors.Metric(stage),0);
             if(requested==null&&!CpuVectors.Supported(stage))
                 report.Miss($"{CpuVectors.Name(stage)} · недоступно для процессора или ОС");
         }
@@ -111,7 +117,7 @@ internal sealed class CpuCycle {
         report.AssertCorrect(errors+floatErrors+integerErrors+fp64Errors+vectorErrors,first?.Describe(report)??"");
         var delta=Math.Max(Stopwatch.GetElapsedTime(st).TotalSeconds,.000001);
         report.Passes+=n*4;
-        if(!matrix) {time+=delta;bytes+=n*4*blocks[0].Length;}
+        if(!matrix) {time+=delta;bytes+=n*4*blocks[0].Length;report.Results["benchBytes"]=bytes;report.Results["benchWorkSec"]=time;}
         return Math.Round(n*2/delta,2);
     }
     public void Finish() {

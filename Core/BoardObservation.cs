@@ -16,6 +16,11 @@ public sealed class BoardObservation {
             throw new Stop("Неверная длительность наблюдения за устройствами.");
         interval=report.Plan.Level switch {1=>60,2=>45,_=>30};
         duration=report.Plan.Seconds;
+        if(report.Resume!=null){
+            lastTick=report.Elapsed;
+            scans=(int)(lastTick/interval);
+            nextSample=lastTick;
+        }
     }
     public bool Due=>scans*interval<=report.Elapsed;
     public bool Ended=>report.Elapsed>=duration;

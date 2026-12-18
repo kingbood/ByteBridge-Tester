@@ -201,6 +201,17 @@ public unsafe sealed partial class OpenCl : IDisposable {
     public uint Rounds {get;private set;}
     // Discard any partial write/verify pair at a phase boundary. A fresh
     // cycle always writes all pages before it verifies the first one.
+    public void ResumeRounds(Dictionary<string,double> values){
+        // Discard any partial page sweep. Refill all new buffers before the next verify.
+        BeginMemoryCycle();
+        Rounds=checked((uint)values.GetValueOrDefault("vramRounds"));
+        AddressRounds=checked((uint)values.GetValueOrDefault("vramAddressRounds"));
+        WalkingRounds=checked((uint)values.GetValueOrDefault("vramWalkingRounds"));
+        RetentionRounds=checked((uint)values.GetValueOrDefault("vramRetentionRounds"));
+        Array.Fill(hostReads,Rounds);
+        HostWords=(long)Rounds*Segments*SamplesPerSegment;
+        HostCoverageKiB=(long)Math.Min(Rounds,VramEvidence.Blocks)*Segments;
+    }
     public void BeginMemoryCycle() {page=0; verify=false;holdNeighbours=false;pendingExtra=false;}
     public bool Verifying=>verify;
     public uint IntegerStep(uint salt) {

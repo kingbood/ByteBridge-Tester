@@ -33,7 +33,7 @@ public sealed class PagesJob {
         return Site+"#laptop/"+Convert.ToBase64String(bytes);
     }
     // Reserve the listing identity before the first measurement so future buyer checks use the same salt.
-    public static PagesJob ForNotebookHistory()=>new(Guid.NewGuid().ToString("N"),"laptop",Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),false){History=true};
+    public static PagesJob ForNotebookHistory(string? savedId=null)=>new(savedId??Guid.NewGuid().ToString("N"),"laptop",Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),false){History=true};
     public static PagesJob ForHistory(string kind){
         if(!Plan.Options.ContainsKey(kind))throw new ArgumentException(nameof(kind));
         return new PagesJob(Guid.NewGuid().ToString("N"),kind,Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),false){History=true};
@@ -135,7 +135,7 @@ public sealed class PagesJob {
         // offsets are useful locally but unnecessary in the public comparison.
         var values=r.GetProperty("results").EnumerateObject()
             .Where(x=>x.Value.ValueKind==JsonValueKind.Number&&x.Name is not
-                ("readWorstOffset" or "ramFaultOffset" or "ramFaultBits" or "ramFaultPattern" or "cpuFaultWorker" or "cpuFaultElement"))
+                ("renderWallSec" or "benchBytes" or "benchWorkSec" or "readWorstOffset" or "ramFaultOffset" or "ramFaultBits" or "ramFaultPattern" or "cpuFaultWorker" or "cpuFaultElement"))
             .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "extendedMiB" or "readUniqueMiB" or "readCoveragePct" or "dxActiveSec"?6:2));
         return (peaks,values);
     }

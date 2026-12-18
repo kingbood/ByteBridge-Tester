@@ -123,6 +123,17 @@ sealed partial class MainForm {
     }
     string? notebookGpuKey;
     LaptopProgress? progressNotebook;
+    object? RestoreCycle(){
+        if(!OfflineProgress||launch.Notebook?.Buyer==true||progressNotebook!=null)return null;
+        try{
+            var b=ProgressStore.Read<BookPoint>(Scope("laptop"));
+            if(b==null)return null;
+            progressNotebook=LaptopProgress.Open(b,launch.Notebook,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            if(progressNotebook==null)return null;
+            return new{index=progressNotebook.Next,level=b.Plans[0].Level,mode=b.Plans[^1].GpuMode,
+                disk=b.Plans.Length==6?"both":b.Plans[1].Kind,manual=b.Manual,archive=b.History};
+        }catch{return null;}
+    }
     async Task<string> ProbeNotebookDevice(string? pin,CancellationToken cancel,int selected=0,Plan? disk=null){
         using var p=new System.Diagnostics.Process{StartInfo=new(Environment.ProcessPath!,"--worker"){
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
@@ -174,7 +185,7 @@ sealed partial class MainForm {
         scenarioCancel=previewCancel;
         try{
             if(!await DrainInspector())throw new Stop("Закройте мониторинг и повторите запуск.");
-            Send(new{type="laptopInfo",info=await Task.Run(()=>ReadLaptop(true))});
+            Send(new{type="laptopInfo",info=await Task.Run(()=>ReadLaptop(true)),cycle=RestoreCycle()});
             await ProbeNotebookDevice(null,previewCancel.Token);
         }catch(Exception e){
             if(!IsDisposed)Send(new{type="gpuModes",reason=previewCancel.IsCancellationRequested?"Проверка датчиков отменена.":e is Stop?e.Message:"Не удалось прочитать датчики GPU. Повторите проверку."});
@@ -200,7 +211,7 @@ sealed partial class MainForm {
         busy=true;scenarioCancel=cancel;laptopFile=null;saved=null;archiveRequested=false;
         notebookArchive=null;
         var archive=launch.Notebook==null&&!Slots.Portable&&request.TryGetProperty("archive",out var opt)&&opt.ValueKind==JsonValueKind.True;
-        if(!resume)progressNotebook=null;
+        if(!resume){progressNotebook=null;ProgressStore.Clear(Scope("laptop"));}
         var target=prior!=null?prior.Target:launch.Notebook??(archive?PagesJob.ForNotebookHistory():null);
         archive=target?.History==true;
         long started=prior?.Started??DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -255,6 +266,8 @@ sealed partial class MainForm {
                     throw new Stop(report.GetProperty("state").GetString()=="completed"||string.IsNullOrWhiteSpace(why)
                         ?"Проверку остановило предупреждение оборудования. Проверьте журнал диагностики.":why);
                 }
+                if(OfflineProgress&&!ProgressStore.Write(Scope("laptop"),cycle.Capture(manual)))
+                    Send(new{type="saveWarning"});
                 Send(new{type="laptopStage",stage=cycle.Stages[i]});
             }
             var stages=cycle.Stages;
@@ -272,7 +285,7 @@ sealed partial class MainForm {
             var completed=JsonSerializer.SerializeToElement(new{schema="bb-laptop-1",ticket=target?.Id,started,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 info,manual,stages,complete=cycle.Complete},Wire.Opt);
             laptopFile=target?.NotebookPacket(completed)??completed;
-            progressNotebook=null;
+            progressNotebook=null;ProgressStore.Clear(Scope("laptop"));
             if(target is {} job){
                 if(archive)notebookArchive=job;
                 else _ = ReturnLaptop(job,laptopFile.Value);
