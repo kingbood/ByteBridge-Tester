@@ -47,7 +47,7 @@ sealed partial class MainForm {
         }catch{/* Optional metadata for preview only. */}
         return null;
     }
-    static object ReadLaptop(bool preview=false,string? ticket=null){
+    static object ReadLaptop(bool preview=false,string? ticket=null,bool identityOnly=false){
         string Field(string scope,string table,string key){
             try{
                 using var query=new ManagementObjectSearcher(scope,"SELECT "+key+" FROM "+table);
@@ -70,6 +70,7 @@ sealed partial class MainForm {
                 Field(cim,"Win32_BIOS","SerialNumber"),Field(cim,"Win32_BaseBoard","SerialNumber"));
             if(maker==""||(model==""&&family==""))throw new Stop("Не удалось определить производителя или модель.");
         }
+        if(identityOnly)return new{maker,model,family,fingerprint};
         // Never divide capacities from two different batteries.
         var batteries=new List<object>();
         try{
@@ -111,7 +112,7 @@ sealed partial class MainForm {
     async Task CompareNotebook(PagesJob job){
         busy=true;
         try{
-            var info=await Task.Run(()=>ReadLaptop(ticket:job.Id));
+            var info=await Task.Run(()=>ReadLaptop(ticket:job.Id,identityOnly:true));
             var proof=JsonSerializer.SerializeToElement(new{schema="bb-nb-match-1",ticket=job.Id,info,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},Wire.Opt);
             await ReturnLaptop(job,job.NotebookPacket(proof));
         }catch(Exception e){

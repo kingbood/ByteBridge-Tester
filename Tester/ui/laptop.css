@@ -5,7 +5,7 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbSteps{display:flex;flex-direction:column;flex:1}
 #nbBar{height:100%;width:0;background:var(--blue);transition:width .35s}
 #nbStatus{font-size:13px;margin:12px 0;color:var(--muted)}
-#nbPick button,#nbSave,#nbCompare{margin:6px 0}
+#nbPick button,#nbSave{margin:6px 0}
 #nbSetup{margin:22px 0;border:none;padding:0;min-width:0}
 #nbChecks,.nbReadings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px;margin:14px 0}
 .nbReadings .card{padding:14px 20px}
@@ -18,4 +18,7 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 @media(max-width:900px){#tabs{overflow-x:auto}#tabs button{white-space:nowrap}#nb .head,.nbOptions{flex-wrap:wrap}}
 #nbView{top:8%;height:80%}
 #nbPhase::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-#nbCompare{font-size:13px;color:var(--muted)}
+#nb.identityOnly :is(.nbOptions,.scene,.monitor,#nbSetup,#nbPercent,.track,#nbSteps,#nbStatus,#nbStart){display:none}
+#nb.identityOnly .grid{grid-template-columns:1fr}
+#nb.identityOnly .control{min-height:0;gap:12px}
+#nbMatch{color:var(--muted);font-size:15px;line-height:1.6}

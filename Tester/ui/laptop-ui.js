@@ -17,7 +17,7 @@
  <div class="track" role="progressbar" aria-label="Проверка ноутбука" aria-valuenow="0"><div id="nbBar"></div></div>
  <div id="nbSteps"></div><div id="nbStatus" role="status"></div><div id="nbPick"></div>
  <button class="primary" id="nbStart">${icon('play',16)}Начать проверку</button>
- <button class="link" hidden id="nbCompare">Сверить экземпляр без нагрузки</button>
+ <p id="nbMatch" hidden role="status"></p>
  <button class="primary" hidden id="nbStop">${icon('stop',16)}Остановить</button>
  <button class="secondary" hidden id="nbSave">Сохранить JSON</button>
  </section></div>
@@ -34,7 +34,7 @@
  </fieldset>`
  document.querySelector('main .foot').before(panel)
  tab.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="12" rx="1"/><path d="M4 16l-2 3h20l-2-3"/></svg>Ноутбук'
- let render,running=false,sequence=[],i=0,zoom=false,comparing=false,ready=false
+ let render,running=false,sequence=[],i=0,zoom=false,comparing=false,ready=false,requested=false
  const fields={charger:'Зарядка',screen:'Экран',keyboard:'Клавиши',touchpad:'Тачпад',camera:'Камера',mic:'Микрофон',speakers:'Динамики',ports:'Разъёмы',wifi:'Wi-Fi',bluetooth:'Bluetooth',hinges:'Петли'}
  for(const [k,v] of Object.entries(fields))$('nbChecks').insertAdjacentHTML('beforeend',`<label>${v}<select id="nb-${k}"><option value="unknown">Не проверено</option><option value="ok">Работает</option><option value="issue">Есть проблема</option></select></label>`)
  const status=t=>setText('nbStatus',t)
@@ -62,7 +62,7 @@
  function lock(value){
   running=value
   $('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
-  $('nbCompare').hidden=value||!conf.laptopId;$('nbSetup').hidden=$('nbStart').hidden=value
+  $('nbSetup').hidden=$('nbStart').hidden=value
   $('nbStop').hidden=!value;$('nbPick').replaceChildren()
   $('tabs').inert=value||comparing
   $('nbConsent').disabled=comparing
@@ -85,16 +85,24 @@
   if(!local()||running||!panel.hidden)return
   highlight(true);window.scrollTo(0,0);scene?.update(true,false);ready=false;zoom=false
   window.hardwareParticleSky?.($('nbSky'),document.documentElement.classList.contains('dark'),true)
-  setText('nbName','Определяем модель…');$('nbCompare').hidden=true;$('nbStart').disabled=true
+  setText('nbName','Определяем модель…');$('nbStart').disabled=true
   $('nbConsent').checked=false;$('nbSave').hidden=true
   for(const key of Object.keys(fields))$('nb-'+key).value='unknown'
   status('Заполните осмотр под показателями. Для паспорта сразу запускайте полную проверку.')
+  if(conf.laptopCheck){
+   panel.classList.add('identityOnly')
+   setText('nbTitle','Сверка с паспортом')
+   panel.querySelector('h1').textContent='Проверка ноутбука'
+   $('nbMatch').hidden=false
+   if(!requested){
+    requested=comparing=true
+    lock(false)
+    setText('nbMatch','Сверяем производителя, модель и отпечаток ноутбука без нагрузки. Оставьте вкладку сайта открытой.')
+    send('compareNotebook')
+   }
+   return
+  }
   plan();send('laptopInfo')
- }
- $('nbCompare').onclick=()=>{
-  if(!ready||running||comparing||!conf.laptopId)return
-  comparing=true;lock(false);$('nbStart').disabled=$('nbCompare').disabled=true
-  status('Передаём отпечаток для сверки на сайте…');send('compareNotebook')
  }
  $('nbStart').onclick=()=>{
   if(!ready||running||comparing)return
@@ -111,14 +119,22 @@
  $('nbStop').onclick=()=>{send('cancel');status('Остановка…')}
  $('nbSave').onclick=()=>send('saveLaptop')
  function unlock(){
-  comparing=false;lock(false);$('nbStart').disabled=$('nbCompare').disabled=!ready
+  comparing=false;lock(false);$('nbStart').disabled=!ready
  }
  window.notebookMessage=m=>{
   if(panel.hidden)return false
+  if(conf.laptopCheck){
+   if(!comparing||!['laptopReturn','problem','laptopEnd'].includes(m.type))return false
+   unlock()
+   setText('nbMatch',m.type==='laptopReturn'&&m.delivered
+    ?'Данные переданы. Результат сверки появится в открытой вкладке ByteBridge.'
+    :(m.reason||'Не удалось передать данные.')+' Повторите сверку из вкладки ByteBridge.')
+   return true
+  }
   switch(m.type){
    case 'laptopInfo':{
     const a=m.info,p=Laptop3D.identify(a)
-    $('nbPrivacy').hidden=$('nbCompare').hidden=!conf.laptopId
+    $('nbPrivacy').hidden=!conf.laptopId
     setText('nbName',[a.maker,a.family||a.model].join(' '))
     try{render??=Laptop3D.viewer($('nbView'));render(p)}
     catch{status('3D недоступно. Диагностика работает отдельно.')}
@@ -153,7 +169,6 @@
     unlock();$('nbSave').hidden=!m.canSave;status(m.reason||(success?'Готово. Сохраните JSON.':'Проверка не завершена.'));break
    }
    case 'laptopReturn':
-    if(comparing){unlock();status(m.delivered?'Откройте вкладку сайта для результата сверки.':'Повторите сверку из открытой вкладки сайта.');break}
     status(m.delivered?'Отчёт передан. Проверьте черновик.':'Сохраните JSON и прикрепите его в черновике.');break
    default:return false
   }

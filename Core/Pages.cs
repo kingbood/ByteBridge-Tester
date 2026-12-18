@@ -14,7 +14,7 @@ public sealed class PagesJob {
     public string Id {get;}
     public bool Buyer {get;}
     public bool History {get;private init;}
-    public static PagesJob LaptopJob(string id,string secret)=>new(id,"laptop",secret,false);
+    public static PagesJob LaptopJob(string id,string secret,bool compare=false)=>new(id,"laptop",secret,compare);
     // A separate, domain-separated key authenticates export files from this browser launch.
     public JsonElement NotebookPacket(JsonElement report){
         if(Kind!="laptop")throw new InvalidOperationException();
