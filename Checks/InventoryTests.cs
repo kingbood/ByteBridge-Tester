@@ -8,6 +8,16 @@ static class InventoryTests {
         Check(Inventory.Signature(0x306a9)==(6,58,9),"Ivy Bridge");
         Check(Inventory.Signature(0xa20f12)==(25,33,2),"AMD extended family");
         Check(Inventory.Signature(0x17a3)==(7,10,3),"legacy stepping");
+        var ivy=CpuThermometry.Select("GenuineIntel",0x306a9,0,32,65);
+        Check(ivy.Profile=="Intel Ivy Bridge"&&ivy.Decode(105u<<16,0x803c0000,null)==45,"i3-3217U package DTS");
+        Check(ivy.Decode(105u<<16,0x003c0000,null)==null&&ivy.Decode(0,0x803c0000,null)==null,"invalid package or unknown target");
+        Check(ivy.Decode(105u<<16,0x807f0000,null)==null&&ivy.Decode(105u<<16,0x803c0000,100)==null,"range and target drift");
+        Check(ivy.Decode(105u<<16,0x80070000,105)==98,"keep hot reading");
+        Check(!CpuThermometry.Select("AuthenticAMD",0x306a9,0,32,65).DirectPackage &&
+            !CpuThermometry.Select("GenuineIntel",0x306a9,int.MinValue,32,65).DirectPackage &&
+            !CpuThermometry.Select("GenuineIntel",0x306a9,0,32,1).DirectPackage &&
+            !CpuThermometry.Select("GenuineIntel",0x306a9,0,0,65).DirectPackage &&
+            !CpuThermometry.Select("GenuineIntel",0x906ea,0,32,65).DirectPackage,"unsupported package access");
         var facts=new Dictionary<string,string>();
         Inventory.Processor(facts);
         Check(facts.Keys.All(k=>k.StartsWith("Процессор · ")),"CPU scope");

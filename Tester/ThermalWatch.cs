@@ -46,7 +46,10 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
     readonly ThrottleMonitor throttle=new(report);
     readonly IHardware[] cpus=computer.Hardware.Where(h=>h.HardwareType==HardwareType.Cpu).ToArray();
     IntelMsr? module;
-    bool probed;
+    readonly CpuThermometry profile=CpuThermometry.Detect();
+    bool probed,started;
+    int? directTarget;
+    public string? Source {get;private set;}
     public string SensorState {get;private set;}="unavailable";
     public bool HasMargin {get;private set;}
     public Sample Read() {
@@ -75,23 +78,32 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             else if(s.Name.StartsWith("CCD"))ccd=true;
             else cores++;
         }
+        bool fallback=!started && temperature==null && profile.DirectPackage && cpus.Length==1 && SensorState!="range";
+        started=true;
         if(temperature.HasValue) {
             var names=new List<string>();
             if(cores>0)names.Add("ядра");
             if(package)names.Add("CPU Package");
             if(ccd)names.Add("CCD");
-            report.Field(report.Plan.Combined?"Датчик температуры CPU":"Датчик температуры","LibreHardwareMonitor · максимум · "+string.Join(", ",names));
+            Source="LibreHardwareMonitor · максимум · "+string.Join(", ",names);
         }
-        // Only on a single Intel CPU for which LHM already obtained a valid package
-        // temperature. Use its read-only PawnIO binding and the same approved register.
-        if(!probed && report.Plan.Kind=="cpu" && package && cpus.Length==1 &&
-            report.Vendor.Equals("GenuineIntel",StringComparison.OrdinalIgnoreCase)) {
+        // A direct channel can only be selected at startup. Never replace a lost sensor.
+        if(!probed && (fallback || (report.Plan.Kind=="cpu" && package && cpus.Length==1 &&
+            report.Vendor.Equals("GenuineIntel",StringComparison.OrdinalIgnoreCase)))) {
             probed=true;
             try { module=new IntelMsr(); } catch(Exception e) when(e is IOException or UnauthorizedAccessException or DllNotFoundException) {}
         }
         if(module!=null) {
             ThrottleFlags? flags=null;
             if(module.ReadMsr(0x1B1,out uint bits,out _) && (bits&0x80000000)!=0) {
+                if(fallback || directTarget.HasValue) {
+                    if(module.ReadMsr(0x1A2,out uint target,out _) &&
+                       profile.Decode(target,bits,directTarget) is int value) {
+                        directTarget=(int)(target>>16)&255;
+                        temperature=ThermalWatch.Maximum(temperature,watch.Track("intel-dts",value,"Intel DTS"));
+                        Source=(temperature>value?Source+" + ":"")+"Intel DTS · CPU Package";
+                    }
+                }
                 flags=ThrottleFlags.IntelPackage(bits);
                 double d=(bits>>16)&127;
                 margin=Math.Min(margin??d,d);
@@ -99,6 +111,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             throttle.Observe("Intel · IA32_PACKAGE_THERM_STATUS",flags);
         }
         watch.Complete();
+        if(Source!=null)report.Field(report.Plan.Combined?"Датчик температуры CPU":"Датчик температуры",Source);
         if(margin.HasValue) {
             HasMargin=true;
             report.Results["minTjMarginC"]=Math.Min(report.Results.GetValueOrDefault("minTjMarginC",margin.Value),margin.Value);

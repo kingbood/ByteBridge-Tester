@@ -118,7 +118,16 @@ internal sealed partial class Worker(Report r) {
         return set.Select(x=>(double?)x.Value).Max();
     }
     static void WarmSensors(Computer c) {
-        for(int i=0;i<5;i++) {foreach(var h in c.Hardware) h.Update();Thread.Sleep(120);}
+        for(int i=0;i<5;i++) {
+            foreach(var h in c.Hardware) {
+                if(h.HardwareType==HardwareType.Cpu)
+                    foreach(var sensor in h.Sensors)
+                        if(sensor.SensorType==SensorType.Temperature && sensor.ValuesTimeWindow==TimeSpan.Zero)
+                            sensor.ValuesTimeWindow=TimeSpan.FromSeconds(30);
+                h.Update();
+            }
+            Thread.Sleep(120);
+        }
     }
     bool? PawnStatus() {
         try {

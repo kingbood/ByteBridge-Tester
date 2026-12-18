@@ -102,7 +102,7 @@ sealed partial class MainForm {
             foreach(ManagementObject row in rows)using(row)types.Add(row["MediaType"]?.ToString()??"");
             if(types.Contains("3"))disk=types.Contains("4")?"both":"hdd";
         }catch{}
-        if(preview)return new{maker,model,family,batteries,online=OnAC(),disk,display=InternalDisplay(),
+        if(preview)return new{cpu=Field(cim,"Win32_Processor","Name"),cpuProfile=CpuThermometry.Detect().Profile,maker,model,family,batteries,online=OnAC(),disk,display=InternalDisplay(),
             gpu=Field(cim,"Win32_VideoController","Name")};
         return new{maker,model,family,batteries,online=OnAC(),disk,fingerprint};
     }
@@ -188,7 +188,7 @@ sealed partial class MainForm {
                         await p.WaitForExitAsync(cancel).WaitAsync(TimeSpan.FromSeconds(8),cancel);
                         if(p.ExitCode!=0)throw new InvalidDataException();
                         notebookGpuKey=key;
-                        Send(new{type="gpuModes",name=m.GetProperty("name").GetString(),blocks});
+                        Send(new{type="gpuModes",cpuSource=m.GetProperty("cpuSource").GetString(),peakCpu=m.GetProperty("peakCpu").GetDouble(),name=m.GetProperty("name").GetString(),blocks});
                         if(selected>0&&blocks[selected-1] is string reason)throw new Stop(reason);
                         if(paired){
                             var peakCpu=m.GetProperty("peakCpu").GetDouble();

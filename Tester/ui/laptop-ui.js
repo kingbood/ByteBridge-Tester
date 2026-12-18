@@ -8,11 +8,13 @@
  <label>Нагрузка GPU <select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · ${modeTargets[i]}</option>`).join('')}</select></label>
  <label>Накопители <select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
  <label>Уровень <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div></div>
+ <small id="nbCpuModel"></small>
  <div id="nbProbe"><span id="nbModeHint" role="status"></span>
  <button id="nbRefresh" class="secondary">Проверить датчики ещё раз</button></div>
  <dialog id="nbCpuHelp" aria-labelledby="nbCpuHeading">
  <h2 id="nbCpuHeading">Не удаётся узнать температуру процессора</h2>
  <section id="nbCpuAdvice">
+ <small id="nbCpuDetails"></small>
  <p>Это ещё не значит, что ноутбук сломан. Без показаний датчика тестер не сможет вовремя заметить перегрев, поэтому полный тест пока не запустится.</p>
  <p id="nbAccessHelp" role="status" hidden></p>
  <button type="button" class="primary" id="nbAsAdmin" hidden>Перезапустить от имени администратора</button>
@@ -205,7 +207,8 @@
   if(!ready||$('nbMode').selectedOptions[0]?.disabled)$('nbMode').value=enabled[0]?.value||'1'
   const details=Array.from(groups,([reason,labels])=>labels.join(', ')+' — '+reason)
   const summary=enabled.length===3?'Доступны все режимы.':ready?'Доступно режимов — '+enabled.length+' из 3.':'Нагрузка недоступна.'
-  setText('nbModeHint',m.reason||[m.name+' · '+summary,...details].join(' '))
+  const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Пик CPU при проверке датчиков '+Math.round(m.peakCpu)+' °C ('+m.cpuSource+'). ':''
+  setText('nbModeHint',m.reason||cpu+[m.name+' · '+summary,...details].join(' '))
   if(!running){
    lock(false)
    status(ready?'Заполните осмотр под показателями.':'Нажмите «Начать проверку», чтобы узнать причину и выбрать, что делать дальше.')
@@ -483,6 +486,8 @@
     const a=m.info,p=Laptop3D.identify(a)
     $('nbHistoryOption').hidden=!conf.history||!!conf.laptopId
     $('nbPrivacy').hidden=!conf.laptopId
+    setText('nbCpuModel',[a.cpu,a.cpuProfile].filter(Boolean).join(' · '))
+    setText('nbCpuDetails',$('nbCpuModel').textContent)
     setText('nbName',[a.maker,a.family||a.model].join(' '))
     try{render??=Laptop3D.viewer($('nbView'));render(p)}
     catch{status('3D недоступно. Диагностика работает отдельно.')}

@@ -189,7 +189,7 @@ internal sealed partial class Worker {
                     }
                     if(pulses<10)throw new Stop("Недостаточно кадров для совместной пробы.");
                 }
-                Send(new{type="gpuModes",peakCpu,peakGpu,key=GpuSelection.Key(card),name=card.Name,
+                Send(new{type="gpuModes",cpuSource=processor?.Source,peakCpu,peakGpu,key=GpuSelection.Key(card),name=card.Name,
                     blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
                 return;
             }
