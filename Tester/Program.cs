@@ -348,7 +348,9 @@ sealed partial class MainForm : Form {
                 if((laptop||plan.Scenario)&&type=="problem")throw new Stop(message.GetProperty("reason").GetString()??"Диагностика прервалась без отчёта.");
                 if(laptop){
                     if(type=="pick")Send(new{type="laptopPick",names=message.GetProperty("names")});
-                    if(type=="sample")Send(new{type="laptopSample",sample=message.GetProperty("sample")});
+                    if(type=="preview"&&plan.Kind=="gpu")Send(message);
+                    if(type=="sample")Send(new{type="laptopSample",sample=message.GetProperty("sample"),
+                        sceneFps=message.TryGetProperty("counters",out var counters)&&counters.TryGetProperty("sceneFps",out var fps)?fps:(JsonElement?)null});
                 }else Send(message);
                 if(type=="problem") return;
             }

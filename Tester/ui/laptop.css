@@ -22,3 +22,8 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nb.identityOnly .grid{grid-template-columns:1fr}
 #nb.identityOnly .control{min-height:0;gap:12px}
 #nbMatch{color:var(--muted);font-size:15px;line-height:1.6}
+
+#nb.rendering :is(#nbView,#nbSky,.scene-tools,.orbit){display:none}
+#nb.rendering .scene{background:#03080c}
+#nb.rendering .scene :is(.eyebrow,h2,.scenebottom span){color:#f4f8ff}
+#nbLive{position:absolute;inset:64px 8px 45px;width:calc(100% - 16px);height:calc(100% - 109px);object-fit:contain}

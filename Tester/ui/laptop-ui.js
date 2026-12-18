@@ -11,6 +11,7 @@
  <section class="scene">
  <div class="scenehead"><div><div class="eyebrow">Ноутбук / Комплексная проверка</div><h2 id="nbName"></h2></div>
  <div class="scene-tools"><button class="icon" id="nbReset" title="Исходный ракурс">${icon('reset',17)}</button><button class="icon" id="nbZoom" title="Приблизить или отдалить">${icon('zoom',17)}</button></div></div>
+ <img hidden id="nbLive" alt="Проверенный кадр DirectX 11">
  <div id="nbSky"></div><canvas id="nbView" aria-label="Вращайте ноутбук мышью, приближайте колесом"></canvas>
  <div class="scenebottom"><span id="nbPhase">Ожидание запуска</span><span class="orbit">↔ Вращайте мышью</span><span id="nbTime"></span></div></section>
  <section class="control card"><div class="line"><h2 id="nbTitle">Этапы проверки</h2><strong id="nbPercent">0%</strong></div>
@@ -69,14 +70,24 @@
  $('nbDisk').onchange=$('nbLevel').onchange=plan
  $('nbReset').onclick=()=>{zoom=false;render?.view('front')}
  $('nbZoom').onclick=()=>{render?.zoom(zoom?1/1.35:1.35);zoom=!zoom}
+ function hideFrame(){
+  if($('nbLive').hidden)return
+  $('nbLive').hidden=true
+  $('nbLive').removeAttribute('src')
+  panel.classList.remove('rendering')
+  setText('nbPhase','Измерение показателей')
+ }
  function lock(value){
+  if(!value)hideFrame()
   running=value
   $('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
   $('nbSetup').hidden=$('nbStart').hidden=value
   $('nbStop').hidden=!value;$('nbPick').replaceChildren()
   $('tabs').inert=value||comparing
   $('nbConsent').disabled=comparing
-  document.querySelector('header .tools').inert=value||comparing
+  // Keep the theme, profile and help usable. Only block competing workloads.
+  for(const key of ['builder','systemInfo','watch'])$(key).disabled=value||comparing
+  panel.classList.toggle('testing',value||comparing)
  }
  function highlight(active){
   for(const b of $('tabs').children){
@@ -127,6 +138,9 @@
   send('laptop',{level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
  }
  $('nbRetry').onclick=()=>{send('retryNotebookHistory')}
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&running&&!document.querySelector('dialog[open]'))$('nbStop').click()
+ })
  $('nbStop').onclick=()=>{stopClocks();send('cancel');status('Остановка…')}
  $('nbSave').onclick=()=>send('saveLaptop')
  function unlock(){
@@ -153,7 +167,18 @@
     setText('nbPower',(a.online?'От сети':'Подключите зарядку')+' · '+(a.batteries.map(b=>'Ёмкость '+Math.round(b.full/b.design*100)+'%').join(', ')||'Нет данных батареи'))
     $('nbDisk').value=a.disk;plan();ready=true;unlock();break
    }
+   case 'preview':
+    if(running&&sequence[i]==='gpu'&&m.png){
+     $('nbLive').src='data:image/png;base64,'+m.png
+     if($('nbLive').hidden){
+      $('nbLive').hidden=false
+      panel.classList.add('rendering')
+      setText('nbPhase','DirectX 11 · сверка кадров')
+     }
+    }
+    break
    case 'laptopStep':
+    hideFrame()
     stopClocks();i=m.index
     $('nbSteps').children[i].classList.add('live')
     setText('nbPhase','Измерение показателей');setText('nbStage',names[sequence[i]])
@@ -164,9 +189,13 @@
     m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();stageClock.start();send('choose',{index})};$('nbPick').append(b)});break
    case 'laptopTick':if(running)stageClock.sync(m.sec);break
    case 'laptopSample':
+    if(m.sample.phase!=='render')hideFrame()
+    else if(!$('nbLive').hidden&&Number.isFinite(m.sceneFps))
+     setText('nbPhase','DirectX 11 · '+Math.round(m.sceneFps)+' FPS')
     if(running)stageClock.sync(m.sample.sec)
     setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');break
    case 'laptopStage':
+    hideFrame()
     stageClock.stop()
     if(Number.isFinite(m.stage.elapsed))setText('nbElapsed',clock(m.stage.elapsed))
     $('nbSteps').children[i].title=m.stage.model;break
@@ -180,6 +209,7 @@
     setText('nbPhase','Охлаждение');stageClock.stop();restClock.start();break
    case 'problem':if(!running&&!comparing&&ready)return false
    case 'laptopEnd':{
+    hideFrame()
     stopClocks()
     const success=m.type==='laptopEnd'&&!m.reason&&m.canSave
     if(success){progress(100);$('nbSteps').lastChild.className='step ok'}
