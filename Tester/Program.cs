@@ -209,6 +209,9 @@ sealed partial class MainForm : Form {
                 case "surveyNotebook" when launch.Notebook?.Buyer!=true&&LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
                     await SurveyNotebook(Laptop.ReadChecks(m.GetProperty("manual")),m.TryGetProperty("missing",out var absent)&&absent.ValueKind==JsonValueKind.True);
                     break;
+                case "sendBasic" when LocalOnly&&!busy&&!submitted&&!checking&&!booting&&launch.Notebook is {Buyer:false,History:false}:
+                    _=SendBasic();
+                    break;
                 case "saveSurvey" when LocalOnly&&!busy&&surveyText!=null:
                     using(var file=new SaveFileDialog{FileName=$"ByteBridge-Inspection-{DateTime.Now:yyyyMMdd-HHmmss}.txt",Filter="Текст|*.txt",OverwritePrompt=true}){
                         if(file.ShowDialog(this)==DialogResult.OK)await File.WriteAllTextAsync(file.FileName,surveyText,Encoding.UTF8);
@@ -272,10 +275,11 @@ sealed partial class MainForm : Form {
                         else Send(new{type="problem",reason="Папка со снимками недоступна."});
                     }
                     break;
+                case "saveBasic" when LocalOnly&&!busy&&basicPacket.HasValue&&basicTarget==launch.Notebook:
                 case "saveLaptop" when LocalOnly&&!busy&&laptopFile!=null:
                 case "saveScenario" when LocalOnly&&!busy&&scenarioFile!=null:
                 case "save" when !busy&&saved.HasValue:
-                    var export=m.GetProperty("action").GetString() switch {"saveLaptop"=>laptopFile,"saveScenario"=>scenarioFile,_=>saved};
+                    var export=m.GetProperty("action").GetString() switch {"saveBasic"=>basicPacket,"saveLaptop"=>laptopFile,"saveScenario"=>scenarioFile,_=>saved};
                     using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
                         if(dialog.ShowDialog(this)==DialogResult.OK)
                             try { await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(export!.Value,new JsonSerializerOptions{WriteIndented=true})); }

@@ -106,7 +106,7 @@ sealed partial class MainForm {
             gpu=Field(cim,"Win32_VideoController","Name")};
         return new{maker,model,family,batteries,online=OnAC(),disk,fingerprint};
     }
-    async Task ReturnLaptop(PagesJob job,JsonElement result){
+    async Task ReturnLaptop(PagesJob job,JsonElement result,bool basic=false){
         connecting?.Cancel();await connection;
         bool delivered=false;
         try{
@@ -117,7 +117,7 @@ sealed partial class MainForm {
                 delivered=await sending;
             }else delivered=await TabReturn.SendAsync(job,job.LaptopLink(result),updateCancel.Token,onBrowser:RememberBrowser);
         }catch{}
-        if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopReturn",delivered});
+        if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type=basic?"basicReturn":"laptopReturn",delivered});
     }
     async Task CompareNotebook(PagesJob job){
         busy=true;

@@ -8,6 +8,16 @@ sealed class MissingCpuTemperature(bool? pawn=null) : Stop("Нет показа�
 sealed partial class MainForm {
     // Separate from laptopFile, the seller archive, job tickets and rating pipeline.
     string? surveyText;
+    JsonElement? basicPacket;
+    PagesJob? basicTarget;
+    bool sendingBasic;
+    async Task SendBasic(){
+        if(sendingBasic||basicTarget==null||basicPacket==null||basicTarget!=launch.Notebook)return;
+        Send(new{type="basicSending"});
+        sendingBasic=true;
+        try{await ReturnLaptop(basicTarget,basicPacket.Value,true);}
+        finally{sendingBasic=false;}
+    }
     static readonly string[] SurveyLabels=["Экран","Клавиатура","Тачпад","Камера","Микрофон","Динамики","Разъёмы","Wi-Fi","Bluetooth","Петли","Зарядка"];
     static Dictionary<string,string> SurveyWindows(){
         var output=new Dictionary<string,string>();
@@ -51,6 +61,8 @@ sealed partial class MainForm {
     Task<Dictionary<string,string>>? pendingSurvey;
     async Task SurveyNotebook(Dictionary<string,string> manual,bool missing){
         busy=true;
+        basicPacket=null;basicTarget=null;
+        var started=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         try{
             Send(new{type="surveyStart",missing});
             if(pendingSurvey==null||pendingSurvey.IsCompleted)pendingSurvey=Task.Run(SurveyWindows);
@@ -58,14 +70,31 @@ sealed partial class MainForm {
             try{rows=await pendingSurvey.WaitAsync(TimeSpan.FromSeconds(24));}
             catch{rows=new(){{"Windows","Нет ответа. Сохранены только результаты осмотра."}};}
             var answers=Laptop.Manual.Select((k,i)=>new{label=SurveyLabels[i],answer=manual[k] switch{"ok"=>"Работает","issue"=>"Есть проблема",_=>"Не проверено"}});
-            const string notice="Без оценки BB-2. Процессор, память, видеокарта и диски не проверялись под нагрузкой. Стабильность и охлаждение не проверены. Этот отчёт не заменяет паспорт.";
+            const string notice="Без оценки BB-2. Процессор, память, видеокарта и диски не проверялись под нагрузкой. Стабильность и охлаждение не проверены. Этот текстовый файл нельзя прикрепить к объявлению.";
             var lines=new List<string>{"ByteBridge · Проверка без нагрузки",DateTime.Now.ToString("dd.MM.yyyy HH:mm"),notice};
             if(missing)lines.Add("Температура процессора недоступна. Для полной проверки восстановите показания датчика и повторите тест.");
             lines.AddRange(rows.Select(pair=>pair.Key+" — "+pair.Value));
             lines.Add("Осмотр со слов пользователя");
             lines.AddRange(answers.Select(v=>v.label+" — "+v.answer));
             surveyText=string.Join(Environment.NewLine,lines);
-            Send(new{type="surveyDone",text=surveyText,missing});
+            string? problem=null;
+            if(launch.Notebook is {Buyer:false,History:false} seller){
+                try{
+                    var info=await Task.Run(()=>ReadLaptop(ticket:seller.Id)).WaitAsync(TimeSpan.FromSeconds(35));
+                    // Use only public component names and status. Device error lists may identify peripherals.
+                    var inventory=new Dictionary<string,string>();
+                    foreach(var name in new[]{"Плата","Процессор","ОЗУ по модулям","Графика","Накопители"}){
+                        if(rows.TryGetValue(name,out var value))inventory[name]=value[..Math.Min(value.Length,512)];
+                    }
+                    var finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    var report=JsonSerializer.SerializeToElement(new{schema="bb-laptop-basic-1",ticket=seller.Id,
+                        started,finished,info,manual,inventory,complete=false,stages=Array.Empty<object>()},Wire.Opt);
+                    basicPacket=seller.NotebookPacket(report);basicTarget=seller;
+                }catch(Exception e){
+                    problem=e is Stop?e.Message:"Не удалось определить экземпляр. Повторите проверку из объявления.";
+                }
+            }
+            Send(new{type="surveyDone",text=surveyText,missing,basic=basicPacket.HasValue,problem});
         }finally{busy=false;}
     }
 }

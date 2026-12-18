@@ -20,7 +20,7 @@
  <details id="nbMoreHelp"><summary>Что делать, если температура так и не появилась?</summary>
  <p id="nbDriverHint"></p>
  <p>Не отключайте защиту Windows. Программа для чтения датчиков (LibreHardwareMonitor) уже встроена в тестер. Отдельно устанавливать её не нужно.</p></details>
- <p><strong>Можно продолжить без нагрузки.</strong> Тестер соберёт доступные сведения о ноутбуке, батарее и дисках и добавит ваши ответы. Отчёт можно сохранить на компьютере. Оценки и паспорта для объявления не будет.</p>
+ <p><strong>Можно продолжить без нагрузки.</strong> Тестер соберёт доступные сведения о ноутбуке, батарее и дисках и добавит ваши ответы. Отчёт можно сохранить на компьютере. Если вы открыли тестер из объявления, можно оформить базовый паспорт без оценки.</p>
  <div><button id="nbRetryCpu" class="primary">Проверить датчик ещё раз</button>
  <button id="nbSkipCpu" class="secondary">Продолжить без нагрузки</button>
  <button id="nbEditManual" class="secondary">Заполнить осмотр</button></div>
@@ -38,7 +38,7 @@
  <small id="nbKept" hidden></small>
  <button class="primary" id="nbStart">${icon('play',16)}Начать проверку</button>
  <button class="secondary" id="nbSurvey" disabled>Проверить без нагрузки</button>
- <small id="nbSurveyNote">Сведения о ноутбуке и ваши ответы. Можно сохранить отчёт на компьютере. Без оценки и паспорта.</small>
+ <small id="nbSurveyNote">Сведения о ноутбуке и ваши ответы. Можно сохранить отчёт на компьютере. Из объявления доступен базовый паспорт без оценки.</small>
  <button class="secondary" id="nbRestartStage" hidden></button>
  <button class="secondary" id="nbResetCycle" hidden>Начать весь тест ноутбука заново</button>
  <p id="nbMatch" hidden role="status"></p>
@@ -54,6 +54,12 @@
  <h2 tabindex="-1" id="nbSurveyTitle">Проверка без нагрузки</h2>
  <p id="nbSurveyHelp"></p>
  <pre id="nbSurveyText"></pre>
+ <div id="nbBasic" hidden>
+ <p>В объявление попадут модель, характеристики, данные о батарее, ваши ответы и отпечаток ноутбука. Серийные номера останутся на компьютере. Если изменили ответы, повторите проверку без нагрузки.</p>
+ <button class="primary" id="nbBasicSend">Передать базовый паспорт в объявление</button>
+ <button class="secondary" id="nbBasicSave">Сохранить паспорт JSON</button>
+ <p role="status" id="nbBasicStatus"></p>
+ </div>
  <button class="secondary" id="nbSurveySave">Сохранить отчёт TXT</button>
  </section>
  <fieldset id="nbSetup">
@@ -225,7 +231,7 @@
   $('nbSurveyResult').hidden=true
   $('nbConsent').checked=false;$('nbRetry').hidden=$('nbSave').hidden=true
   if(!continuingCycle())for(const key of Object.keys(fields))$('nb-'+key).value='unknown'
-  status('Заполните осмотр под показателями. Для паспорта сразу запускайте полную проверку.')
+  status('Заполните осмотр под показателями. Для оценки нужна полная проверка.')
   if(conf.laptopCheck){
    panel.classList.add('identityOnly')
    setText('nbTitle','Сверка с паспортом')
@@ -250,6 +256,9 @@
   $('nbSurvey').disabled=true
   send('surveyNotebook',{missing:cpuMissing,manual:Object.fromEntries(Object.keys(fields).map(k=>[k,$('nb-'+k).value]))})
  }
+ $('nbBasicSave').onclick=()=>send('saveBasic')
+ $('nbBasicSend').onclick=()=>send('sendBasic')
+ $('nbChecks').addEventListener('change',()=>{$('nbSurveyResult').hidden=true})
  $('nbSurveySave').onclick=()=>send('saveSurvey')
  $('nbRestartStage').onclick=()=>{
   if(!resumeAt||!ready||running||scanning)return
@@ -315,12 +324,21 @@
     setText('nbPhase','Читаем данные Windows')
     status(m.missing?'Не удалось узнать температуру процессора. Продолжаем без нагрузки.':'Собираем сведения Windows…')
     break
+   case 'basicSending':
+    $('nbBasicSend').disabled=true
+    setText('nbBasicStatus','Передаём паспорт. Оставьте вкладку объявления открытой…');break
+   case 'basicReturn':
+    $('nbBasicSend').disabled=false
+    setText('nbBasicStatus',m.delivered?'Проверьте паспорт в объявлении и подтвердите публикацию на сайте.':'Сохраните паспорт JSON и прикрепите его в том же объявлении.');break
    case 'surveyDone':
     unlock()
     $('nbConsent').checked=$('nbPair').checked=false
     setText('nbTitle','Проверка без нагрузки завершена')
     setText('nbPhase','Без нагрузки')
-    const help=m.missing?'Чтобы получить паспорт, нажмите «Проверить датчики ещё раз». Когда появится температура процессора, запустите полный тест.':'Для полного паспорта нужна отдельная проверка под нагрузкой.'
+    $('nbBasic').hidden=!m.basic
+    $('nbBasicSend').disabled=false
+    setText('nbBasicStatus','')
+    const help=m.basic?'Базовый паспорт готов. Нагрузка не проводилась, оценки нет. Для оценки позже запустите полную проверку из этого же объявления.':m.problem||'Чтобы выставить ноутбук, откройте тестер из объявления и повторите проверку без нагрузки. Этот текстовый отчёт останется на компьютере.'
     status(help)
     setText('nbSurveyHelp',help)
     setText('nbSurveyText',m.text)
@@ -464,7 +482,7 @@
    }
    dispose=()=>{live=false;release();area.replaceChildren();actions.replaceChildren();dialog.onkeydown=null}
    for(const answer of answers.children)answer.onclick=()=>{
-    if(answer.value){select.value=answer.value;$('nbConsent').checked=false}
+    if(answer.value){select.value=answer.value;select.dispatchEvent(new Event('change',{bubbles:true}));$('nbConsent').checked=false}
     dialog.close()
    }
    function action(label,fn){
