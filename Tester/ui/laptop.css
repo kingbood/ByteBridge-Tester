@@ -56,3 +56,5 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbCpuHelp div{display:grid;gap:8px}
 #nbMoreHelp summary{cursor:pointer;font-weight:600}
 #nbChecks button::after{content:"";display:inline-block;width:11px;height:11px;margin-left:4px;background:currentColor;clip-path:polygon(15% 0,100% 0,100% 85%,86% 85%,86% 24%,10% 100%,0 90%,76% 14%,15% 14%);opacity:.75}
+#nbInstallPawn{width:100%}
+#nbPawnStatus:empty{display:none}

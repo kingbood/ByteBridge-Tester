@@ -200,6 +200,7 @@ sealed partial class MainForm : Form {
                     // Open only the interactive Windows dialog. Never request a reboot.
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mdsched.exe")){UseShellExecute=true})?.Dispose();
                     break;
+                case "installPawn": await InstallPawn();break;
                 case "laptopInfo" when LocalOnly&&initialized&&!busy&&!checking&&!booting:
                     if(launch.Notebook?.Buyer!=true)await PreviewLaptop();
                     break;

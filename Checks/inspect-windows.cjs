@@ -29,3 +29,8 @@ console.log('Windows inventory, sensor polling and shutdown passed.')
 const recovery=spawnSync('dotnet',['run','--project',path.resolve(__dirname,'../ResumeChecks'),'-c','Release'],{stdio:'inherit',timeout:120000})
 if(recovery.error)throw recovery.error
 assert.equal(recovery.status,0,'Windows recovery check')
+
+// Download and verify only. No driver installation or elevation on the runner.
+const pawn=spawnSync('dotnet',['run','--project',path.resolve(__dirname,'../PawnChecks'),'-c','Release'],{stdio:'inherit',timeout:150000})
+if(pawn.error)throw pawn.error
+assert.equal(pawn.status,0,'Windows PawnIO package validation')
