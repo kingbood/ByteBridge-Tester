@@ -12,6 +12,7 @@
  <button id="nbRefresh" class="secondary">Проверить датчики ещё раз</button></div>
  <dialog id="nbCpuHelp" aria-labelledby="nbCpuHeading">
  <h2 id="nbCpuHeading">Не удаётся узнать температуру процессора</h2>
+ <section id="nbCpuAdvice">
  <p>Это ещё не значит, что ноутбук сломан. Без показаний датчика тестер не сможет вовремя заметить перегрев, поэтому полный тест пока не запустится.</p>
  <ol>
  <li>Если открыты другие программы, которые показывают температуру, закройте их. Нажмите «Проверить датчик ещё раз».</li>
@@ -19,7 +20,8 @@
  </ol>
  <details id="nbMoreHelp"><summary>Что делать, если температура так и не появилась?</summary>
  <p id="nbDriverHint"></p>
- <p>Не отключайте защиту Windows. Программа для чтения датчиков (LibreHardwareMonitor) уже встроена в тестер. Отдельно устанавливать её не нужно.</p></details>
+ <p>Не отключайте защиту Windows. Программа для чтения датчиков (LibreHardwareMonitor) уже встроена в тестер. Отдельно устанавливать её не нужно.</p></details></section>
+ <section id="nbOtherAdvice" hidden><p id="nbReason"></p><ol id="nbFixes"></ol></section>
  <p><strong>Можно продолжить без нагрузки.</strong> Тестер соберёт доступные сведения о ноутбуке, батарее и дисках и добавит ваши ответы. Отчёт можно сохранить на компьютере. Если вы открыли тестер из объявления, можно оформить базовый паспорт без оценки.</p>
  <div><button id="nbRetryCpu" class="primary">Проверить датчик ещё раз</button>
  <button id="nbSkipCpu" class="secondary">Продолжить без нагрузки</button>
@@ -114,7 +116,7 @@
   const at=changed?0:resumeAt
   const part=sequence[resumeIndex]
   $('nbPairOption').hidden=continuing
-  $('nbStart').disabled=running||!ready||changed
+  $('nbStart').disabled=running||scanning||comparing||conf.laptopCheck===true
   $('nbRestartStage').hidden=running||!resumeAt||!part
   $('nbRestartStage').disabled=!ready||scanning
   if(part)setText('nbRestartStage','Проверить '+({gpu:'видеокарту',mb:'плату',ram:'память',cpu:'процессор'}[part]||names[part])+' заново')
@@ -122,7 +124,7 @@
   $('nbResetCycle').disabled=scanning
   if(continuing)$('nbDisk').dataset.chosen='1'
   $('nbDisk').disabled=$('nbLevel').disabled=$('nbArchive').disabled=running||continuing
-  $('nbStart').innerHTML=icon('play',16)+(resumeAt?'Продолжить с '+clock(resumeAt):continuing?'Продолжить · '+(names[sequence[resumeIndex]]||'Паспорт'):'Начать проверку')
+  $('nbStart').innerHTML=icon('play',16)+(!ready?'Начать проверку':resumeAt?'Продолжить с '+clock(resumeAt):continuing?'Продолжить · '+(names[sequence[resumeIndex]]||'Паспорт'):'Начать проверку')
   if(!continuing)return
   const detail=changed?'Для продолжения верните прежний режим GPU.':at?names[part]+' · '+clock(at)+' из '+clock(secondsFor(part))+'. При продолжении в паспорте будет отмечен перерыв.':''
   setText('nbKept','Готово этапов — '+resumeIndex+' из '+sequence.length+'. '+detail+' Срок сохранения — сутки с начала теста.')
@@ -143,9 +145,28 @@
    }]
   ])
  }
- let scanning=false,cpuMissing=false
+ let scanning=false,cpuMissing=false,blockedReason='',helpFocus=null
+ const cpuTitle=$('nbCpuHeading').textContent
+ function showHelp(reason='',custom=null,focus=null){
+  helpFocus=focus
+  const cpu=!reason&&!custom&&cpuMissing
+  $('nbCpuAdvice').hidden=!cpu
+  $('nbOtherAdvice').hidden=cpu
+  $('nbMoreHelp').open=false
+  const guide=cpu?null:custom||BBRecovery.resolve({reason})
+  setText('nbCpuHeading',cpu?cpuTitle:guide.title)
+  setText('nbRetryCpu',focus?'Перейти к настройке':cpu?'Проверить датчик ещё раз':['notebookPower','power'].includes(guide.id)?'Проверить питание ещё раз':'Проверить датчики ещё раз')
+  if(!cpu){
+   setText('nbReason',reason)
+   $('nbFixes').replaceChildren(...guide.steps.map(text=>{
+    const item=document.createElement('li');item.textContent=text;return item
+   }))
+  }
+  if(!$('nbCpuHelp').open)$('nbCpuHelp').showModal()
+  $('nbCpuHelp').scrollTop=0
+ }
  function probe(){
-  scanning=true;ready=false
+  scanning=true;ready=false;cpuMissing=false;blockedReason=""
   $('nbConsent').checked=false
   $('nbRefresh').textContent='Отменить'
   setText('nbModeHint','Проверяем датчики процессора и видеокарты без нагрузки…')
@@ -171,13 +192,15 @@
   }
   const enabled=Array.from($('nbMode').options).filter(opt=>!opt.disabled)
   ready=enabled.length>0
+  blockedReason=ready?'':m.reason||[...groups.keys()].join(' ')||'Нет доступных режимов видеокарты.'
+  if(!ready)$('nbPair').checked=false
   if(!ready||$('nbMode').selectedOptions[0]?.disabled)$('nbMode').value=enabled[0]?.value||'1'
   const details=Array.from(groups,([reason,labels])=>labels.join(', ')+' — '+reason)
   const summary=enabled.length===3?'Доступны все режимы.':ready?'Доступно режимов — '+enabled.length+' из 3.':'Нагрузка недоступна.'
   setText('nbModeHint',m.reason||[m.name+' · '+summary,...details].join(' '))
   if(!running){
    lock(false)
-   status(ready?'Заполните осмотр под показателями.':'Можно выбрать «Проверить без нагрузки». Для полного теста проверьте питание и датчики.')
+   status(ready?'Заполните осмотр под показателями.':'Нажмите «Начать проверку», чтобы узнать причину и выбрать, что делать дальше.')
   }
  }
  $('nbDisk').onchange=()=>{$('nbDisk').dataset.chosen='1';plan()}
@@ -198,7 +221,7 @@
   $('nbSurvey').hidden=$('nbSurveyNote').hidden=value||comparing
   $('nbPair').disabled=cpuMissing||value
   $('nbMode').disabled=value||!ready
-  $('nbStart').disabled=value||!ready
+  $('nbStart').disabled=value||comparing||scanning
   $('nbRefresh').hidden=value
   $('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
   $('nbSetup').hidden=$('nbStart').hidden=value
@@ -247,13 +270,21 @@
   }
   plan();probe()
  }
- $('nbStart').onclick=()=>begin(false)
- $('nbRetryCpu').onclick=()=>{$('nbCpuHelp').close();probe()}
+ $('nbStart').onclick=()=>{
+  if(running||scanning||comparing||conf.laptopCheck)return
+  if(!ready){showHelp(cpuMissing?'':blockedReason);return}
+  begin(false)
+ }
+ $('nbRetryCpu').onclick=()=>{
+  $('nbCpuHelp').close()
+  if(helpFocus)$(helpFocus).focus()
+  else probe()
+ }
  $('nbEditManual').onclick=()=>{$('nbCpuHelp').close();$('nb-charger').focus()}
  $('nbSkipCpu').onclick=()=>{$('nbCpuHelp').close();$('nbSurvey').click()}
  $('nbSurvey').onclick=()=>{
   if(scanning||running||comparing||conf.laptopCheck)return
-  $('nbSurvey').disabled=true
+  $('nbSurvey').disabled=$('nbStart').disabled=true
   send('surveyNotebook',{missing:cpuMissing,manual:Object.fromEntries(Object.keys(fields).map(k=>[k,$('nb-'+k).value]))})
  }
  $('nbBasicSave').onclick=()=>send('saveBasic')
@@ -267,11 +298,21 @@
   ])
  }
  function begin(restartStage){
-  if(!restartStage&&modeChanged())return
+  if(!restartStage&&modeChanged())return showHelp('Сохранённый этап нельзя продолжить с другой нагрузкой.',{
+   title:'Изменился режим видеокарты',steps:['Верните режим, с которым начали тест.','Если он недоступен, выберите «Проверить видеокарту заново».']
+  },'nbMode')
   if(!ready||running||comparing||$('nbMode').selectedOptions[0]?.disabled)return
   if(!$('nbConsent').checked||$('nb-charger').value!=='ok'){
-   status('Проверьте зарядку, отметьте результат и подтвердите условия.')
-   ;($('nb-charger').value!=='ok'?$('nb-charger'):$('nbConsent')).focus();return
+   const charger=$('nb-charger').value
+   if(charger==='issue')return showHelp('Вы отметили проблему с зарядкой. Полный тест пока недоступен.',{
+    title:'Проверьте зарядное устройство',steps:['Не используйте повреждённый блок питания. При перегреве или запахе гари выключите ноутбук и обратитесь в сервис.','Только после устранения проблемы проверьте зарядку и обновите результат осмотра.']
+   },'nb-charger')
+   if(charger!=='ok')return showHelp('Перед нагрузкой нужно убедиться, что зарядка работает.',{
+    title:'Зарядка ещё не проверена',steps:['Подключите исправное зарядное устройство и проверьте значок батареи в Windows.','В строке «Зарядка» выберите результат осмотра.']
+   },'nb-charger')
+   return showHelp('Тест нагревает ноутбук и может занять несколько часов.',{
+    title:'Подтвердите готовность к проверке',steps:['Сохраните работу, подключите питание и оставьте вентиляционные отверстия открытыми.','Прочитайте условия под осмотром. Если согласны, поставьте галочку и нажмите «Начать проверку».']
+   },'nbConsent')
   }
   const manual=Object.fromEntries(Object.keys(fields).map(k=>[k,$('nb-'+k).value]))
   $('nbSurveyResult').hidden=true
@@ -303,7 +344,7 @@
   }
   switch(m.type){
    case 'gpuModes':
-    if(m.blocks)cpuMissing=false
+    cpuMissing=false
     modes(m);break
    case 'cpuUnavailable':
     cpuMissing=true;stopClocks();scanning=false;ready=false
@@ -311,10 +352,10 @@
     $('nbRefresh').textContent='Проверить датчики ещё раз'
     setText('nbModeHint','Нет температуры процессора. Доступна проверка без нагрузки.')
     setText('nbPhase','Нагрузка заблокирована')
-    status('Попробуйте проверить датчики ещё раз или выберите «Проверить без нагрузки».')
+    status('Нажмите «Начать проверку», чтобы узнать, как восстановить показания или продолжить без нагрузки.')
     $('nbMoreHelp').open=false
     setText('nbDriverHint',m.pawn===false?'Драйвер PawnIO не найден. Он помогает прочитать температуру процессора. Проверьте на официальном сайте pawnio.eu, подходит ли он для вашей версии Windows. После установки перезагрузите ноутбук.':m.pawn===true?'Драйвер для чтения датчиков (PawnIO) уже установлен. Некоторые ноутбуки не передают температуру сторонним программам. Уточните у поддержки производителя, доступна ли эта функция для вашей модели.':'Тестеру не удалось узнать, установлен ли драйвер для чтения датчиков (PawnIO). Если вы не уверены, что делать, выберите проверку без нагрузки.')
-    if(!$('nbCpuHelp').open)$('nbCpuHelp').showModal()
+    showHelp()
     break
    case 'surveyStart':
     stopClocks();hideFrame();lock(true)
@@ -326,10 +367,10 @@
     break
    case 'basicSending':
     $('nbBasicSend').disabled=true
-    setText('nbBasicStatus','Передаём паспорт. Оставьте вкладку объявления открытой…');break
+    setText('nbBasicStatus','Открываем объявление. Разрешите браузеру доступ к локальной сети для получения паспорта.');break
    case 'basicReturn':
     $('nbBasicSend').disabled=false
-    setText('nbBasicStatus',m.delivered?'Проверьте паспорт в объявлении и подтвердите публикацию на сайте.':'Сохраните паспорт JSON и прикрепите его в том же объявлении.');break
+    setText('nbBasicStatus',m.delivered?'Паспорт передан в браузер. Проверьте данные в объявлении и подтвердите публикацию.':'Сохраните паспорт JSON и прикрепите его в том же объявлении.');break
    case 'surveyDone':
     unlock()
     $('nbConsent').checked=$('nbPair').checked=false
@@ -435,7 +476,9 @@
     if(success){progress(100);$('nbSteps').lastChild.className='step ok'}
     setText('nbTitle',success?'Проверка завершена':'Проверка прервана')
     setText('nbPhase',success?'Готово':'Остановлено')
-    unlock();if(!success&&!continuingCycle())progress(0);$('nbSave').hidden=!m.canSave;status(m.reason||(success?'Готово. Сохраните JSON.':'Проверка не завершена.'));break
+    unlock();if(!success&&!continuingCycle())progress(0);$('nbSave').hidden=!m.canSave;status(m.reason||(success?'Готово. Сохраните JSON.':'Проверка не завершена.'))
+    if(!success&&m.reason&&!/отменена|вручную/i.test(m.reason))showHelp(m.reason)
+    break
    }
    case 'laptopReturn':
     status(m.delivered?'Отчёт передан. Проверьте черновик.':'Сохраните JSON и прикрепите его в черновике.');break

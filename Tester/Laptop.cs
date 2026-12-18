@@ -107,13 +107,18 @@ sealed partial class MainForm {
         return new{maker,model,family,batteries,online=OnAC(),disk,fingerprint};
     }
     async Task ReturnLaptop(PagesJob job,JsonElement result,bool basic=false){
+        // A quick inspection can finish before the first authenticated browser poll.
+        if(basic&&sourceBrowser==null&&!connection.IsCompleted)
+            await Task.WhenAny(connection,Task.Delay(6000,updateCancel.Token));
         connecting?.Cancel();await connection;
+        if(IsDisposed||updateCancel.IsCancellationRequested)return;
         bool delivered=false;
         try{
-            if(restoredDraft&&!job.Buyer&&!job.History){
+            if((basic||restoredDraft)&&!job.Buyer&&!job.History){
                 var transport=job.NotebookRecovery();
                 var sending=TabReturn.SendAsync(transport,transport.LaptopLink(result),updateCancel.Token);
-                OpenInBrowser(PagesJob.Site+"?bbResume=1#product/"+Guid.ParseExact(job.Id,"N"));
+                if(!sending.IsCompleted)
+                    OpenInBrowser(PagesJob.Site+"?bbResume=1#product/"+Guid.ParseExact(job.Id,"N"),choose:basic&&sourceBrowser==null);
                 delivered=await sending;
             }else delivered=await TabReturn.SendAsync(job,job.LaptopLink(result),updateCancel.Token,onBrowser:RememberBrowser);
         }catch{}
