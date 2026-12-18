@@ -3,9 +3,9 @@
  const panel=document.createElement('dialog')
  panel.id='nb'
  panel.innerHTML=`<header><h2>Проверка ноутбука</h2><button id="nbClose">Закрыть</button></header>
- <section><div><h3 id="nbName"></h3><canvas id="nbView" aria-label="Вращайте корпус мышью или пальцем"></canvas>
+ <section><div><h3 id="nbName"></h3><canvas id="nbView" aria-label="Вращайте корпус мышью или пальцем"></canvas><select id="nbAngle" aria-label="Ракурс"><option value="front">Общий вид</option><option value="keys">Клавиатура</option><option value="lid">Крышка</option><option value="left">Левый торец</option><option value="right">Правый торец</option></select>
  <label>Корпус для просмотра<select id="nbCase"><option value="">Выберите модель</option></select></label>
- <small>Поверните мышью или пальцем. Выбор корпуса не меняет паспорт.</small>
+ <small>Вращайте мышью, приближайте колесом. Выбор корпуса не меняет паспорт.</small>
  <p id="nbPower"></p><ol id="nbSteps"></ol></div>
  <div><fieldset id="nbSetup">
  <label>Уровень<select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label>
@@ -22,7 +22,9 @@
  for(const [k,v] of Object.entries(fields))$('nbChecks').insertAdjacentHTML('beforeend',`<label>${v}<select id="nb-${k}"><option value="unknown">Не проверено</option><option value="ok">Работает</option><option value="issue">Есть проблема</option></select></label>`)
  models.forEach((m,i)=>$('nbCase').add(new Option(m.maker.toUpperCase()+' '+m.name,i)))
  const status=t=>$('nbStatus').textContent=t
+ $('nbAngle').onchange=()=>render?.view($('nbAngle').value)
  $('nbCase').onchange=()=>{
+  $('nbAngle').value='front'
   try{render??=viewer($('nbView'));render(models[$('nbCase').value])}
   catch{$('nbView').hidden=true;status('3D недоступно. Диагностика работает отдельно.')}
  }
@@ -46,7 +48,7 @@
  $('nbClose').onclick=()=>panel.close()
  panel.onclose=()=>{render?.(null);if(scene)toggleMotion()}
  function lock(value){
-  running=value;$('nbCase').disabled=value;$('nbView').style.pointerEvents=value?'none':'';$('nbSetup').disabled=$('nbSetup').hidden=$('nbClose').disabled=value
+  running=value;$('nbAngle').disabled=$('nbCase').disabled=value;$('nbView').style.pointerEvents=value?'none':'';$('nbSetup').disabled=$('nbSetup').hidden=$('nbClose').disabled=value
   $('nbStop').hidden=!value;$('nbPick').replaceChildren()
  }
  $('nbStart').onclick=()=>{

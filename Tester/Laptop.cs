@@ -4,6 +4,25 @@ namespace ByteBridge;
 sealed partial class MainForm {
     JsonElement? laptopFile;
     static bool OnAC()=>SystemInformation.PowerStatus.PowerLineStatus==PowerLineStatus.Online;
+    static bool DetectNotebook(){
+        int type=0;
+        var chassis=new List<int>();
+        try{
+            using var q=new ManagementObjectSearcher("SELECT ChassisTypes FROM Win32_SystemEnclosure");
+            q.Options.Timeout=TimeSpan.FromSeconds(1);
+            using var rows=q.Get();
+            foreach(ManagementObject row in rows)using(row)
+                if(row["ChassisTypes"] is ushort[] types)chassis.AddRange(types.Select(n=>(int)n));
+        }catch(ManagementException){}catch(UnauthorizedAccessException){}
+        try{
+            using var q=new ManagementObjectSearcher("SELECT PCSystemType FROM Win32_ComputerSystem");
+            q.Options.Timeout=TimeSpan.FromSeconds(1);
+            using var rows=q.Get();
+            foreach(ManagementObject row in rows)using(row)type=Convert.ToInt32(row["PCSystemType"]);
+        }catch(ManagementException){}catch(UnauthorizedAccessException){}
+        var charge=SystemInformation.PowerStatus.BatteryChargeStatus;
+        return Laptop.IsNotebook(type,chassis,charge!=BatteryChargeStatus.Unknown&&!charge.HasFlag(BatteryChargeStatus.NoSystemBattery));
+    }
     static object ReadLaptop(){
         string Field(string scope,string table,string key){
             try{

@@ -24,6 +24,8 @@ PassportTests.Run();
 TabTests.Run().GetAwaiter().GetResult();
 int count=0;
 void Check(bool v,string label) { if(!v) throw new Exception(label); count++; }
+Check(Laptop.IsNotebook(2,[10],false)&&Laptop.IsNotebook(0,[137],false)&&Laptop.IsNotebook(2,[],false),"notebook without battery");
+Check(!Laptop.IsNotebook(1,[3],true)&&!Laptop.IsNotebook(0,[30],true)&&!Laptop.IsNotebook(0,[],false),"desktop UPS, tablet and unknown");
 foreach(int l in new[]{1,2})foreach(string disk in new[]{"ssd","hdd","both"}){
     var suite=Laptop.Plans(l,disk);
     Check(suite.All(p=>p.Valid()&&p.Level==l)&&suite[0].Kind=="mb"&&suite[^1].Kind=="gpu"&&suite[^1].GpuMode==1,"safe laptop sequence");

@@ -4,6 +4,13 @@ namespace ByteBridge;
 
 // Local-only. Never accept arbitrary stages, limits or a callback from a file.
 public static class Laptop {
+    // Avoid mistaking a desktop UPS or a mobile GPU on a desktop for a laptop.
+    public static bool IsNotebook(int type,IEnumerable<int> chassis,bool battery){
+        var ids=chassis.Select(t=>t&127).ToArray();
+        if(ids.Any(n=>n is 8 or 9 or 10 or 14 or 31 or 32))return true;
+        if(ids.Any(n=>n is 3 or 4 or 5 or 6 or 7 or 13 or 15 or 16 or 17 or 23 or 24 or 30))return false;
+        return type==2 || battery && type is 0 or 8;
+    }
     public static Plan[] Plans(int level,string disk) {
         if(level is not (1 or 2)||disk is not ("ssd" or "hdd" or "both"))throw new Stop("Проверьте уровень и тип диска.");
         var kinds=new List<string>{"mb"};

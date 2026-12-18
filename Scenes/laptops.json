@@ -24,7 +24,15 @@
       "point",
       "buttons"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t480/"
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t480/",
+    "ports": [
+      "CCBJ",
+      "LEHBJS",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#345680",
+    "design": "think"
   },
   {
     "maker": "lenovo",
@@ -51,7 +59,15 @@
       "point",
       "buttons"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t480s/"
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t480s/",
+    "ports": [
+      "CBJE",
+      "LCBHS",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#4772ac",
+    "design": "think"
   },
   {
     "maker": "lenovo",
@@ -78,7 +94,15 @@
       "point",
       "buttons"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t490-t495/"
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t490-t495/",
+    "ports": [
+      "CCKBHJ",
+      "LEB",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#5478a1",
+    "design": "think"
   },
   {
     "maker": "lenovo",
@@ -106,7 +130,15 @@
       "buttons",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t14-gen-1-intel/"
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t14-gen-1-intel/",
+    "ports": [
+      "CCKBHJ",
+      "LEB",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#334a75",
+    "design": "think"
   },
   {
     "maker": "lenovo",
@@ -135,7 +167,15 @@
       "tall",
       "sides"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-x1-carbon-9th-gen-2021/"
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-x1-carbon-9th-gen-2021/",
+    "ports": [
+      "CCBH",
+      "LBJ",
+      "-"
+    ],
+    "finish": "carbon",
+    "tint": "#b12843",
+    "design": "carbon"
   },
   {
     "maker": "lenovo",
@@ -160,7 +200,15 @@
     "features": [
       "num"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-ideapad-3-15/"
+    "reference": "https://laptopmedia.com/series/lenovo-ideapad-3-15/",
+    "ports": [
+      "PHBBA",
+      "SJ",
+      "-"
+    ],
+    "finish": "navy",
+    "tint": "#957ab8",
+    "design": "lenovo"
   },
   {
     "maker": "lenovo",
@@ -187,7 +235,15 @@
       "game",
       "cyan"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-ideapad-gaming-3-15-2021/"
+    "reference": "https://laptopmedia.com/series/lenovo-ideapad-gaming-3-15-2021/",
+    "ports": [
+      "PEHBCJ",
+      "B",
+      "-"
+    ],
+    "finish": "graphite",
+    "tint": "#34aed4",
+    "design": "gaming"
   },
   {
     "maker": "lenovo",
@@ -214,7 +270,15 @@
       "game",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-legion-5-15-2021/"
+    "reference": "https://laptopmedia.com/series/lenovo-legion-5-15-2021/",
+    "ports": [
+      "CJ",
+      "B",
+      "ECBBHBP"
+    ],
+    "finish": "ink",
+    "tint": "#a153ff",
+    "design": "legion"
   },
   {
     "maker": "lenovo",
@@ -242,7 +306,15 @@
       "tall",
       "cyan"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-legion-5-pro-16/"
+    "reference": "https://laptopmedia.com/series/lenovo-legion-5-pro-16/",
+    "ports": [
+      "CJ",
+      "B",
+      "ECBBHBP"
+    ],
+    "finish": "frost",
+    "tint": "#944cff",
+    "design": "legionY"
   },
   {
     "maker": "lenovo",
@@ -270,7 +342,15 @@
       "cyan",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/lenovo-loq-15i-15-intel-2023/"
+    "reference": "https://laptopmedia.com/series/lenovo-loq-15i-15-intel-2023/",
+    "ports": [
+      "CJ",
+      "A",
+      "EBBHP"
+    ],
+    "finish": "slate",
+    "tint": "#39beff",
+    "design": "loq"
   },
   {
     "maker": "asus",
@@ -294,7 +374,15 @@
       "num",
       "optical"
     ],
-    "reference": "https://laptopmedia.com/series/asus-x550vb/"
+    "reference": "https://laptopmedia.com/series/asus-x550vb/",
+    "ports": [
+      "PXVEHBA",
+      "JS",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#3289de",
+    "design": "spin"
   },
   {
     "maker": "asus",
@@ -319,7 +407,15 @@
       "optical",
       "darklid"
     ],
-    "reference": "https://laptopmedia.com/series/asus-x555/"
+    "reference": "https://laptopmedia.com/series/asus-x555/",
+    "ports": [
+      "PXVEHBB",
+      "JAS",
+      "-"
+    ],
+    "finish": "charcoal",
+    "tint": "#d45164",
+    "design": "spin"
   },
   {
     "maker": "asus",
@@ -346,7 +442,15 @@
       "game",
       "red"
     ],
-    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-fx504/"
+    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-fx504/",
+    "ports": [
+      "PEHABBJ",
+      "L",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#ff3838",
+    "design": "tuf1"
   },
   {
     "maker": "asus",
@@ -373,7 +477,15 @@
       "game",
       "red"
     ],
-    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-fx505/"
+    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-fx505/",
+    "ports": [
+      "PEHABBJ",
+      "L",
+      "-"
+    ],
+    "finish": "carbon",
+    "tint": "#ef2935",
+    "design": "tuf2"
   },
   {
     "maker": "asus",
@@ -401,7 +513,15 @@
       "amber",
       "buttons"
     ],
-    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-a15-fa506/"
+    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-a15-fa506/",
+    "ports": [
+      "PEHBBCJ",
+      "LA",
+      "-"
+    ],
+    "finish": "graphite",
+    "tint": "#f79323",
+    "design": "tuf3"
   },
   {
     "maker": "asus",
@@ -428,7 +548,15 @@
       "game",
       "amber"
     ],
-    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-f15-fx507/"
+    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-f15-fx507/",
+    "ports": [
+      "PXEHCCBJ",
+      "LB",
+      "-"
+    ],
+    "finish": "graphite",
+    "tint": "#e4b62f",
+    "design": "tuf4"
   },
   {
     "maker": "asus",
@@ -453,9 +581,18 @@
     "features": [
       "game",
       "sides",
-      "nocam"
+      "nocam",
+      "pale"
     ],
-    "reference": "https://laptopmedia.com/series/asus-rog-zephyrus-g14-ga401/"
+    "reference": "https://laptopmedia.com/series/asus-rog-zephyrus-g14-ga401/",
+    "ports": [
+      "PXHCJ",
+      "XCBB",
+      "-"
+    ],
+    "finish": "frost",
+    "tint": "#a57ebc",
+    "design": "zephyrus"
   },
   {
     "maker": "asus",
@@ -472,7 +609,7 @@
     "shape": [
       75,
       12,
-      0,
+      -24,
       130,
       6,
       21
@@ -482,7 +619,15 @@
       "rgb",
       "nocam"
     ],
-    "reference": "https://laptopmedia.com/series/asus-rog-strix-g15-g513-2022/"
+    "reference": "https://laptopmedia.com/series/asus-rog-strix-g15-g513-2022/",
+    "ports": [
+      "XBAJ",
+      "X",
+      "BCCHEP"
+    ],
+    "finish": "carbon",
+    "tint": "#c835fa",
+    "design": "rog"
   },
   {
     "maker": "asus",
@@ -508,7 +653,15 @@
       "num",
       "pale"
     ],
-    "reference": "https://laptopmedia.com/series/asus-vivobook-15-x1504/"
+    "reference": "https://laptopmedia.com/series/asus-vivobook-15-x1504/",
+    "ports": [
+      "AJ",
+      "PHBBC",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#28addd",
+    "design": "vivo"
   },
   {
     "maker": "asus",
@@ -534,7 +687,15 @@
       "pale",
       "gold"
     ],
-    "reference": "https://laptopmedia.com/series/asus-zenbook-14-ux433/"
+    "reference": "https://laptopmedia.com/series/asus-zenbook-14-ux433/",
+    "ports": [
+      "PBHC",
+      "AMJ",
+      "-"
+    ],
+    "finish": "frost",
+    "tint": "#458ae0",
+    "design": "zen"
   },
   {
     "maker": "acer",
@@ -558,7 +719,15 @@
       "num",
       "optical"
     ],
-    "reference": "https://laptopmedia.com/series/acer-aspire-e1-572g/"
+    "reference": "https://laptopmedia.com/series/acer-aspire-e1-572g/",
+    "ports": [
+      "PXEVHB",
+      "AJA",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#93c648",
+    "design": "aspire"
   },
   {
     "maker": "acer",
@@ -583,7 +752,15 @@
     "features": [
       "num"
     ],
-    "reference": "https://laptopmedia.com/series/acer-aspire-3-a315-56/"
+    "reference": "https://laptopmedia.com/series/acer-aspire-3-a315-56/",
+    "ports": [
+      "PXHBB",
+      "AJ",
+      "-"
+    ],
+    "finish": "carbon",
+    "tint": "#b8e539",
+    "design": "aspire"
   },
   {
     "maker": "acer",
@@ -608,7 +785,15 @@
     "features": [
       "num"
     ],
-    "reference": "https://laptopmedia.com/series/acer-aspire-3-a315-58/"
+    "reference": "https://laptopmedia.com/series/acer-aspire-3-a315-58/",
+    "ports": [
+      "PEHBB",
+      "AJ",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#42be85",
+    "design": "aspire"
   },
   {
     "maker": "acer",
@@ -634,7 +819,15 @@
       "num",
       "optical"
     ],
-    "reference": "https://laptopmedia.com/series/acer-aspire-5-a515-51-a515-51g/"
+    "reference": "https://laptopmedia.com/series/acer-aspire-5-a515-51-a515-51g/",
+    "ports": [
+      "LECHBS",
+      "PAAJ",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#72b62d",
+    "design": "aspire"
   },
   {
     "maker": "acer",
@@ -659,7 +852,15 @@
     "features": [
       "num"
     ],
-    "reference": "https://laptopmedia.com/series/acer-aspire-5-a515-57/"
+    "reference": "https://laptopmedia.com/series/acer-aspire-5-a515-57/",
+    "ports": [
+      "PECHBB",
+      "LBJ",
+      "-"
+    ],
+    "finish": "slate",
+    "tint": "#8baddb",
+    "design": "aspire"
   },
   {
     "maker": "acer",
@@ -686,7 +887,15 @@
       "game",
       "red"
     ],
-    "reference": "https://laptopmedia.com/series/acer-nitro-5-an515-54/"
+    "reference": "https://laptopmedia.com/series/acer-nitro-5-an515-54/",
+    "ports": [
+      "LECHB",
+      "PAAJ",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#ef2c41",
+    "design": "nitro"
   },
   {
     "maker": "acer",
@@ -712,9 +921,18 @@
       "num",
       "game",
       "red",
-      "grill"
+      "grill",
+      "rgb"
     ],
-    "reference": "https://laptopmedia.com/series/acer-nitro-5-an515-58/"
+    "reference": "https://laptopmedia.com/series/acer-nitro-5-an515-58/",
+    "ports": [
+      "LEXBJ",
+      "XBB",
+      "PHC"
+    ],
+    "finish": "carbon",
+    "tint": "#e9406a",
+    "design": "nitro2"
   },
   {
     "maker": "acer",
@@ -742,7 +960,15 @@
       "rgb",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/acer-predator-helios-300-ph315-55/"
+    "reference": "https://laptopmedia.com/series/acer-predator-helios-300-ph315-55/",
+    "ports": [
+      "LEXBJ",
+      "XBB",
+      "PCHN"
+    ],
+    "finish": "ink",
+    "tint": "#34aafa",
+    "design": "predator"
   },
   {
     "maker": "hp",
@@ -767,7 +993,15 @@
       "buttons",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/hp-elitebook-840-g3/"
+    "reference": "https://laptopmedia.com/series/hp-elitebook-840-g3/",
+    "ports": [
+      "LXVB",
+      "PCEKBDJ",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#5184c6",
+    "design": "elite"
   },
   {
     "maker": "hp",
@@ -792,7 +1026,15 @@
       "buttons",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/hp-elitebook-840-g5/"
+    "reference": "https://laptopmedia.com/series/hp-elitebook-840-g5/",
+    "ports": [
+      "LBXS",
+      "PHCEKBJ",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#e3aa4d",
+    "design": "elite2"
   },
   {
     "maker": "hp",
@@ -816,7 +1058,15 @@
       "tall",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/hp-elitebook-840-g9/"
+    "reference": "https://laptopmedia.com/series/hp-elitebook-840-g9/",
+    "ports": [
+      "HCC",
+      "BJ",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#397ad7",
+    "design": "elite2"
   },
   {
     "maker": "hp",
@@ -845,7 +1095,15 @@
       "green",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/hp-pavilion-gaming-15-15-ec0000-ec1000/"
+    "reference": "https://laptopmedia.com/series/hp-pavilion-gaming-15-15-ec0000-ec1000/",
+    "ports": [
+      "PBH",
+      "SCEBJ",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#7aca33",
+    "design": "pavilion"
   },
   {
     "maker": "hp",
@@ -874,7 +1132,15 @@
       "green",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/hp-pavilion-gaming-15-15-dk0000-dk1000/"
+    "reference": "https://laptopmedia.com/series/hp-pavilion-gaming-15-15-dk0000-dk1000/",
+    "ports": [
+      "HBCES",
+      "PBAJ",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#62d262",
+    "design": "pavilion"
   },
   {
     "maker": "hp",
@@ -900,9 +1166,18 @@
       "num",
       "game",
       "red",
-      "buttons"
+      "buttons",
+      "rgb"
     ],
-    "reference": "https://laptopmedia.com/series/hp-omen-15-2018-15-dc0000/"
+    "reference": "https://laptopmedia.com/series/hp-omen-15-2018-15-dc0000/",
+    "ports": [
+      "XBJ",
+      "XBS",
+      "EHBNCP"
+    ],
+    "finish": "carbon",
+    "tint": "#e93934",
+    "design": "omen"
   },
   {
     "maker": "hp",
@@ -930,7 +1205,15 @@
       "game",
       "grill"
     ],
-    "reference": "https://laptopmedia.com/series/hp-victus-15-15-fa0000-fb0000/"
+    "reference": "https://laptopmedia.com/series/hp-victus-15-15-fa0000-fb0000/",
+    "ports": [
+      "PEHBJS",
+      "BCX",
+      "-"
+    ],
+    "finish": "navy",
+    "tint": "#87acf1",
+    "design": "victus"
   },
   {
     "maker": "hp",
@@ -956,7 +1239,15 @@
       "num",
       "pale"
     ],
-    "reference": "https://laptopmedia.com/series/hp-pavilion-15-15-eg3000/"
+    "reference": "https://laptopmedia.com/series/hp-pavilion-15-15-eg3000/",
+    "ports": [
+      "BJ",
+      "PHCB",
+      "-"
+    ],
+    "finish": "frost",
+    "tint": "#9bbfeb",
+    "design": "hp"
   },
   {
     "maker": "dell",
@@ -982,7 +1273,15 @@
       "num",
       "optical"
     ],
-    "reference": "https://laptopmedia.com/series/dell-inspiron-15-3567/"
+    "reference": "https://laptopmedia.com/series/dell-inspiron-15-3567/",
+    "ports": [
+      "PEHBB",
+      "AJS",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#208fea",
+    "design": "inspiron"
   },
   {
     "maker": "dell",
@@ -1007,7 +1306,15 @@
     "features": [
       "num"
     ],
-    "reference": "https://laptopmedia.com/series/dell-inspiron-15-3580/"
+    "reference": "https://laptopmedia.com/series/dell-inspiron-15-3580/",
+    "ports": [
+      "PEHBB",
+      "ASJ",
+      "-"
+    ],
+    "finish": "graphite",
+    "tint": "#257ad8",
+    "design": "inspiron"
   },
   {
     "maker": "dell",
@@ -1032,7 +1339,15 @@
     "features": [
       "num"
     ],
-    "reference": "https://laptopmedia.com/series/dell-inspiron-15-3520/"
+    "reference": "https://laptopmedia.com/series/dell-inspiron-15-3520/",
+    "ports": [
+      "PHBB",
+      "AJS",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#a45e46",
+    "design": "inspiron"
   },
   {
     "maker": "dell",
@@ -1059,7 +1374,15 @@
       "game",
       "cyan"
     ],
-    "reference": "https://laptopmedia.com/series/dell-g3-15-3590/"
+    "reference": "https://laptopmedia.com/series/dell-g3-15-3590/",
+    "ports": [
+      "PCHBE",
+      "LAAJS",
+      "-"
+    ],
+    "finish": "carbon",
+    "tint": "#2299ff",
+    "design": "g3"
   },
   {
     "maker": "dell",
@@ -1083,7 +1406,15 @@
       "silverlid",
       "chin"
     ],
-    "reference": "https://laptopmedia.com/series/dell-xps-13-9360/"
+    "reference": "https://laptopmedia.com/series/dell-xps-13-9360/",
+    "ports": [
+      "PCBJ",
+      "LBS",
+      "-"
+    ],
+    "finish": "carbon",
+    "tint": "#4681c8",
+    "design": "xps"
   },
   {
     "maker": "dell",
@@ -1107,7 +1438,15 @@
       "silverlid",
       "tall"
     ],
-    "reference": "https://laptopmedia.com/series/dell-xps-13-9300/"
+    "reference": "https://laptopmedia.com/series/dell-xps-13-9300/",
+    "ports": [
+      "CM",
+      "CJ",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#bf9062",
+    "design": "xps"
   },
   {
     "maker": "dell",
@@ -1131,7 +1470,15 @@
       "tall",
       "pale"
     ],
-    "reference": "https://laptopmedia.com/series/dell-xps-13-9315/"
+    "reference": "https://laptopmedia.com/series/dell-xps-13-9315/",
+    "ports": [
+      "C",
+      "C",
+      "-"
+    ],
+    "finish": "sky",
+    "tint": "#79b9fd",
+    "design": "xps"
   },
   {
     "maker": "msi",
@@ -1157,7 +1504,15 @@
       "game",
       "red"
     ],
-    "reference": "https://laptopmedia.com/series/msi-gf63-8rx/"
+    "reference": "https://laptopmedia.com/series/msi-gf63-8rx/",
+    "ports": [
+      "PXB",
+      "LEBBCJJ",
+      "H"
+    ],
+    "finish": "carbon",
+    "tint": "#f22734",
+    "design": "dragon"
   },
   {
     "maker": "msi",
@@ -1183,7 +1538,15 @@
       "game",
       "red"
     ],
-    "reference": "https://laptopmedia.com/series/msi-thin-gf63-12vx/"
+    "reference": "https://laptopmedia.com/series/msi-thin-gf63-12vx/",
+    "ports": [
+      "PXB",
+      "LEBBCJJ",
+      "H"
+    ],
+    "finish": "carbon",
+    "tint": "#d02139",
+    "design": "dragon"
   },
   {
     "maker": "msi",
@@ -1210,7 +1573,15 @@
       "game",
       "red"
     ],
-    "reference": "https://laptopmedia.com/series/msi-katana-gf66/"
+    "reference": "https://laptopmedia.com/series/msi-katana-gf66/",
+    "ports": [
+      "PXBA",
+      "EHBCJ",
+      "-"
+    ],
+    "finish": "ink",
+    "tint": "#f3313a",
+    "design": "katana"
   },
   {
     "maker": "msi",
@@ -1231,7 +1602,15 @@
       0
     ],
     "features": [],
-    "reference": "https://laptopmedia.com/series/msi-modern-14-c12mx/"
+    "reference": "https://laptopmedia.com/series/msi-modern-14-c12mx/",
+    "ports": [
+      "PHCBJ",
+      "AAM",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#876aca",
+    "design": "modern"
   },
   {
     "maker": "huawei",
@@ -1256,7 +1635,15 @@
     "features": [
       "nocam"
     ],
-    "reference": "https://laptopmedia.com/series/huawei-matebook-d-14-2021/"
+    "reference": "https://laptopmedia.com/series/huawei-matebook-d-14-2021/",
+    "ports": [
+      "CBH",
+      "AJ",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#df73bd",
+    "design": "huawei"
   },
   {
     "maker": "huawei",
@@ -1281,7 +1668,15 @@
     "features": [
       "nocam"
     ],
-    "reference": "https://laptopmedia.com/series/huawei-matebook-d-15-2021/"
+    "reference": "https://laptopmedia.com/series/huawei-matebook-d-15-2021/",
+    "ports": [
+      "CBH",
+      "AAJ",
+      "-"
+    ],
+    "finish": "alu",
+    "tint": "#46bddd",
+    "design": "huawei"
   },
   {
     "maker": "huawei",
@@ -1307,6 +1702,14 @@
       "num",
       "tall"
     ],
-    "reference": "https://laptopmedia.com/series/huawei-matebook-d-16/"
+    "reference": "https://laptopmedia.com/series/huawei-matebook-d-16/",
+    "ports": [
+      "CCHJ",
+      "BA",
+      "-"
+    ],
+    "finish": "slate",
+    "tint": "#427ed0",
+    "design": "huawei"
   }
 ]
