@@ -19,11 +19,15 @@ const pages=[
   'Basic и Standard читают выборку. Pro отводит до 24 часов на полное чтение. Важные данные заранее сохраните на другом диске.'],
  ['HDD','Жёсткий диск','От теста','к сделке',
   'Тестер проверяет SMART и читает диск без записи. Basic и Standard проверяют выборку, Pro читает весь диск с лимитом в 24 часа.',
-  'После получения товара покупатель может повторить проверку из заказа и сверить доступные признаки детали с паспортом продавца.']
+  'После получения товара покупатель может повторить проверку из заказа и сверить доступные признаки детали с паспортом продавца.'],
+ ['Ноутбук','Ноутбук','Весь ноутбук','один паспорт',
+  'Тестер по очереди проверяет плату, накопители, процессор, память и графику. Результаты всех этапов попадают в один паспорт.',
+  'Экран, клавиши и тачпад проверьте вручную. В паспорте покупатель увидит, что вы проверили и где заметили неисправность.']
 ]
 const poses=[ // pitch, yaw, roll, projected width and height in model units
  [.41,-.49,-.33,258,203],[.72,-.28,.48,211,197],[.40,-.48,.35,254,182],
- [.43,.39,-.27,221,238],[.42,-.49,.34,252,174],[.53,-.42,-.40,209,221]
+ [.43,.39,-.27,221,238],[.42,-.49,.34,252,174],[.53,-.42,-.40,209,221],
+ [.46,-.44,-.06,260,211]
 ]
 const {sin,cos,random:rand,PI,abs,sqrt,hypot,min,max}=Math, TAU=2*PI
 const white=[.90,.96,1],pale=[.58,.8,1],blue=[.21,.49,1],navy=[.09,.22,.52],
@@ -207,6 +211,47 @@ function model(which,density){
   }
   circle(-108,0,2,9,sun,3,3)
   for(let i=0;i<10;i++)box(95,-23+i*5,6,11,3,4,i%2?pale:gold,1)
+ }else if(which===6){
+  // Open clamshell. The lid tilts back from the hinge in the XZ deck.
+  const lid=y=>-52-(y+32)*.17
+  const screen=(x,y,X,Y,c,n=2)=>line(x,y,lid(y),X,Y,lid(Y),c,n)
+  function rim(w,lo,hi,c){
+   for(const k of [-w,w])screen(k,lo,k,hi,c)
+   for(const y of [lo,hi])screen(-w,y,w,y,c)
+  }
+  rim(93,-32,88,white);rim(87,-23,81,blue)
+  for(let i=0;i<13000*density;i++){
+   const x=rand()*186-93,y=rand()*120-32
+   const frame=abs(x)>87||y>81||y< -23
+   dot(x,y,lid(y),frame?pale:blue,frame?1.25:.55)
+  }
+  circle(0,84,lid(84),1.4,sun,3)
+  // Live trace and reference grid on the display.
+  for(let y=-10;y<=70;y+=20)screen(-77,y,77,y,pale,.48)
+  const trace=[[-78,24],[-49,24],[-39,35],[-29,17],[-16,62],[-2,-3],[10,36],[19,24],[38,24],[46,32],[54,24],[78,24]]
+  for(let i=1;i<trace.length;i++)for(let d=-1;d<=1;d++){
+   const [x,y]=trace[i-1],[X,Y]=trace[i]
+   screen(x,y+d,X,Y+d,d?gold:sun,3)
+  }
+  function deck(x,z,w,h,c,n=1){
+   for(const a of [x,x+w])line(a,-32,z,a,-32,z+h,c,n)
+   for(const b of [z,z+h])line(x,-32,b,x+w,-32,b,c,n)
+  }
+  deck(-93,-52,186,121,white,2)
+  for(let i=0;i<8000*density;i++)dot(rand()*186-93,-33,rand()*121-52,blue,.83)
+  for(const x of [-93,93]){
+   line(x,-38,-52,x,-38,69,pale,2)
+   line(x*.87,-31,-51,x*.56,-31,-51,gold,4)
+   for(let z=-44;z<12;z+=17)line(x,-35,z,x,-35,z+10,gold,3)
+  }
+  line(-93,-38,69,93,-38,69,pale,2)
+  for(let r=0;r<6;r++)for(let k=0;k<15;k++){
+   const space=r===5&&k===4
+   deck(-81+k*11,-42+r*11,space?64:9,8,space?gold:pale,1.15)
+   if(space)k+=5
+  }
+  deck(-28,29,56,33,sun,1.6)
+  line(-27,-32,55,27,-32,55,pale)
  }else{
   box(0,0,-4,143,190,20,navy,.62,blue)
   edge(0,0,1,139,186,white,2)
@@ -435,7 +480,7 @@ window.startPresentation=(tour,lowMemory)=>{
  }
  function describe(animate){
   const [,label,a,b,body,detail]=pages[scene]
-  el('tourNum').textContent=String(scene+1).padStart(2,'0')+' / 06'
+  el('tourNum').textContent=String(scene+1).padStart(2,'0')+' / '+String(pages.length).padStart(2,'0')
   el('tourLabel').textContent=label
   title.replaceChildren(...[a,b].map(text=>{const s=document.createElement('span');s.textContent=text;return s}))
   title.setAttribute('aria-label',a+' '+b)
