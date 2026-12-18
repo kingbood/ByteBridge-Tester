@@ -1,96 +1,164 @@
 ;(()=>{
  const names={mb:'Материнская плата',ssd:'SSD',hdd:'HDD',cpu:'Процессор',ram:'Оперативная память',gpu:'Видеокарта'}
- const panel=document.createElement('dialog')
+ const panel=document.createElement('section'),tab=$('notebook')
  panel.id='nb'
- panel.innerHTML=`<header><h2>Проверка ноутбука</h2><button id="nbClose">Закрыть</button></header>
- <section><div><h3 id="nbName"></h3><canvas id="nbView" aria-label="Вращайте корпус мышью или пальцем"></canvas><select id="nbAngle" aria-label="Ракурс"><option value="front">Общий вид</option><option value="keys">Клавиатура</option><option value="lid">Крышка</option><option value="left">Левый торец</option><option value="right">Правый торец</option></select>
- <label>Корпус для просмотра<select id="nbCase"><option value="">Выберите модель</option></select></label>
- <small>Вращайте мышью, приближайте колесом. Выбор корпуса не меняет паспорт.</small>
- <p id="nbPower"></p><ol id="nbSteps"></ol></div>
- <div><fieldset id="nbSetup">
- <label>Уровень<select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label>
- <label>Накопители<select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
- <p id="nbTime"></p><details open><summary>Осмотр продавцом</summary><div id="nbChecks"></div></details>
+ panel.hidden=true
+ panel.innerHTML=`
+ <div class="head"><h1>Проверка ноутбука</h1><div class="nbOptions">
+ <label>Накопители <select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
+ <label>Уровень проверки <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div></div>
+ <div class="grid">
+ <section class="scene">
+ <div class="scenehead"><div><div class="eyebrow">Ноутбук / Комплексная проверка</div><h2 id="nbName"></h2></div>
+ <div class="scene-tools"><button class="icon" id="nbReset" title="Исходный ракурс">${icon('reset',17)}</button><button class="icon" id="nbZoom" title="Приблизить или отдалить">${icon('zoom',17)}</button></div></div>
+ <div id="nbSky"></div><canvas id="nbView" aria-label="Вращайте ноутбук мышью, приближайте колесом"></canvas>
+ <div class="scenebottom"><span id="nbPhase">Ожидание запуска</span><span class="orbit">↔ Вращайте мышью</span><span id="nbTime"></span></div></section>
+ <section class="control card"><div class="line"><h2 id="nbTitle">Этапы проверки</h2><strong id="nbPercent">0%</strong></div>
+ <div class="track" role="progressbar" aria-label="Проверка ноутбука" aria-valuenow="0"><div id="nbBar"></div></div>
+ <div id="nbSteps"></div><div id="nbStatus" role="status"></div><div id="nbPick"></div>
+ <button class="primary" id="nbStart">${icon('play',16)}Начать проверку</button>
+ <button class="link" hidden id="nbCompare">Сверить экземпляр без нагрузки</button>
+ <button class="primary" hidden id="nbStop">${icon('stop',16)}Остановить</button>
+ <button class="secondary" hidden id="nbSave">Сохранить JSON</button>
+ </section></div>
+ <section class="monitor"><div class="line"><h2>Показатели</h2><span id="nbPower"></span></div>
+ <div class="nbReadings"><div class="card">Текущий этап<strong id="nbStage">—</strong></div>
+ <div class="card">Температура<strong id="nbTemp">—</strong></div>
+ <div class="card">Время этапа<strong id="nbElapsed">—</strong></div></div></section>
+ <fieldset id="nbSetup">
+ <div class="line"><h2>Осмотр ноутбука</h2><small>Паузы между этапами по 2 мин · GPU в слабом режиме</small></div>
+ <div id="nbChecks"></div>
  <p>Поставьте ноутбук на твёрдую поверхность. При вздутии батареи, запахе гари или повреждении питания тест запускать нельзя. Оставайтесь рядом.</p>
  <label><input id="nbConsent" type="checkbox"> Питание от сети подключено, осмотр выполнен. Согласен на нагрузку и передачу отчёта в открытый черновик, если проверка запущена с сайта.</label>
- <small id="nbPrivacy" hidden>Для сверки сайт получает отпечаток этого экземпляра для объявления. UUID и серийные номера остаются на компьютере.</small>
- <button id="nbCompare" hidden>Сверить экземпляр без нагрузки</button>
- <button id="nbStart">Начать проверку</button></fieldset>
- <p id="nbStatus" role="status"></p><div id="nbPick"></div><button hidden id="nbStop">Остановить</button><button hidden id="nbSave">Сохранить JSON</button></div></section>`
- document.body.append(panel)
- const {models,identify,viewer}=Laptop3D
- let render,running=false,sequence=[],i=0
+ <p id="nbPrivacy" hidden>Для объявления отпечаток сохранится автоматически после полной проверки. UUID и серийные номера остаются на компьютере.</p>
+ </fieldset>`
+ document.querySelector('main .foot').before(panel)
+ tab.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="12" rx="1"/><path d="M4 16l-2 3h20l-2-3"/></svg>Ноутбук'
+ let render,running=false,sequence=[],i=0,zoom=false,comparing=false,ready=false
  const fields={charger:'Зарядка',screen:'Экран',keyboard:'Клавиши',touchpad:'Тачпад',camera:'Камера',mic:'Микрофон',speakers:'Динамики',ports:'Разъёмы',wifi:'Wi-Fi',bluetooth:'Bluetooth',hinges:'Петли'}
  for(const [k,v] of Object.entries(fields))$('nbChecks').insertAdjacentHTML('beforeend',`<label>${v}<select id="nb-${k}"><option value="unknown">Не проверено</option><option value="ok">Работает</option><option value="issue">Есть проблема</option></select></label>`)
- models.forEach((m,i)=>$('nbCase').add(new Option(m.maker.toUpperCase()+' '+m.name,i)))
- const status=t=>$('nbStatus').textContent=t
- $('nbAngle').onchange=()=>render?.view($('nbAngle').value)
- $('nbCase').onchange=()=>{
-  $('nbAngle').value='front'
-  try{render??=viewer($('nbView'));render(models[$('nbCase').value])}
-  catch{$('nbView').hidden=true;status('3D недоступно. Диагностика работает отдельно.')}
+ const status=t=>setText('nbStatus',t)
+ const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
+ const progress=n=>{
+  setText('nbPercent',n+'%');$('nbBar').style.width=n+'%'
+  $('nbBar').parentElement.setAttribute('aria-valuenow',n)
  }
+ const secondsFor=k=>conf.levels[k][+$('nbLevel').value-1]
  function plan(){
   const disk=$('nbDisk').value
   sequence=['mb',...disk==='both'?['ssd','hdd']:[disk],'cpu','ram','gpu']
   let min=2*(sequence.length-1)
-  $('nbSteps').replaceChildren(...sequence.map(k=>{
-   const li=document.createElement('li'),n=conf.levels[k][+$('nbLevel').value-1]/60
-   min+=n;li.textContent=names[k]+' · '+n+' мин';return li
+  $('nbSteps').replaceChildren(...sequence.map((k,j)=>{
+   const row=document.createElement('div'),n=secondsFor(k)/60
+   min+=n;row.className='step';row.innerHTML=`<span>${j+1}</span>${names[k]}<small>${n} мин</small>`;return row
   }))
-  $('nbTime').textContent='Около '+min+' мин с паузами по 2 мин. По одному устройству каждого выбранного типа. GPU · слабый режим.'
+  setText('nbTime',min+' мин');progress(0);setText('nbTitle','Этапы проверки')
+  setText('nbPhase','Ожидание запуска')
+  for(const key of ['nbStage','nbTemp','nbElapsed'])setText(key,'—')
  }
  $('nbDisk').onchange=$('nbLevel').onchange=plan
- $('notebook').onclick=()=>{
-  if(!local()||running)return
-  panel.showModal();scene?.update(true,false);$('nbName').textContent='Определяем модель…';$('nbStart').disabled=true
-  $('nbConsent').checked=false;plan();send('laptopInfo')
- }
- panel.oncancel=e=>{if(running)e.preventDefault()}
- $('nbCompare').onclick=()=>{
-  if(running||!conf.laptopId)return
-  $('nbCompare').disabled=true;status('Сверяем экземпляр…');send('compareNotebook')
- }
- $('nbClose').onclick=()=>panel.close()
- panel.onclose=()=>{render?.(null);if(scene)toggleMotion()}
+ $('nbReset').onclick=()=>{zoom=false;render?.view('front')}
+ $('nbZoom').onclick=()=>{render?.zoom(zoom?1/1.35:1.35);zoom=!zoom}
  function lock(value){
-  running=value;$('nbAngle').disabled=$('nbCase').disabled=value;$('nbView').style.pointerEvents=value?'none':'';$('nbSetup').disabled=$('nbSetup').hidden=$('nbClose').disabled=value
+  running=value
+  $('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
+  $('nbCompare').hidden=value||!conf.laptopId;$('nbSetup').hidden=$('nbStart').hidden=value
   $('nbStop').hidden=!value;$('nbPick').replaceChildren()
+  $('tabs').inert=value||comparing
+  $('nbConsent').disabled=comparing
+  document.querySelector('header .tools').inert=value||comparing
+ }
+ function highlight(active){
+  for(const b of $('tabs').children){
+   const selected=active?b===tab:b.dataset.kind===kind
+   b.classList.toggle('active',selected);b.setAttribute('aria-pressed',selected)
+  }
+  panel.hidden=!active
+  document.querySelector('main').classList.toggle('notebookMode',active)
+ }
+ $('tabs').addEventListener('click',e=>{
+  if(panel.hidden||!e.target.closest('[data-kind]'))return
+  if(running||comparing){e.stopImmediatePropagation();return}
+  highlight(false);render?.(null);toggleMotion()
+ },true)
+ tab.onclick=()=>{
+  if(!local()||running||!panel.hidden)return
+  highlight(true);window.scrollTo(0,0);scene?.update(true,false);ready=false;zoom=false
+  window.hardwareParticleSky?.($('nbSky'),document.documentElement.classList.contains('dark'),true)
+  setText('nbName','Определяем модель…');$('nbCompare').hidden=true;$('nbStart').disabled=true
+  $('nbConsent').checked=false;$('nbSave').hidden=true
+  for(const key of Object.keys(fields))$('nb-'+key).value='unknown'
+  status('Заполните осмотр под показателями. Для паспорта сразу запускайте полную проверку.')
+  plan();send('laptopInfo')
+ }
+ $('nbCompare').onclick=()=>{
+  if(!ready||running||comparing||!conf.laptopId)return
+  comparing=true;lock(false);$('nbStart').disabled=$('nbCompare').disabled=true
+  status('Передаём отпечаток для сверки на сайте…');send('compareNotebook')
  }
  $('nbStart').onclick=()=>{
-  if(!$('nbConsent').checked||$('nb-charger').value!=='ok')return status('Проверьте зарядку, отметьте результат и подтвердите условия.')
+  if(!ready||running||comparing)return
+  if(!$('nbConsent').checked||$('nb-charger').value!=='ok'){
+   status('Проверьте зарядку, отметьте результат и подтвердите условия.')
+   ;($('nb-charger').value!=='ok'?$('nb-charger'):$('nbConsent')).focus();return
+  }
   const manual=Object.fromEntries(Object.keys(fields).map(k=>[k,$('nb-'+k).value]))
   plan();lock(true);$('nbSave').hidden=true;status('Подготовка…')
+  $('nbConsent').checked=false;setText('nbTitle','Идёт проверка')
+  window.scrollTo(0,0)
   send('laptop',{level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual})
  }
  $('nbStop').onclick=()=>{send('cancel');status('Остановка…')}
  $('nbSave').onclick=()=>send('saveLaptop')
+ function unlock(){
+  comparing=false;lock(false);$('nbStart').disabled=$('nbCompare').disabled=!ready
+ }
  window.notebookMessage=m=>{
-  if(!panel.open)return false
+  if(panel.hidden)return false
   switch(m.type){
    case 'laptopInfo':{
-    const a=m.info,p=identify(a)
+    const a=m.info,p=Laptop3D.identify(a)
     $('nbPrivacy').hidden=$('nbCompare').hidden=!conf.laptopId
-    $('nbCompare').disabled=false
-    $('nbName').textContent=[a.maker,a.family||a.model].join(' ')
-    $('nbCase').value=p?models.indexOf(p):'';$('nbCase').onchange()
-    $('nbPower').textContent=(a.online?'От сети':'Подключите зарядку')+' · '+(a.batteries.map(b=>'Ёмкость '+Math.round(b.full/b.design*100)+'%').join(', ')||'Нет данных батареи')
-    $('nbDisk').value=a.disk;plan();$('nbStart').disabled=false;break
+    setText('nbName',[a.maker,a.family||a.model].join(' '))
+    try{render??=Laptop3D.viewer($('nbView'));render(p)}
+    catch{status('3D недоступно. Диагностика работает отдельно.')}
+    setText('nbPower',(a.online?'От сети':'Подключите зарядку')+' · '+(a.batteries.map(b=>'Ёмкость '+Math.round(b.full/b.design*100)+'%').join(', ')||'Нет данных батареи'))
+    $('nbDisk').value=a.disk;plan();ready=true;unlock();break
    }
-   case 'laptopStep':i=m.index;status('Запуск · '+names[m.plan.kind]);break
+   case 'laptopStep':
+    i=m.index
+    $('nbSteps').children[i].classList.add('live')
+    setText('nbPhase','Измерение показателей');setText('nbStage',names[sequence[i]])
+    setText('nbElapsed','0:00');setText('nbTemp','—')
+    status('Запуск · '+names[sequence[i]]);break
    case 'laptopPick':
-    status('Выберите устройство')
-    m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{$('nbPick').replaceChildren();send('choose',{index})};$('nbPick').append(b)});break
-   case 'laptopSample':status(names[sequence[i]]+' · '+Math.floor(m.sample.sec)+' с '+(m.sample.temp==null?'':m.sample.temp+' °C'));break
-   case 'laptopStage':$('nbSteps').children[i].textContent+=' · '+m.stage.model;break
-   case 'laptopPause':status('Охлаждение · 2 минуты');break
-   case 'problem':if(!running)return false
-   case 'laptopEnd':$('nbCompare').disabled=false;lock(false);$('nbSave').hidden=!m.canSave;status(m.reason||'Готово. Сохраните JSON и проверьте паспорт на сайте.');break
-   case 'laptopReturn':if($('nbCompare').disabled){$('nbCompare').disabled=false;status(m.delivered?'Откройте вкладку сайта для результата сверки.':'Повторите сверку из открытой вкладки сайта.');break}status(m.delivered?'Отчёт передан. Проверьте черновик.':'Сохраните JSON и прикрепите его в черновике.');break
+    status('Выберите устройство');$('nbPick').replaceChildren()
+    m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();send('choose',{index})};$('nbPick').append(b)});break
+   case 'laptopSample':{
+    const sec=Math.max(0,Math.floor(m.sample.sec||0))
+    setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');setText('nbElapsed',clock(sec))
+    progress(Math.min(99,Math.floor((i+Math.min(1,sec/secondsFor(sequence[i])))*100/sequence.length)))
+    status(names[sequence[i]]+' · '+clock(sec)+' / '+clock(secondsFor(sequence[i])));break
+   }
+   case 'laptopStage':$('nbSteps').children[i].title=m.stage.model;break
+   case 'laptopPause':
+    $('nbSteps').children[i].className='step ok';progress(Math.floor((i+1)*100/sequence.length))
+    setText('nbPhase','Охлаждение');status('Охлаждение · 2 минуты');break
+   case 'problem':if(!running&&!comparing&&ready)return false
+   case 'laptopEnd':{
+    const success=m.type==='laptopEnd'&&!m.reason&&m.canSave
+    if(success){progress(100);$('nbSteps').lastChild.className='step ok'}
+    setText('nbTitle',success?'Проверка завершена':'Проверка прервана')
+    setText('nbPhase',success?'Готово':'Остановлено')
+    unlock();$('nbSave').hidden=!m.canSave;status(m.reason||(success?'Готово. Сохраните JSON.':'Проверка не завершена.'));break
+   }
+   case 'laptopReturn':
+    if(comparing){unlock();status(m.delivered?'Откройте вкладку сайта для результата сверки.':'Повторите сверку из открытой вкладки сайта.');break}
+    status(m.delivered?'Отчёт передан. Проверьте черновик.':'Сохраните JSON и прикрепите его в черновике.');break
    default:return false
   }
   return true
  }
- if(conf.laptopId&&!panel.open)$('notebook').click()
- host?.addEventListener('message',e=>{if(e.data.type==='init'&&e.data.laptopId&&!panel.open)$('notebook').click()})
+ if(conf.laptopId)tab.click()
+ host?.addEventListener('message',e=>{if(e.data.type==='init'&&e.data.laptopId)tab.click()})
 })()
