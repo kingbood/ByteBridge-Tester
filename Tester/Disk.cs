@@ -25,7 +25,7 @@ internal sealed partial class Worker {
         return !h.IsInvalid&&DeviceIoControl(h,0x00560000,0,0,info,128,out int n,0)&&n>=32&&
             BitConverter.ToInt32(info)==1&&BitConverter.ToInt32(info,8)==number;
     }
-    void Disk() {
+    void Disk(bool probe,string? pin) {
         bool ssd=r.Plan.Kind=="ssd";
         if(!r.Plan.Valid()||(!ssd&&r.Plan.Kind!="hdd")) throw new Stop("Неверный профиль накопителя.");
         bool leveled=r.Plan.Level!=0,full=r.Plan.Extended||r.Plan.Level==3;
@@ -46,7 +46,11 @@ internal sealed partial class Worker {
             }
             throw new Stop("Нет доступа к SMART или не удалось надёжно определить тип накопителя. Нагрузка пропущена.");
         }
-        var disk=list[Pick(list.Select(d=>$"Диск {d.DriveNumber} · {d.Model} · {d.TotalSize>>30} ГиБ").ToArray())];
+        // A per-session device key stays in the parent and worker, never in the UI.
+        var keys=list.Select(d=>Wire.Hash(Wire.Json(new{d.DriveNumber,d.Model,d.TotalSize,d.SerialNumber,d.Firmware}))).ToArray();
+        int picked=pin==null?Pick(list.Select(d=>$"Диск {d.DriveNumber} · {d.Model} · {d.TotalSize>>30} ГиБ").ToArray()):Array.IndexOf(keys,pin);
+        if(picked<0)throw new Stop("Накопитель отключён.");
+        var disk=list[picked];
         r.Model=disk.Model??"";r.Vendor=disk.Vendor??"";
         r.Field("Ёмкость, байт",disk.TotalSize);r.Field("Интерфейс",disk.BusType);
         r.UnitHash=Wire.Id(disk.SerialNumber);r.Field("Прошивка",disk.Firmware);
@@ -152,6 +156,10 @@ internal sealed partial class Worker {
             return s;
         }
         Monitor("smart",true);
+        if(probe){
+            Send(new{type="diskReady",key=keys[picked]});
+            return;
+        }
         if(!leveled&&!full&&disk.TotalSize<(ssd?130UL:258UL)*MiB)
             throw new Stop("Объём накопителя недостаточен для проверки всех участков стандартного профиля.");
         if(!leveled&&ssd&&r.Plan.Write) {

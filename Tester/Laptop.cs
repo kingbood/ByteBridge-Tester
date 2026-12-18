@@ -3,6 +3,8 @@ using System.Text.Json;
 namespace ByteBridge;
 sealed partial class MainForm {
     JsonElement? laptopFile;
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern uint SetThreadExecutionState(uint flags);
     static bool OnAC()=>SystemInformation.PowerStatus.PowerLineStatus==PowerLineStatus.Online;
     static bool DetectNotebook(){
         int type=0;
@@ -119,51 +121,144 @@ sealed partial class MainForm {
             Send(new{type="laptopEnd",reason=e is Stop?e.Message:"Не удалось сверить ноутбук.",canSave=false});
         }finally{busy=false;}
     }
+    string? notebookGpuKey;
+    LaptopProgress? progressNotebook;
+    async Task<string> ProbeNotebookDevice(string? pin,CancellationToken cancel,int selected=0,Plan? disk=null){
+        using var p=new System.Diagnostics.Process{StartInfo=new(Environment.ProcessPath!,"--worker"){
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
+            StandardInputEncoding=new System.Text.UTF8Encoding(false),StandardOutputEncoding=System.Text.Encoding.UTF8
+        }};
+        using var job=new Job();
+        cancel.ThrowIfCancellationRequested();
+        if(!p.Start())throw new Stop("Не удалось открыть процесс диагностики.");
+        worker=p;
+        try{
+            job.Assign(p);
+            var plan=disk??Laptop.Plans(1,"ssd")[^1];
+            p.StandardInput.WriteLine($"probe:{pin}:{Wire.Json(plan)}");
+            while(true){
+                var line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:45),cancel);
+                if(line==null)throw new Stop("Процесс перестал отвечать. Нагрузка остановлена.");
+                using var doc=JsonDocument.Parse(line);
+                var m=doc.RootElement;
+                switch(m.GetProperty("type").GetString()){
+                    case "pick":
+                        waiting=true;
+                        Send(new{type="gpuPick",kind=plan.Kind,names=m.GetProperty("names")});
+                        break;
+                    case "problem":throw new Stop(m.GetProperty("reason").GetString()??"Нет показаний GPU.");
+                    case "diskReady" when disk!=null:
+                        string? drive=m.GetProperty("key").GetString();
+                        if(drive?.Length!=64||pin!=null&&pin!=drive)throw new InvalidDataException();
+                        await p.WaitForExitAsync(cancel).WaitAsync(TimeSpan.FromSeconds(8),cancel);
+                        if(p.ExitCode!=0)throw new InvalidDataException();
+                        return drive;
+                    case "gpuModes" when disk==null:
+                        var key=m.GetProperty("key").GetString();
+                        var blocks=m.GetProperty("blocks").Deserialize<string?[]>();
+                        if(key?.Length!=64||blocks?.Length!=3||pin!=null&&pin!=key)throw new InvalidDataException();
+                        await p.WaitForExitAsync(cancel).WaitAsync(TimeSpan.FromSeconds(8),cancel);
+                        if(p.ExitCode!=0)throw new InvalidDataException();
+                        notebookGpuKey=key;
+                        Send(new{type="gpuModes",name=m.GetProperty("name").GetString(),blocks});
+                        if(selected>0&&blocks[selected-1] is string reason)throw new Stop(reason);
+                        return key;
+                }
+            }
+        }finally{waiting=false;StopWorker();}
+    }
+    async Task PreviewLaptop(){
+        busy=true;
+        notebookGpuKey=null;
+        using var previewCancel=CancellationTokenSource.CreateLinkedTokenSource(updateCancel.Token);
+        scenarioCancel=previewCancel;
+        try{
+            if(!await DrainInspector())throw new Stop("Закройте мониторинг и повторите запуск.");
+            Send(new{type="laptopInfo",info=await Task.Run(()=>ReadLaptop(true))});
+            await ProbeNotebookDevice(null,previewCancel.Token);
+        }catch(Exception e){
+            if(!IsDisposed)Send(new{type="gpuModes",reason=previewCancel.IsCancellationRequested?"Проверка датчиков отменена.":e is Stop?e.Message:"Не удалось прочитать датчики GPU. Повторите проверку."});
+        }finally{scenarioCancel=null;busy=false;}
+    }
     async Task StartLaptop(JsonElement request){
         if(request.GetProperty("consent").ValueKind!=JsonValueKind.True||!OnAC())throw new Stop("Подключите зарядное устройство и подтвердите условия.");
         var plans=Laptop.Plans(request.GetProperty("level").GetInt32(),request.GetProperty("disk").GetString()??"",
             request.TryGetProperty("gpuMode",out var mode)?mode.GetInt32():1);
         var manual=Laptop.ReadChecks(request.GetProperty("manual"));
         if(manual["charger"]!="ok")throw new Stop("Сначала проверьте зарядное устройство в сервисе.");
+        bool resume=request.TryGetProperty("resume",out var flag)&&flag.ValueKind==JsonValueKind.True;
+        var prior=resume?progressNotebook:null;
+        if(resume&&prior==null)throw new Stop("Проверьте уровень и тип диска.");
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(updateCancel.Token);
         bool unplugged=false;
         using var watchdog=new System.Windows.Forms.Timer{Interval=1000};
-        watchdog.Tick+=(_,_)=>{if(!OnAC()){unplugged=true;cancel.Cancel();StopWorker();}};
+        watchdog.Tick+=(_,_)=>{
+            if(!OnAC()){unplugged=true;cancel.Cancel();StopWorker();}
+            // Reset the idle sleep timer during the cycle only. Screen timeout and explicit sleep still work.
+            else if(!cancel.IsCancellationRequested)SetThreadExecutionState(1);
+        };
         busy=true;scenarioCancel=cancel;laptopFile=null;saved=null;archiveRequested=false;
         notebookArchive=null;
         var archive=launch.Notebook==null&&!Slots.Portable&&request.TryGetProperty("archive",out var opt)&&opt.ValueKind==JsonValueKind.True;
-        var target=launch.Notebook??(archive?PagesJob.ForNotebookHistory():null);
-        var stages=new List<object>();
-        var started=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if(!resume)progressNotebook=null;
+        var target=prior!=null?prior.Target:launch.Notebook??(archive?PagesJob.ForNotebookHistory():null);
+        archive=target?.History==true;
+        long started=prior?.Started??DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string phase="GPU";
         string reason="";
         try{
             watchdog.Start();
             if(!await DrainInspector())throw new Stop("Закройте мониторинг и повторите запуск.");
+            if(notebookGpuKey==null)throw new Stop("Проверьте режим нагрузки GPU.");
+            try{await ProbeNotebookDevice(notebookGpuKey,cancel.Token,plans[^1].GpuMode);}
+            catch(Exception e){
+                if(!cancel.IsCancellationRequested)
+                    Send(new{type="gpuModes",reason=e is Stop?e.Message:"Повторите проверку датчиков GPU."});
+                throw;
+            }
+            cancel.Token.ThrowIfCancellationRequested();
             var info=await Task.Run(()=>ReadLaptop(ticket:target?.Id));
-            for(int i=0;i<plans.Length;i++){
-                cancel.Token.ThrowIfCancellationRequested();
-                if(!OnAC())throw new Stop("Питание от сети недоступно.");
-                if(!OnAC())throw new Stop("Отключено питание от сети.");
+            var data=JsonSerializer.SerializeToElement(info,Wire.Opt);
+            var identity=Wire.Hash(Wire.Json(new[]{"maker","model","family","fingerprint"}.Select(k=>data.GetProperty(k).GetString())));
+            if(prior!=null&&DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-started>=86400000){
+                progressNotebook=null;
+                throw new Stop("Истекли сутки с начала теста. Начните новый цикл.");
+            }
+            if(prior!=null&&!prior.Matches(plans,notebookGpuKey,identity,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+                throw new Stop("Изменились данные ноутбука. Отчёт не привязан.");
+            var cycle=progressNotebook=prior??new LaptopProgress(plans,notebookGpuKey, target,identity,started);
+            cycle.SelectMode(plans[^1].GpuMode);
+            foreach(var disk in plans.Where(p=>p.Kind is "ssd" or "hdd")){
+                phase=disk.Kind.ToUpperInvariant();
+                Send(new{type="diskProbe",kind=disk.Kind});
+                cycle.Disks[disk.Kind]=await ProbeNotebookDevice(cycle.Disks.GetValueOrDefault(disk.Kind),cancel.Token,disk:disk);
+            }
+            while(!cycle.Complete){
+                int i=cycle.Next;
                 var plan=plans[i];
+                phase=plan.Kind switch{"mb"=>"Материнская плата","ram"=>"ОЗУ",_=>plan.Kind.ToUpperInvariant()};
+                int delay=cycle.CoolingMs;
+                if(delay>0){
+                    Send(new{type="laptopPause",index=i-1,seconds=(delay+999)/1000});
+                    await Task.Delay(delay,cancel.Token);
+                }
+                cancel.Token.ThrowIfCancellationRequested();
+                if(!OnAC())throw new Stop("Отключено питание от сети.");
                 if(!plan.Valid())throw new Stop("Неизвестный профиль.");
                 saved=null;
                 Send(new{type="laptopStep",index=i,plan});
                 await Run(plan,true);
                 cancel.Token.ThrowIfCancellationRequested();
                 if(saved is not JsonElement report)throw new Stop("Нет отчёта этапа.");
-                var stage=PagesJob.LaptopStage(report);
-                stages.Add(stage);
-                Send(new{type="laptopStage",stage});
-                if(!Laptop.Passed(plan,report)){
-                    reason=report.GetProperty("reason").GetString()??"";
-                    if(string.IsNullOrWhiteSpace(reason))reason="Проверку остановило предупреждение оборудования.";
-                    break;
+                if(!cycle.Accept(plan,report)){
+                    var why=report.GetProperty("reason").GetString();
+                    throw new Stop(report.GetProperty("state").GetString()=="completed"||string.IsNullOrWhiteSpace(why)
+                        ?"Проверку остановило предупреждение оборудования. Проверьте журнал диагностики.":why);
                 }
-                if(i+1<plans.Length){
-                    Send(new{type="laptopPause",seconds=120});
-                    await Task.Delay(TimeSpan.FromSeconds(120),cancel.Token);
-                }
+                Send(new{type="laptopStage",stage=cycle.Stages[i]});
             }
+            var stages=cycle.Stages;
+            phase="Паспорт";
             cancel.Token.ThrowIfCancellationRequested();
             if(target is {} bound&&reason==""){
                 var after=await Task.Run(()=>ReadLaptop(ticket:bound.Id));
@@ -173,18 +268,20 @@ sealed partial class MainForm {
                     if(before.GetProperty(field).GetString()!=latest.GetProperty(field).GetString())
                         throw new Stop("Изменились данные ноутбука. Отчёт не привязан.");
             }
-            laptopFile=JsonSerializer.SerializeToElement(new{schema="bb-laptop-1",ticket=target?.Id,started,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                info,manual,stages,complete=reason==""&&stages.Count==plans.Length},Wire.Opt);
-            if(target is {} job && reason==""){
-                laptopFile=job.NotebookPacket(laptopFile.Value);
+            cancel.Token.ThrowIfCancellationRequested();
+            var completed=JsonSerializer.SerializeToElement(new{schema="bb-laptop-1",ticket=target?.Id,started,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                info,manual,stages,complete=cycle.Complete},Wire.Opt);
+            laptopFile=target?.NotebookPacket(completed)??completed;
+            progressNotebook=null;
+            if(target is {} job){
                 if(archive)notebookArchive=job;
                 else _ = ReturnLaptop(job,laptopFile.Value);
             }
         }catch(Exception e){
-            reason=unplugged?"Отключено питание от сети.":cancel.IsCancellationRequested?"Проверка отменена.":e is Stop?e.Message:"Проверка прервана. "+e.GetType().Name;
+            reason=phase+" · "+(unplugged?"Отключено питание от сети.":cancel.IsCancellationRequested?"Проверка отменена.":e is Stop?e.Message:"Проверка прервана. "+e.GetType().Name);
         }finally{
             watchdog.Stop();StopWorker();saved=null;scenarioCancel=null;busy=false;
-            if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue});
+            if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,resumeIndex=progressNotebook?.Next});
             if(notebookArchive!=null&&laptopFile.HasValue)_=SaveToHistory(laptopFile.Value,notebookArchive);
         }
     }

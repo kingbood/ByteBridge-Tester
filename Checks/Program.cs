@@ -24,6 +24,18 @@ PassportTests.Run();
 TabTests.Run().GetAwaiter().GetResult();
 int count=0;
 void Check(bool v,string label) { if(!v) throw new Exception(label); count++; }
+{
+    var idle=new Sample(0,"idle",45,56,52,Load:0);
+    foreach(var (reading,available) in new[]{(idle,3),(idle with{Load=null},1),(idle with{MemoryC=null},2),
+        (idle with{Hotspot=null},2),(idle with{Temp=null},0),(idle with{Temp=73},0),(idle with{Temp=69},2)}){
+        var blocks=RenderControl.ModeBlocks([idle,reading,idle],80);
+        Check(blocks.Select(x=>x==null).SequenceEqual(Enumerable.Range(1,3).Select(i=>i<=available)),"notebook mode availability");
+    }
+    var a=new Card(1,"GPU",0x10de,4096,1,"driver",12);
+    var b=a with{Bus=2,Luid=13};
+    Check(GpuSelection.Pinned([b,a with{Id=5}],GpuSelection.Key(a)).Bus==1,"same GPU after reorder");
+    foreach(var cards in new[]{new[]{b},new[]{a,a}})try{GpuSelection.Pinned(cards,GpuSelection.Key(a));throw new Exception("ambiguous GPU");}catch(Stop){}
+}
 Check(Laptop.IsNotebook(2,[10],false)&&Laptop.IsNotebook(0,[137],false)&&Laptop.IsNotebook(2,[],false),"notebook without battery");
 Check(!Laptop.IsNotebook(1,[3],true)&&!Laptop.IsNotebook(0,[30],true)&&!Laptop.IsNotebook(0,[],false),"desktop UPS, tablet and unknown");
 foreach(int l in new[]{1,2})foreach(string disk in new[]{"ssd","hdd","both"}){
@@ -42,6 +54,25 @@ foreach(int l in new[]{1,2})foreach(string disk in new[]{"ssd","hdd","both"}){
     board.Finish("completed","");
     var raw=JsonSerializer.SerializeToElement(board,Wire.Opt);
     Check(Laptop.Passed(expected,raw),"completed board");
+    var plans=Laptop.Plans(1,"ssd");
+    var cycle=new LaptopProgress(plans,"gpu",null,"machine",1000);
+    Check(cycle.Accept(expected,raw)&&cycle.Next==1&&cycle.CoolingMs>0,"keep board before SSD");
+    Check(!cycle.Accept(expected,raw)&&!cycle.Accept(plans[1],raw)&&cycle.Next==1,"cannot skip SSD");
+    Check(!cycle.Matches(plans,"other","machine",1100)&&!cycle.Matches(plans,"gpu","changed",1100)&&
+        !cycle.Matches(plans,"gpu","machine",86401001)&&!cycle.Matches(Laptop.Plans(1,"both"),"gpu","machine",1100),"reject mismatches");
+    var retry=Laptop.Plans(1,"ssd",2);
+    Check(cycle.Matches(retry,"gpu","machine",1200),"can change pending GPU mode");
+    cycle.SelectMode(2);
+    foreach(var step in retry.Skip(1)){
+        var attempt=new Report(step){Model="Fixture",Elapsed=step.Seconds};
+        attempt.Finish("incomplete","cancelled");
+        int next=cycle.Next;
+        Check(!cycle.Accept(step,JsonSerializer.SerializeToElement(attempt,Wire.Opt))&&cycle.Next==next,"incomplete never advances");
+        var done=new Report(step){Model="Fixture",Elapsed=step.Seconds};
+        done.Finish("completed","");
+        Check(cycle.Accept(step,JsonSerializer.SerializeToElement(done,Wire.Opt)),"retry from failed stage");
+    }
+    Check(cycle.Complete&&cycle.Next==5&&!cycle.Accept(expected,raw),"all stages exactly once");
     Check(!Wire.Json(PagesJob.LaptopStage(raw)).Contains("do-not-include"),"private laptop fields");
     foreach(var flag in new[]{"thermalFlags","sensorLosses","wheaEvents","displayResets","pending","mediaErrors"}){
         board.Results[flag]=1;

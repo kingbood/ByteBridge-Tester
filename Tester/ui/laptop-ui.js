@@ -8,7 +8,8 @@
  <label>Нагрузка GPU <select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · ${modeTargets[i]}</option>`).join('')}</select></label>
  <label>Накопители <select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
  <label>Уровень <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div></div>
- <p id="nbModeHint" hidden role="status"></p>
+ <div id="nbProbe"><span id="nbModeHint" role="status"></span>
+ <button id="nbRefresh" class="secondary">Проверить датчики ещё раз</button></div>
  <div class="grid">
  <section class="scene">
  <div class="scenehead"><div><div class="eyebrow">Ноутбук / Комплексная проверка</div><h2 id="nbName"></h2></div>
@@ -19,6 +20,8 @@
  <section class="control card"><div class="line"><h2 id="nbTitle">Этапы проверки</h2><strong id="nbPercent">0%</strong></div>
  <div class="track" role="progressbar" aria-label="Проверка ноутбука" aria-valuenow="0"><div id="nbBar"></div></div>
  <div id="nbSteps"></div><div id="nbStatus" role="status"></div><div id="nbPick"></div>
+ <small id="nbKept" hidden></small>
+ <button class="secondary" id="nbResetCycle" hidden>Начать заново</button>
  <button class="primary" id="nbStart">${icon('play',16)}Начать проверку</button>
  <p id="nbMatch" hidden role="status"></p>
  <button class="primary" hidden id="nbStop">${icon('stop',16)}Остановить</button>
@@ -54,7 +57,8 @@
   progress(Math.min(99,Math.floor((i+sec/limit)*100/sequence.length)))
   status(names[sequence[i]]+' · '+clock(sec)+' / '+clock(limit))
  })
- const restClock=displayClock(t=>status('Охлаждение · '+clock(Math.max(0,120-t))))
+ let restSeconds=120,resumeIndex=0
+ const restClock=displayClock(t=>status('Охлаждение · '+clock(Math.max(0,restSeconds-t))))
  const stopClocks=()=>{stageClock.stop();restClock.stop()}
  const secondsFor=k=>conf.levels[k][+$('nbLevel').value-1]
  function plan(){
@@ -69,13 +73,62 @@
   setText('nbPhase','Ожидание запуска')
   for(const key of ['nbStage','nbTemp','nbElapsed'])setText(key,'—')
  }
- $('nbMode').onchange=()=>{
-  const mode=+$('nbMode').value
-  $('nbConsent').checked=false
-  $('nbModeHint').hidden=mode===1
-  setText('nbModeHint',mode===3?'Для интенсивного режима нужны исправное охлаждение и датчики загрузки GPU, Hotspot и температуры видеопамяти. Без этих показаний тест остановится на этапе GPU. Если не уверены, выберите слабый режим.':mode===2?'Стандартный режим требует исправного охлаждения и датчика загрузки GPU. Без показаний тест остановится на этапе GPU.':'')
+ function showProgress(){
+  const continuing=resumeIndex>0
+  $('nbKept').hidden=$('nbResetCycle').hidden=!continuing||running
+  $('nbResetCycle').disabled=scanning
+  if(continuing)$('nbDisk').dataset.chosen='1'
+  $('nbDisk').disabled=$('nbLevel').disabled=$('nbArchive').disabled=running||continuing
+  $('nbStart').innerHTML=icon('play',16)+(continuing?'Продолжить · '+(names[sequence[resumeIndex]]||'Паспорт'):'Начать проверку')
+  if(!continuing)return
+  setText('nbKept','Сохранено этапов — '+resumeIndex+' из '+sequence.length+'. Устраните причину остановки и подтвердите условия внизу. Продолжение доступно в этом окне в течение суток с начала теста.')
+  for(let n=0;n<resumeIndex;n++)$('nbSteps').children[n].className='step ok'
+  progress(Math.floor(100*resumeIndex/sequence.length))
  }
- $('nbDisk').onchange=$('nbLevel').onchange=plan
+ $('nbResetCycle').onclick=()=>{
+  if(running||scanning)return
+  resumeIndex=0;plan();showProgress();$('nbConsent').checked=false
+  status('Для нового цикла подтвердите условия.')
+ }
+ let scanning=false
+ function probe(){
+  scanning=true;ready=false
+  $('nbConsent').checked=false
+  $('nbRefresh').textContent='Отменить'
+  setText('nbModeHint','Проверяем датчики видеокарты без нагрузки…')
+  lock(false)
+  send('laptopInfo')
+ }
+ $('nbRefresh').onclick=()=>{
+  if(running||comparing)return
+  if(scanning){send('cancel');return}
+  probe()
+ }
+ $('nbMode').onchange=()=>{$('nbConsent').checked=false}
+ function modes(m){
+  scanning=false
+  $('nbRefresh').textContent='Проверить датчики ещё раз'
+  const errors=m.blocks||[]
+  const groups=new Map()
+  for(const [index,opt] of Array.from($('nbMode').options).entries()){
+   opt.disabled=errors[index]!==null
+   const label=modeLabels[index+1]
+   opt.textContent=label+' · '+modeTargets[index+1]+(opt.disabled?' · недоступен':'')
+   if(errors[index])groups.set(errors[index],[...(groups.get(errors[index])||[]),label])
+  }
+  const enabled=Array.from($('nbMode').options).filter(opt=>!opt.disabled)
+  ready=enabled.length>0
+  if(!ready||$('nbMode').selectedOptions[0]?.disabled)$('nbMode').value=enabled[0]?.value||'1'
+  const details=Array.from(groups,([reason,labels])=>labels.join(', ')+' — '+reason)
+  const summary=enabled.length===3?'Доступны все режимы.':ready?'Доступно режимов — '+enabled.length+' из 3.':'Нагрузка недоступна.'
+  setText('nbModeHint',m.reason||[m.name+' · '+summary,...details].join(' '))
+  if(!running){
+   lock(false)
+   status(ready?'Заполните осмотр под показателями.':'Проверьте питание и охлаждение, затем повторите проверку датчиков.')
+  }
+ }
+ $('nbDisk').onchange=()=>{$('nbDisk').dataset.chosen='1';plan()}
+ $('nbLevel').onchange=plan
  $('nbReset').onclick=()=>{zoom=false;render?.view('front')}
  $('nbZoom').onclick=()=>{render?.zoom(zoom?1/1.35:1.35);zoom=!zoom}
  function hideFrame(){
@@ -88,14 +141,18 @@
  function lock(value){
   if(!value)hideFrame()
   running=value
-  $('nbMode').disabled=$('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
+  $('nbMode').disabled=value||!ready
+  $('nbStart').disabled=value||!ready
+  $('nbRefresh').hidden=value
+  $('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
   $('nbSetup').hidden=$('nbStart').hidden=value
   $('nbStop').hidden=!value;$('nbPick').replaceChildren()
-  $('tabs').inert=value||comparing
+  $('tabs').inert=value||comparing||scanning
   $('nbConsent').disabled=comparing
   // Keep the theme, profile and help usable. Only block competing workloads.
-  for(const key of ['builder','systemInfo','watch'])$(key).disabled=value||comparing
-  panel.classList.toggle('testing',value||comparing)
+  for(const key of ['builder','systemInfo','watch'])$(key).disabled=value||comparing||scanning
+  panel.classList.toggle('testing',value||comparing||scanning)
+  if(!comparing)showProgress()
  }
  function highlight(active){
   for(const b of $('tabs').children){
@@ -107,7 +164,7 @@
  }
  $('tabs').addEventListener('click',e=>{
   if(panel.hidden||!e.target.closest('[data-kind]'))return
-  if(running||comparing){e.stopImmediatePropagation();return}
+  if(running||comparing||scanning){e.stopImmediatePropagation();return}
   highlight(false);render?.(null);toggleMotion()
  },true)
  tab.onclick=()=>{
@@ -116,7 +173,7 @@
   window.hardwareParticleSky?.($('nbSky'),document.documentElement.classList.contains('dark'),true)
   setText('nbName','Определяем модель…');$('nbStart').disabled=true
   $('nbConsent').checked=false;$('nbRetry').hidden=$('nbSave').hidden=true
-  for(const key of Object.keys(fields))$('nb-'+key).value='unknown'
+  if(!resumeIndex)for(const key of Object.keys(fields))$('nb-'+key).value='unknown'
   status('Заполните осмотр под показателями. Для паспорта сразу запускайте полную проверку.')
   if(conf.laptopCheck){
    panel.classList.add('identityOnly')
@@ -131,19 +188,19 @@
    }
    return
   }
-  plan();send('laptopInfo')
+  plan();probe()
  }
  $('nbStart').onclick=()=>{
-  if(!ready||running||comparing)return
+  if(!ready||running||comparing||$('nbMode').selectedOptions[0]?.disabled)return
   if(!$('nbConsent').checked||$('nb-charger').value!=='ok'){
    status('Проверьте зарядку, отметьте результат и подтвердите условия.')
    ;($('nb-charger').value!=='ok'?$('nb-charger'):$('nbConsent')).focus();return
   }
   const manual=Object.fromEntries(Object.keys(fields).map(k=>[k,$('nb-'+k).value]))
-  plan();lock(true);$('nbRetry').hidden=$('nbSave').hidden=true;status('Подготовка…')
+  plan();lock(true);$('nbRetry').hidden=$('nbSave').hidden=true;status('Повторно проверяем датчики GPU…')
   $('nbConsent').checked=false;setText('nbTitle','Идёт проверка')
   window.scrollTo(0,0)
-  send('laptop',{gpuMode:+$('nbMode').value,level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
+  send('laptop',{resume:resumeIndex>0,gpuMode:+$('nbMode').value,level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
  }
  $('nbRetry').onclick=()=>{send('retryNotebookHistory')}
  document.addEventListener('keydown',e=>{
@@ -165,6 +222,18 @@
    return true
   }
   switch(m.type){
+   case 'gpuModes':modes(m);break
+   case 'diskProbe':
+    status('Проверяем SMART и температуру '+names[m.kind]+' до начала цикла…');break
+   case 'gpuPick':
+    status('Выберите устройство для всего цикла · '+names[m.kind||'gpu'])
+    $('nbPick').replaceChildren()
+    m.names.forEach((name,index)=>{
+     const b=document.createElement('button')
+     b.textContent=name;b.className='secondary'
+     b.onclick=()=>{$('nbPick').replaceChildren();send('choose',{index})}
+     $('nbPick').append(b)
+    });break
    case 'laptopInfo':{
     const a=m.info,p=Laptop3D.identify(a)
     $('nbHistoryOption').hidden=!conf.history||!!conf.laptopId
@@ -173,7 +242,7 @@
     try{render??=Laptop3D.viewer($('nbView'));render(p)}
     catch{status('3D недоступно. Диагностика работает отдельно.')}
     setText('nbPower',(a.online?'От сети':'Подключите зарядку')+' · '+(a.batteries.map(b=>'Ёмкость '+Math.round(b.full/b.design*100)+'%').join(', ')||'Нет данных батареи'))
-    $('nbDisk').value=a.disk;plan();ready=true;unlock();break
+    if(!$('nbDisk').dataset.chosen)$('nbDisk').value=a.disk;plan();break
    }
    case 'preview':
     if(running&&sequence[i]==='gpu'&&m.png){
@@ -186,6 +255,7 @@
     }
     break
    case 'laptopStep':
+    status('');$('nbPick').replaceChildren()
     hideFrame()
     stopClocks();i=m.index
     $('nbSteps').children[i].classList.add('live')
@@ -213,17 +283,20 @@
     status(m.state==='archived'?'Паспорт сохранён в «Мои тесты».':m.state==='archiving'?'Сохраняем паспорт. Оставьте вкладку открытой.':'Сохранение не подтверждено. Разрешите доступ к локальной сети и повторите сохранение.')
     break
    case 'laptopPause':
+    i=m.index??i;restSeconds=m.seconds||120
     $('nbSteps').children[i].className='step ok';progress(Math.floor((i+1)*100/sequence.length))
     setText('nbPhase','Охлаждение');stageClock.stop();restClock.start();break
-   case 'problem':if(!running&&!comparing&&ready)return false
+   case 'problem':if(scanning){modes(m);break}if(!running&&!comparing&&ready)return false
    case 'laptopEnd':{
     hideFrame()
     stopClocks()
+    if(m.type==='laptopEnd')resumeIndex=m.resumeIndex||0
     const success=m.type==='laptopEnd'&&!m.reason&&m.canSave
+    if(!success&&typeof i==='number'&&$('nbSteps').children[i])$('nbSteps').children[i].classList.remove('live')
     if(success){progress(100);$('nbSteps').lastChild.className='step ok'}
     setText('nbTitle',success?'Проверка завершена':'Проверка прервана')
     setText('nbPhase',success?'Готово':'Остановлено')
-    unlock();$('nbSave').hidden=!m.canSave;status(m.reason||(success?'Готово. Сохраните JSON.':'Проверка не завершена.'));break
+    unlock();if(!success&&!resumeIndex)progress(0);$('nbSave').hidden=!m.canSave;status(m.reason||(success?'Готово. Сохраните JSON.':'Проверка не завершена.'));break
    }
    case 'laptopReturn':
     status(m.delivered?'Отчёт передан. Проверьте черновик.':'Сохраните JSON и прикрепите его в черновике.');break

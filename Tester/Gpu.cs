@@ -6,13 +6,14 @@ using LibreHardwareMonitor.Hardware.Gpu;
 
 namespace ByteBridge;
 internal sealed partial class Worker {
-    void Gpu() {
+    void Gpu(bool probe,string? pin) {
         if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
-        var card=GpuSelection.Preferred(cards) ?? cards[Pick(cards.Select(v=>
+        var card=pin!=null?GpuSelection.Pinned(cards,pin):GpuSelection.Preferred(cards) ?? cards[Pick(cards.Select(v=>
             $"{v.Name} · {(GpuSelection.Integrated(v)?"встроенная графика":"GPU")} · {v.Bytes>>20} МиБ"+
             (v.Bus.HasValue?$" · PCI {v.Bus}":"")).ToArray())];
+        if(probe)GpuSelection.Pinned(cards,GpuSelection.Key(card));
         bool nv=card.Vendor==0x10de;
         bool amd=card.Vendor==0x1002;
         r.Vendor=nv?"NVIDIA":amd?"AMD":"Intel"; r.Model=card.Name;
@@ -127,6 +128,18 @@ internal sealed partial class Worker {
                 var memory=SystemMemory.Read();
                 GpuMemoryBudget.Check(memory.AvailableMiB,memory.CommitMiB);
                 CheckSpace();
+            }
+            if(probe){
+                // Same monitor, PCI binding and limits as the full cycle. No draw or stress.
+                var readings=new List<Sample>();
+                for(int i=0;i<3;i++){
+                    if(i>0)Thread.Sleep(500);
+                    Power();
+                    readings.Add(Read());
+                }
+                Send(new{type="gpuModes",key=GpuSelection.Key(card),name=card.Name,
+                    blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
+                return;
             }
             var idle=Read();
             limits.Check(idle,true);

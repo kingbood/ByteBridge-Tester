@@ -31,7 +31,17 @@ internal sealed partial class Worker(Report r) {
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
         // A worker won't touch hardware until the parent binds the Windows job and writes the plan.
         var line=Input.ReadLine();
-        if(line is null || JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()) return;
+        if(line is null)return;
+        // Only the parent sends a probe or pin. No probe produces a completed report.
+        bool probe=line.StartsWith("probe:",StringComparison.Ordinal);
+        string? pin=null;
+        if(probe||line.StartsWith("pinned:",StringComparison.Ordinal)){
+            var parts=line.Split(':',3);
+            if(parts.Length!=3||(!probe&&parts[1].Length!=64))return;
+            pin=parts[1].Length==0?null:parts[1];
+            line=parts[2];
+        }
+        if(JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()||((probe||pin!=null)&&plan.Kind is not ("gpu" or "ssd" or "hdd"))) return;
         using Mutex single=new(false,@"Local\ByteBridge.Tester.Stress.v2");
         try { if(!single.WaitOne(0)) throw new Stop("Другая проверка уже идёт."); }
         catch(AbandonedMutexException) { }
@@ -42,10 +52,10 @@ internal sealed partial class Worker(Report r) {
             if(plan.Kind!="mb") Power();
             w.Phase("detect");
             switch(plan.Kind) {
-                case "gpu":w.Gpu();break;
+                case "gpu":w.Gpu(probe,pin);if(probe)return;break;
                 case "cpu":w.Cpu();break;
                 case "ram":w.Ram();break;
-                case "ssd":case "hdd":w.Disk();break;
+                case "ssd":case "hdd":w.Disk(probe,pin);if(probe)return;break;
                 case "mb":w.Board();break;
             }
             if(string.IsNullOrWhiteSpace(report.Model))throw new Stop("Не удалось определить модель устройства.");
@@ -56,6 +66,7 @@ internal sealed partial class Worker(Report r) {
         catch(DllNotFoundException) {report.Finish("incomplete","Нет необходимой библиотеки драйвера. Для GPU требуется OpenCL.");}
         catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}
         catch(Exception e) {report.Finish("incomplete","Проверка прервана · "+e.GetType().Name+" · "+e.HResult.ToString("X8"));}
+        if(probe){Send(new{type="problem",reason=report.Reason});return;}
         Send(new{type="done",report});
     }
     static (long,long) Available() {

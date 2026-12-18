@@ -193,7 +193,7 @@ sealed partial class MainForm : Form {
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mdsched.exe")){UseShellExecute=true})?.Dispose();
                     break;
                 case "laptopInfo" when LocalOnly&&initialized&&!busy&&!checking&&!booting:
-                    Send(new{type="laptopInfo",info=await Task.Run(()=>ReadLaptop(true))});
+                    if(launch.Notebook?.Buyer!=true)await PreviewLaptop();
                     break;
                 case "compareNotebook" when LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting&&launch.Notebook is {Buyer:true} bound:
                     await CompareNotebook(bound);
@@ -314,7 +314,10 @@ sealed partial class MainForm : Form {
         try {
             if(!p.Start()) throw new Stop("Не удалось открыть процесс диагностики.");
             worker=p;job.Assign(p);
-            p.StandardInput.WriteLine(Wire.Json(plan));
+            string? pin=laptop?plan.Kind switch{
+                "gpu"=>notebookGpuKey,"ssd" or "hdd"=>progressNotebook!.Disks[plan.Kind],_=>null
+            }:null;
+            p.StandardInput.WriteLine(pin==null?Wire.Json(plan):$"pinned:{pin}:{Wire.Json(plan)}");
             while(true) {
                 string? line;
                 try {line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:loading?5:45));}

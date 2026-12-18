@@ -29,5 +29,7 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbLive{position:absolute;inset:64px 8px 45px;width:calc(100% - 16px);height:calc(100% - 109px);object-fit:contain}
 
 #nb .head,.nbOptions{flex-wrap:wrap;height:auto;gap:12px}
-#nbModeHint{font-size:14px;line-height:1.45;margin:0 0 15px}
-#nb.identityOnly #nbModeHint{display:none}
+#nbProbe{display:flex;align-items:center;gap:14px;justify-content:space-between;margin:0 0 15px}
+#nbModeHint{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+#nbRefresh{flex:none;font-size:13px}
+#nb.identityOnly #nbProbe{display:none}

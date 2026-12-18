@@ -45,6 +45,16 @@ public sealed class RenderControl {
             @"(?i)\bNVIDIA\b.*\b(?:GTX|RTX)\s*\d") ? 3 : 1;
     }
 
+    public static string?[] ModeBlocks(IEnumerable<Sample> readings,double limit,GpuThermals? limits=null) {
+        var samples=readings.ToArray();
+        return Enumerable.Range(1,3).Select(mode=>{
+            try {
+                if(samples.Length==0)return "Нет показаний GPU.";
+                foreach(var sample in samples)CheckStart(mode,sample,limit,limits);
+                return null;
+            }catch(Stop stop){return stop.Message;}
+        }).ToArray();
+    }
     public static void CheckStart(int mode,Sample s,double limit,GpuThermals? limits=null) {
         limits?.Check(s,true);
         Guard.Check(s,limit,true);
