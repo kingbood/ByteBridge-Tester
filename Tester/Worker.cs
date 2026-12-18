@@ -74,7 +74,7 @@ internal sealed partial class Worker(Report r) {
             if(plan.DxProbe) report.Finish("diagnostic","Три пары кадров совпали и прошли проверку правил. Длительная нагрузка и проверка видеопамяти не выполнялись. Оценка и паспорт не выдаются.");
             else report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
         } catch(MissingCpuTemperature e) when(preflight){
-            Send(new{type="cpuUnavailable",reason=e.Message,pawn=new Worker(report).PawnStatus()});return;
+            Send(new{type="cpuUnavailable",reason=e.Message,sensor=e.Sensor,pawn=new Worker(report).PawnStatus()});return;
         } catch(Stop e) {report.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
         catch(DllNotFoundException) {report.Finish("incomplete","Нет необходимой библиотеки драйвера. Для GPU требуется OpenCL.");}
         catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}

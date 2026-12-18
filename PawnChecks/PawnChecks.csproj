@@ -5,5 +5,5 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../Tester/PawnPackage.cs" Link="PawnPackage.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Tester/PawnPackage.cs" Link="PawnPackage.cs" /><Compile Include="../Tester/SensorAccess.cs" Link="SensorAccess.cs" /></ItemGroup>
 </Project>

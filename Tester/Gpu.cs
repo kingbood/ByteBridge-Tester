@@ -143,7 +143,7 @@ internal sealed partial class Worker {
                 void Observe(Sample sample,bool start){
                     if(processor==null)return;
                     var cpu=processor.Read();
-                    if(cpu.Temp==null)throw new MissingCpuTemperature();
+                    if(cpu.Temp==null)throw new MissingCpuTemperature(sensor:processor.SensorState);
                     if(!processor.HasMargin)
                         Guard.Check(cpu,60,start);
                     NotebookGuard.Check(cpu,sample,limits,paired,start,previousCpu,previousGpu);

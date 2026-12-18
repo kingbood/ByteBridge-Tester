@@ -47,12 +47,14 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
     readonly IHardware[] cpus=computer.Hardware.Where(h=>h.HardwareType==HardwareType.Cpu).ToArray();
     IntelMsr? module;
     bool probed;
+    public string SensorState {get;private set;}="unavailable";
     public bool HasMargin {get;private set;}
     public Sample Read() {
         watch.Begin();
         foreach(var cpu in cpus)cpu.Update();
         var sensors=cpus.SelectMany(x=>x.Sensors).ToList();
         double? temperature=null,margin=null;
+        SensorState=cpus.Length==0?"noCpu":"noChannel";
         bool package=false,ccd=false;
         int cores=0;
         foreach(var s in sensors.Where(x=>x.SensorType==SensorType.Temperature)) {
@@ -62,6 +64,10 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             }
             if(s.Name is "Core Max" or "Core Average" || s.Name.StartsWith("CCDs "))continue;
             if(!s.Name.Contains("Core")&&!s.Name.Contains("Package")&&!s.Name.Contains("Tdie")&&!s.Name.Contains("CPU"))continue;
+            if(s.Value is float reading&&float.IsFinite(reading)){
+                if(reading is <5 or >145){if(SensorState!="stale")SensorState="range";}
+                else SensorState="stale";
+            }else if(SensorState=="noChannel")SensorState="empty";
             var t=watch.Lhm(s);
             if(!t.HasValue)continue;
             temperature=ThermalWatch.Maximum(temperature,t);

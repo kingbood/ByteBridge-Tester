@@ -7,9 +7,11 @@ namespace ByteBridge;
 
 sealed partial class MainForm {
     bool pawnOffered;
-    void SensorHelp(bool? pawn){
-        pawnOffered=pawn==false;
-        Send(new{type="cpuUnavailable",pawn});
+    void SensorHelp(bool? pawn,string? sensor){
+        string access=SensorAccess.Check(pawn);
+        pawnOffered=access=="missing";
+        adminOffered=access=="denied";
+        Send(new{type="cpuUnavailable",pawn,access,sensor});
     }
     static bool? HasPawn(){
         try{return LibreHardwareMonitor.PawnIo.PawnIo.IsInstalled;}catch{return null;}

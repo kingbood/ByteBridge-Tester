@@ -35,8 +35,9 @@ static class Program {
         if(args is ["--inspect"]) {Inspector.Run();return;}
         if(args is ["--worker"]) {Worker.MainLoop();return;}
         ApplicationConfiguration.Initialize();
-        if(Slots.Portable&&args.Length!=0)return;
+        if(Slots.Portable&&args.Length!=0&&args is not ["--sensor-restart",_])return;
         try {
+            if(args is ["--sensor-restart",var key]){MainForm.OpenSensorRestart(key);return;}
             if(Slots.RouteProtocol(args))return;
             var launch=Launch.Parse(args);
             if(Slots.Portable||!Slots.Dispatch())Application.Run(new MainForm(launch));
@@ -141,7 +142,7 @@ sealed partial class MainForm : Form {
     async void Setup(object? sender,EventArgs args) {
         try {
 
-            var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Root,"WebView"));
+            var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Root,restartKey==null?"WebView":"WebViewSensorAdmin"));
             await web.EnsureCoreWebView2Async(env);
             var view=web.CoreWebView2;
             view.Settings.AreDevToolsEnabled=false;
@@ -200,6 +201,7 @@ sealed partial class MainForm : Form {
                     // Open only the interactive Windows dialog. Never request a reboot.
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mdsched.exe")){UseShellExecute=true})?.Dispose();
                     break;
+                case "restartForSensors": await RestartForSensors(m);break;
                 case "installPawn": await InstallPawn();break;
                 case "laptopInfo" when LocalOnly&&initialized&&!busy&&!checking&&!booting:
                     if(launch.Notebook?.Buyer!=true)await PreviewLaptop();

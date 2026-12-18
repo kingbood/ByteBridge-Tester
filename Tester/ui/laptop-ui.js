@@ -14,6 +14,8 @@
  <h2 id="nbCpuHeading">Не удаётся узнать температуру процессора</h2>
  <section id="nbCpuAdvice">
  <p>Это ещё не значит, что ноутбук сломан. Без показаний датчика тестер не сможет вовремя заметить перегрев, поэтому полный тест пока не запустится.</p>
+ <p id="nbAccessHelp" role="status" hidden></p>
+ <button type="button" class="primary" id="nbAsAdmin" hidden>Перезапустить от имени администратора</button>
  <section id="nbPawnOffer" hidden>
  <p><strong>Драйвер PawnIO не найден.</strong> Он может помочь получить температуру процессора. Тестер скачает PawnIO 2.2.0 с GitHub разработчика и проверит подпись. Подтвердите установку в окне Windows.</p>
  <button type="button" class="primary" id="nbInstallPawn">Установить драйвер</button>
@@ -258,7 +260,9 @@
   cpuMissing=false;setText('nbName','Определяем модель…');$('nbStart').disabled=true
   $('nbSurveyResult').hidden=true
   $('nbConsent').checked=false;$('nbRetry').hidden=$('nbSave').hidden=true
-  if(!continuingCycle())for(const key of Object.keys(fields))$('nb-'+key).value='unknown'
+  if(!continuingCycle())for(const key of Object.keys(fields))$('nb-'+key).value=conf.restartManual?.[key]||'unknown'
+  conf.fromSensorRestart=!!conf.restartManual
+  delete conf.restartManual
   status('Заполните осмотр под показателями. Для оценки нужна полная проверка.')
   if(conf.laptopCheck){
    panel.classList.add('identityOnly')
@@ -280,12 +284,31 @@
   if(!ready){showHelp(cpuMissing?'':blockedReason);return}
   begin(false)
  }
+ let adminPending=false
+ const accessHelp={
+  denied:'Windows отказала тестеру в доступе к драйверу PawnIO. Можно перезапустить тестер от имени администратора. Подтвердите запрос Windows в той же учётной записи. Сначала мы повторно проверим датчики без нагрузки.',
+  restricted:'Windows запретила доступ к PawnIO даже с правами администратора. Проверьте уведомления безопасности Windows или обратитесь к администратору. Не отключайте защиту.',
+  inactive:'PawnIO установлен, но Windows не нашла работающее устройство драйвера. Сохраните работу и перезагрузите ноутбук. Если это не поможет, проверьте уведомления безопасности Windows.',
+  occupied:'Драйвер занят. Закройте другие программы, которые показывают температуру, и повторите проверку.',
+  open:'Доступ к PawnIO есть, но тестер не получил свежую температуру ядер или процессора. Проверьте показания в разделе «Мой компьютер» → «Датчики».',
+  unknown:'Не удалось точно определить причину. Повторите проверку датчика после перезагрузки.'
+ }
+ function adminBusy(value){
+  adminPending=value
+  for(const key of ['nbAsAdmin','nbRetryCpu','nbEditManual','nbSkipCpu'])$(key).disabled=value
+ }
+ $('nbAsAdmin').onclick=()=>{
+  if(adminPending||!cpuMissing||$('nbAsAdmin').hidden||running||scanning)return
+  adminBusy(true)
+  setText('nbAccessHelp','Подтвердите запрос Windows. Ждём открытия тестера…')
+  send('restartForSensors',{manual:Object.fromEntries(Object.keys(fields).map(k=>[k,$('nb-'+k).value]))})
+ }
  let installingPawn=false
  function pawnBusy(value){
   installingPawn=value
   for(const key of ['nbInstallPawn','nbRetryCpu','nbEditManual','nbSkipCpu'])$(key).disabled=value
  }
- $('nbCpuHelp').addEventListener('cancel',e=>{if(installingPawn)e.preventDefault()})
+ $('nbCpuHelp').addEventListener('cancel',e=>{if(installingPawn||adminPending)e.preventDefault()})
  $('nbInstallPawn').onclick=()=>{
   if(installingPawn||!cpuMissing||$('nbPawnOffer').hidden||running||scanning)return
   pawnBusy(true)
@@ -374,6 +397,10 @@
      probe()
     }
     break
+   case 'sensorRestartError':
+    adminBusy(false)
+    setText('nbAccessHelp',m.reason)
+    break
    case 'cpuUnavailable':
     $('nbInstallPawn').hidden=$('nbPawnOffer').querySelector('p').hidden=false
     cpuMissing=true;stopClocks();scanning=false;ready=false
@@ -383,9 +410,20 @@
     setText('nbPhase','Нагрузка заблокирована')
     status('Нажмите «Начать проверку», чтобы узнать, как восстановить показания или продолжить без нагрузки.')
     $('nbMoreHelp').open=false
-    $('nbPawnOffer').hidden=m.pawn!==false
-    $('nbSensorSteps').hidden=m.pawn===false
-    $('nbMoreHelp').hidden=m.pawn===false
+    adminBusy(false)
+    const access=m.access||(m.pawn===false?'missing':'unknown')
+    $('nbAsAdmin').hidden=access!=='denied'
+    $('nbAccessHelp').hidden=access==='missing'
+    const details={
+     noCpu:'Библиотека датчиков не обнаружила процессор.',
+     noChannel:'Среди показаний процессора нет подходящего датчика температуры ядер или корпуса.',
+     empty:'Датчик обнаружен, но не передаёт температуру.',
+     stale:'Показания температуры устарели или время измерения некорректно. Проверьте часы Windows.',
+     range:'Температура вне допустимого диапазона. Дождитесь остывания ноутбука и проверьте охлаждение.'
+    }
+    setText('nbAccessHelp',access==='open'&&details[m.sensor]?'Доступ к PawnIO есть. '+details[m.sensor]:accessHelp[access]||accessHelp.unknown)
+    $('nbPawnOffer').hidden=access!=='missing'
+    $('nbSensorSteps').hidden=$('nbMoreHelp').hidden=!['open','unknown'].includes(access)
     setText('nbPawnStatus','')
     setText('nbDriverHint',m.pawn===true?'Драйвер для чтения датчиков (PawnIO) уже установлен. Некоторые ноутбуки не передают температуру сторонним программам. Уточните у поддержки производителя, доступна ли эта функция для вашей модели.':'Тестеру не удалось узнать, установлен ли драйвер для чтения датчиков (PawnIO). Если вы не уверены, что делать, выберите проверку без нагрузки.')
     showHelp()
@@ -450,7 +488,7 @@
      $('nbDisk').dataset.chosen='1';$('nbDisk').value=c.disk
      $('nbLevel').value=String(c.level);$('nbMode').value=String(c.mode)
      $('nbArchive').checked=c.archive
-     for(const k of Object.keys(fields))if(k!=='charger')$('nb-'+k).value=c.manual[k]||'unknown'
+     for(const k of Object.keys(fields))if(k!=='charger'&&!conf.fromSensorRestart)$('nb-'+k).value=c.manual[k]||'unknown'
      $('nbConsent').checked=false
     }
     if(!$('nbDisk').dataset.chosen)$('nbDisk').value=a.disk;plan();break

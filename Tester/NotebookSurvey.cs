@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace ByteBridge;
 
-sealed class MissingCpuTemperature(bool? pawn=null) : Stop("Нет показаний температуры процессора. Доступна проверка без нагрузки.",protection:true){public bool? Pawn {get;}=pawn;}
+sealed class MissingCpuTemperature(bool? pawn=null,string? sensor=null) : Stop("Нет показаний температуры процессора. Доступна проверка без нагрузки.",protection:true){public bool? Pawn {get;}=pawn;public string? Sensor {get;}=sensor;}
 
 sealed partial class MainForm {
     // Separate from laptopFile, the seller archive, job tickets and rating pipeline.
