@@ -6,9 +6,38 @@ namespace ByteBridge;
 public static class GpuLoadEvidence {
     const long MaxGapMs=2000;
 
+    // Seven 7-bit entries per exact JSON integer keep the encrypted return URL small.
+    // 0 is missing, 1..101 encode 0..100%. Use the active clock retained on resume.
+    static void MinuteLoads(Report report) {
+        var seconds=report.Plan.Seconds;
+        if(seconds is not (1200 or 1800 or 2700 or 5400))return;
+        var schedule=RenderControl.Schedule(seconds);
+        var start=schedule.Vram+schedule.Compute;
+        var count=(schedule.Render+59)/60;
+        var sums=new double[count];
+        var samples=new int[count];
+        foreach(var s in report.Samples) {
+            if(s.Phase!="render"||s.Load is not (>=0 and <=100)||!double.IsFinite(s.Sec))continue;
+            var t=s.Sec-start;
+            if(t<0||t>=schedule.Render)continue;
+            int i=(int)(t/60);
+            sums[i]+=s.Load.Value;
+            samples[i]++;
+        }
+        for(int i=0;i<count;i+=7) {
+            long block=0;
+            for(int j=i;j<Math.Min(i+7,count);j++)
+                if(samples[j]>0)block|=(1L+(long)Math.Floor(sums[j]/samples[j]+0.5))<<(7*(j-i));
+            var key="dxMin"+(i/7);
+            if(block==0)report.Results.Remove(key);
+            else report.Results[key]=block;
+        }
+    }
+
     public static void Summarize(Report report) {
         var plan=report.Plan;
         if(plan.Kind!="gpu"||plan.DxProbe||plan.Combined||!plan.Valid())return;
+        MinuteLoads(report);
         var (low,high)=plan.SelectedMode switch {
             1=>(40,60), 2=>(70,85), 3=>(90,report.Results.GetValueOrDefault("dxAdaptive")==1?100:95),
             _=>throw new InvalidOperationException("Неизвестный режим GPU.")

@@ -15,6 +15,13 @@ static class GpuLoadTests {
             return report;
         }
 
+        var chart=Read(2,At(359,99,"stress"),At(360,0),At(419,61),At(420,null),At(480,0),
+            At(481,99,"idle"),At(780,100),At(959,37),At(960,99,"warmVram"));
+        Check(chart.Results["dxMin0"]==32+(1L<<14),"mean, absent minute and zero load");
+        Check(chart.Results["dxMin1"]==101+(38L<<14),"block boundary and final minute");
+        chart.Samples.Clear();
+        Diagnostics.Summarize(chart);
+        Check(!chart.Results.ContainsKey("dxMin0"),"rebuild on retry");
         var m=Read(3,At(0,100,"stress"),At(1,90),At(1.25,95),At(3.25,99),At(4,89),
             At(4.5,91),At(5,94),At(6,100,"warmVram")).Results;
         Check(m["dxObservedSec"]==4&&m["dxHighSec"]==2.75,"variable time weights, only render");
