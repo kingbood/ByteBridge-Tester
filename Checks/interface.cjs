@@ -9,6 +9,16 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  await p.goto(url)
  await p.waitForSelector('#tabs [data-kind=gpu]')
  await p.evaluate(()=>document.fonts.ready)
+ const [passed,short,ordinary]=await p.evaluate(()=>{
+   const results={dxMode:2,dxPulseCount:1,dx70Sec:480,dx70LongestSec:60,dxObservedSec:540,dxHighSec:8,dxLongestHighSec:8,dxTargetSec:410}
+   return [{},{dx70Sec:479},{dxPulseCount:undefined}].map(patch=>gpuEvidence({
+     plan:{kind:'gpu',seconds:1200},state:'completed',errors:0,results:{...results,...patch}
+   }))
+ })
+ assert.match(passed,/Адаптивный стресс-тест · подтверждён/)
+ assert.doesNotMatch(passed,/не подтверждена|Короткие пики/)
+ assert.match(passed,/<details[^>]*>.*от 90%/s)
+ for(const html of [short,ordinary])assert.match(html,/Длительная нагрузка не подтверждена/)
  assert.match(await p.innerText('#chipLabel'),/OpenCL/i)
  for(const kind of ['gpu','cpu','ram','ssd','hdd','mb']){
    await p.click('#tabs [data-kind='+kind+']')

@@ -720,10 +720,13 @@ function gpuEvidence(r){
  const passed=measured&&r.state==='completed'&&r.errors===0&&r.severity!=='critical'&&!x.thermalFlags&&!x.displayResets&&!x.wheaEvents&&observed>=d*.9&&total>=d*.8&&run>=60
  const adaptive=x.dxMode===2&&Number.isInteger(x.dxPulseCount)?'<p><b>Адаптивный стресс-тест · '+(!measured?'нет данных':passed?'подтверждён':'не подтверждён')+'</b>'+
     (measured?'<br>GPU ≥ 70% · '+time(total)+' из '+time(d)+' · непрерывно до '+time(run):'')+
-    '<br>Нужны завершённый тест без ошибок, замеры за 90% этапа DirectX и загрузка от 70% хотя бы 80% этапа, включая минуту подряд. Короткие пики сами по себе не подтверждают длительную работу от 90%.</p>':''
- return adaptive+'<p><b>Длительная нагрузка '+(sustained?'подтверждена':'не подтверждена')+'</b><br>GPU ≥ 90% · '+time(high)+' из '+time(d)+' · непрерывно до '+time(longest)+'</p>'+
-    disclosure('Как измерена нагрузка',rows(Object.fromEntries(['dxObservedSec','dxHighSec','dxLongestHighSec','dxTargetSec','dxCoolingSec'].filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]])))+
-    '<p>Требуется завершить тест, получить показания за 90% времени DirectX и удерживать загрузку от 90% минимум 80% этапа, включая минуту подряд. Пропуски свыше двух секунд не учитываются. Режим «Слабый» не рассчитан на такую нагрузку.</p>')
+    '</p>':''
+ const success=adaptive&&passed
+ const full='<p><b>Длительная нагрузка '+(sustained?'подтверждена':'не подтверждена')+'</b><br>GPU ≥ 90% · '+time(high)+' из '+time(d)+' · непрерывно до '+time(longest)+'</p>'
+ const rule='<p>Для адаптивного теста нужны завершённая проверка без ошибок, замеры за 90% этапа DirectX и загрузка от 70% хотя бы 80% этапа, включая минуту подряд.</p>'
+ return adaptive+(success?'':full)+
+    disclosure('Как измерена нагрузка',(adaptive?rule:'')+rows(Object.fromEntries(['dxObservedSec','dxHighSec','dxLongestHighSec','dxTargetSec','dxCoolingSec'].filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]])))+
+    (success?'':'<p>Для подтверждения длительной нагрузки от 90% требуется завершить тест, получить показания за 90% времени DirectX и удерживать загрузку от 90% минимум 80% этапа, включая минуту подряд. Пропуски свыше двух секунд не учитываются. Режим «Слабый» не рассчитан на такую нагрузку.</p>'))
 }
 function directXLoadSummary(r){
  const {dxLoad,dxMode,dxCoolingSamples}=r.results||{}
