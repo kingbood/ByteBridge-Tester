@@ -121,7 +121,8 @@ sealed partial class MainForm {
     }
     async Task StartLaptop(JsonElement request){
         if(request.GetProperty("consent").ValueKind!=JsonValueKind.True||!OnAC())throw new Stop("Подключите зарядное устройство и подтвердите условия.");
-        var plans=Laptop.Plans(request.GetProperty("level").GetInt32(),request.GetProperty("disk").GetString()??"");
+        var plans=Laptop.Plans(request.GetProperty("level").GetInt32(),request.GetProperty("disk").GetString()??"",
+            request.TryGetProperty("gpuMode",out var mode)?mode.GetInt32():1);
         var manual=Laptop.ReadChecks(request.GetProperty("manual"));
         if(manual["charger"]!="ok")throw new Stop("Сначала проверьте зарядное устройство в сервисе.");
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(updateCancel.Token);

@@ -27,3 +27,7 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nb.rendering .scene{background:#03080c}
 #nb.rendering .scene :is(.eyebrow,h2,.scenebottom span){color:#f4f8ff}
 #nbLive{position:absolute;inset:64px 8px 45px;width:calc(100% - 16px);height:calc(100% - 109px);object-fit:contain}
+
+#nb .head,.nbOptions{flex-wrap:wrap;height:auto;gap:12px}
+#nbModeHint{font-size:14px;line-height:1.45;margin:0 0 15px}
+#nb.identityOnly #nbModeHint{display:none}

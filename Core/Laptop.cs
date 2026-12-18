@@ -11,14 +11,15 @@ public static class Laptop {
         if(ids.Any(n=>n is 3 or 4 or 5 or 6 or 7 or 13 or 15 or 16 or 17 or 23 or 24 or 30))return false;
         return type==2 || battery && type is 0 or 8;
     }
-    public static Plan[] Plans(int level,string disk) {
+    public static Plan[] Plans(int level,string disk,int gpuMode=1) {
+        if(gpuMode is <1 or >3)throw new Stop("Проверьте режим нагрузки GPU.");
         if(level is not (1 or 2)||disk is not ("ssd" or "hdd" or "both"))throw new Stop("Проверьте уровень и тип диска.");
         var kinds=new List<string>{"mb"};
         if(disk!="hdd")kinds.Add("ssd");
         if(disk!="ssd")kinds.Add("hdd");
         kinds.AddRange(["cpu","ram","gpu"]);
         return kinds.Select(k=>new Plan(k,Plan.Levels[k][level-1]){
-            Level=level,GpuMode=k=="gpu"?1:0,RenderWidth=k=="gpu"?640:0
+            Level=level,GpuMode=k=="gpu"?gpuMode:0,RenderWidth=k=="gpu"?640:0
         }).ToArray();
     }
     public static readonly string[] Manual=["screen","keyboard","touchpad","camera","mic","speakers","ports","wifi","bluetooth","hinges","charger"];

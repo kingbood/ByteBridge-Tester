@@ -5,8 +5,10 @@
  panel.hidden=true
  panel.innerHTML=`
  <div class="head"><h1>Проверка ноутбука</h1><div class="nbOptions">
+ <label>Нагрузка GPU <select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · ${modeTargets[i]}</option>`).join('')}</select></label>
  <label>Накопители <select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
- <label>Уровень проверки <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div></div>
+ <label>Уровень <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div></div>
+ <p id="nbModeHint" hidden role="status"></p>
  <div class="grid">
  <section class="scene">
  <div class="scenehead"><div><div class="eyebrow">Ноутбук / Комплексная проверка</div><h2 id="nbName"></h2></div>
@@ -28,7 +30,7 @@
  <div class="card">Температура<strong id="nbTemp">—</strong></div>
  <div class="card">Время этапа<strong id="nbElapsed">—</strong></div></div></section>
  <fieldset id="nbSetup">
- <div class="line"><h2>Осмотр ноутбука</h2><small>Паузы между этапами по 2 мин · GPU в слабом режиме</small></div>
+ <div class="line"><h2>Осмотр ноутбука</h2><small>Паузы между этапами по 2 мин</small></div>
  <div id="nbChecks"></div>
  <p>Поставьте ноутбук на твёрдую поверхность. При вздутии батареи, запахе гари или повреждении питания тест запускать нельзя. Оставайтесь рядом.</p>
  <label><input id="nbConsent" type="checkbox"> Питание от сети подключено, осмотр выполнен. Согласен на нагрузку и передачу отчёта в открытый черновик, если проверка запущена с сайта.</label>
@@ -67,6 +69,12 @@
   setText('nbPhase','Ожидание запуска')
   for(const key of ['nbStage','nbTemp','nbElapsed'])setText(key,'—')
  }
+ $('nbMode').onchange=()=>{
+  const mode=+$('nbMode').value
+  $('nbConsent').checked=false
+  $('nbModeHint').hidden=mode===1
+  setText('nbModeHint',mode===3?'Для интенсивного режима нужны исправное охлаждение и датчики загрузки GPU, Hotspot и температуры видеопамяти. Без этих показаний тест остановится на этапе GPU. Если не уверены, выберите слабый режим.':mode===2?'Стандартный режим требует исправного охлаждения и датчика загрузки GPU. Без показаний тест остановится на этапе GPU.':'')
+ }
  $('nbDisk').onchange=$('nbLevel').onchange=plan
  $('nbReset').onclick=()=>{zoom=false;render?.view('front')}
  $('nbZoom').onclick=()=>{render?.zoom(zoom?1/1.35:1.35);zoom=!zoom}
@@ -80,7 +88,7 @@
  function lock(value){
   if(!value)hideFrame()
   running=value
-  $('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
+  $('nbMode').disabled=$('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
   $('nbSetup').hidden=$('nbStart').hidden=value
   $('nbStop').hidden=!value;$('nbPick').replaceChildren()
   $('tabs').inert=value||comparing
@@ -135,7 +143,7 @@
   plan();lock(true);$('nbRetry').hidden=$('nbSave').hidden=true;status('Подготовка…')
   $('nbConsent').checked=false;setText('nbTitle','Идёт проверка')
   window.scrollTo(0,0)
-  send('laptop',{level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
+  send('laptop',{gpuMode:+$('nbMode').value,level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
  }
  $('nbRetry').onclick=()=>{send('retryNotebookHistory')}
  document.addEventListener('keydown',e=>{
