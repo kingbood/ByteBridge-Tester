@@ -84,8 +84,9 @@ function stream(){
       float clear=1.-smoothstep(.62,.86,abs(y));
       alpha=clear*(.27+.43*glow+.13*pulse);
       vec3 moon=mix(vec3(.40,.69,1.),vec3(.95,.98,1.),pulse);
-      vec3 sky=mix(vec3(.025,.43,.92),vec3(.18,.76,1.),pulse);
-      tint=mix(moon,sky,light);
+      vec3 ink=mix(vec3(.04,.052,.075),vec3(.31,.325,.35),pulse);
+      vec3 bronze=mix(vec3(.52,.265,.045),vec3(.8,.45,.12),pulse);
+      tint=mix(moon,mix(ink,bronze,step(.86,fract(seed*337.))),light);
       gl_PointSize=clamp((2.3+glow*4.3+pulse*.5)*density,1.8,9.);
     }`,
     fragmentShader:`

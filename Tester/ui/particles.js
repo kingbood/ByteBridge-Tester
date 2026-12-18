@@ -368,12 +368,13 @@ window.hardwareParticleSky=(element,dark,tour=false)=>{
  cv.width=tour?1260:720;cv.height=tour?800:400
  let seed=762
  const next=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
- const palette=dark?['#8fc7ff','#e0f3ff']:['#1586ef','#44baff']
+ const palette=dark?['#8fc7ff','#e0f3ff']:['#101318','#50545a','#ae6014']
  for(let i=0;i<(tour?1250:640);i++){
   const u=next(),v=next()-.5,r=next()**3,x=u*cv.width
   const y=tour?(v+.5)*cv.height:(.5-.22*sin((u-.5)*5.8)+v*(.22+v*v))*cv.height
   ctx.globalAlpha=(.24+.38*r)*(tour&&u<.44?.5:1)
-  ctx.fillStyle=palette[next()<.5?0:1]
+  const tone=next()
+  ctx.fillStyle=palette[!dark&&tone>.86?2:tone<.5?0:1]
   ctx.beginPath();ctx.arc(x,y,.45+.86*r,0,TAU);ctx.fill()
  }
  const sky='url('+cv.toDataURL()+')'
