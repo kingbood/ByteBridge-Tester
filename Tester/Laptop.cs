@@ -107,8 +107,16 @@ sealed partial class MainForm {
         return new{maker,model,family,batteries,online=OnAC(),disk,fingerprint};
     }
     async Task ReturnLaptop(PagesJob job,JsonElement result){
+        connecting?.Cancel();await connection;
         bool delivered=false;
-        try{delivered=await TabReturn.SendAsync(job,job.LaptopLink(result),updateCancel.Token);}catch{}
+        try{
+            if(restoredDraft&&!job.Buyer&&!job.History){
+                var transport=job.NotebookRecovery();
+                var sending=TabReturn.SendAsync(transport,transport.LaptopLink(result),updateCancel.Token);
+                OpenInBrowser(PagesJob.Site+"?bbResume=1#product/"+Guid.ParseExact(job.Id,"N"));
+                delivered=await sending;
+            }else delivered=await TabReturn.SendAsync(job,job.LaptopLink(result),updateCancel.Token,onBrowser:RememberBrowser);
+        }catch{}
         if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopReturn",delivered});
     }
     async Task CompareNotebook(PagesJob job){
@@ -250,6 +258,7 @@ sealed partial class MainForm {
                 Send(new{type="diskProbe",kind=disk.Kind});
                 cycle.Disks[disk.Kind]=await ProbeNotebookDevice(cycle.Disks.GetValueOrDefault(disk.Kind),cancel.Token,disk:disk);
             }
+            RememberDraft();
             // Commit the envelope before starting even the first (board) worker.
             if(OfflineProgress&&!ProgressStore.Write(Scope("laptop"),cycle.Capture(manual)))
                 Send(new{type="saveWarning"});
@@ -303,7 +312,7 @@ sealed partial class MainForm {
             progressNotebook=null;ProgressStore.Clear(Scope("laptop"));
             if(target is {} job){
                 if(archive)notebookArchive=job;
-                else _ = ReturnLaptop(job,laptopFile.Value);
+                else {ProgressStore.Clear("seller/"+job.Id);_ = ReturnLaptop(job,laptopFile.Value);}
             }
         }catch(Exception e){
             reason=phase+" · "+(unplugged?"Отключено питание от сети.":cancel.IsCancellationRequested?"Проверка отменена.":e is Stop?e.Message:"Проверка прервана. "+e.GetType().Name);

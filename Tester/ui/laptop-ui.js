@@ -344,5 +344,5 @@
   return true
  }
  if(conf.laptopId)tab.click()
- host?.addEventListener('message',e=>{if(e.data.type==='init'&&e.data.laptopId)tab.click()})
+ host?.addEventListener('message',e=>{if(e.data.type==='init'&&(e.data.laptopId||e.data.resumeKind==='laptop'))tab.click()})
 })()

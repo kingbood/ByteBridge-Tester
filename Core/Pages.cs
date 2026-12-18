@@ -43,6 +43,16 @@ public sealed class PagesJob {
     public Plan? SellerPlan {get;private init;}
     public int Seconds=>SellerPlan?.Seconds??Plan.Options[Kind][0];
     readonly byte[] key;
+    // Only the Windows recovery store may persist this capability. Never send it to the UI.
+    public string SellerLaunch(){
+        if(Buyer||History)throw new InvalidOperationException();
+        return "bytebridge://"+(Kind=="laptop"?"laptop/":"pages/"+Kind+"/")+Id+"/"+Convert.ToHexStringLower(key);
+    }
+    public PagesJob NotebookRecovery(){
+        if(Kind!="laptop"||Buyer||History)throw new InvalidOperationException();
+        var export=HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("bb-nb-export/"+Id));
+        return LaptopJob(Id,Wire.Hash("bb-nb-resume-v1/"+Id+"/"+Convert.ToHexStringLower(export)));
+    }
     public string ProfileFragment=>"#bb-profile/"+Convert.ToHexStringLower(HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("bb-profile-v1/"+Id)));
     internal string ReturnProof=>Convert.ToHexStringLower(HMACSHA256.HashData(key,Encoding.ASCII.GetBytes("bb-tab-v1/"+Id)));
     PagesJob(string id,string kind,string secret,bool buyer) {

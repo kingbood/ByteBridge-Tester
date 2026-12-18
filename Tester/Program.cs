@@ -110,7 +110,7 @@ sealed partial class MainForm : Form {
     const string Home="https://tester.bytebridge.invalid/index.html";
     readonly WebView2 web=new(){Dock=DockStyle.Fill};
     readonly Bridge bridge=new();
-    readonly Launch launch;
+    Launch launch;
     Assignment? assignment;
     bool Buyer=>launch.Pages?.Buyer==true||assignment?.Purpose=="recheck";
     Plan? SellerPlan=>Buyer?(launch.Pages?.SellerPlan??assignment?.SellerPlan):null;
@@ -167,6 +167,8 @@ sealed partial class MainForm : Form {
             using var doc=JsonDocument.Parse(e.WebMessageAsJson);
             var m=doc.RootElement;
             switch(m.GetProperty("action").GetString()) {
+                case "resumeChoice" when resumeChoice!=null:
+                    resumeChoice.TrySetResult(m.GetProperty("index").GetInt32());break;
                 case "ready" when !initialized:
                     initialized=true;
                     await Begin();
@@ -283,6 +285,10 @@ sealed partial class MainForm : Form {
                 Send(new{type="transfer",state="waitingTab"});
                 connecting?.Cancel();
                 await connection;
+                if(restoredDraft&&!Buyer){
+                    OpenInBrowser(returnLink);
+                    Send(new{type="transfer",state="reopened"});return;
+                }
                 bool delivered=false;JsonElement? comparison=null;
                 try { delivered=await TabReturn.SendAsync(launch.Pages,returnLink,updateCancel.Token,value=>comparison=value,RememberBrowser); }
                 catch(Exception e) when(e is OperationCanceledException or System.Net.Sockets.SocketException or IOException) {}
@@ -334,6 +340,7 @@ sealed partial class MainForm : Form {
                     resume=matches&&answer==DialogResult.Yes;
                 }
                 if(!resume)ProgressStore.Clear(key);
+                if(launch.Pages!=null)RememberDraft();
                 command=$"progress:{key}:{(resume?"yes":"no")}:{command}";
             }
             p.StandardInput.WriteLine(command);
@@ -390,6 +397,12 @@ sealed partial class MainForm : Form {
             if(!laptop&&!plan.Scenario)Send(new{type="done",report=saved});
         } finally {waiting=false; StopWorker();currentLog=null;}
         if(laptop)return;
+        if(launch.Pages is {Buyer:false} seller&&saved is {} result&&!plan.Scenario){
+            if(result.GetProperty("state").GetString()=="incomplete"&&Pending(plan.Kind)!=null){
+                Send(new{type="transfer",state="paused"});return;
+            }
+            if(result.GetProperty("state").GetString()=="completed")ProgressStore.Clear("seller/"+seller.Id);
+        }
         if(!plan.Scenario&&!plan.LocalSensors&&(assignment!=null||launch.Pages!=null)&&saved.HasValue) await Upload();
         else if(!plan.Scenario&&archiveRequested&&saved.HasValue)_=SaveToHistory(saved.Value);
     }

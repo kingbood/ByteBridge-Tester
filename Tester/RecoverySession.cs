@@ -21,7 +21,7 @@ internal sealed partial class Worker {
     }
 }
 sealed partial class MainForm {
-    string Scope(string kind)=>Wire.Hash((launch.Notebook?.Id??launch.Pages?.Id??"local")+"/"+kind);
+    string Scope(string kind)=>Wire.Hash(((kind=="laptop"?launch.Notebook:launch.Pages)?.Id??"local")+"/"+kind);
     bool OfflineProgress=>assignment==null&&launch.Ticket==null&&!Slots.Portable;
     TestProgress? Pending(string kind){
         if(!OfflineProgress)return null;

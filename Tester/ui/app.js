@@ -755,7 +755,9 @@ function report(){
    (!r.plan?.dxProbe&&r.elapsed>0?'<span>Выполнено '+time(r.elapsed)+(disk()&&(level===3||!level)?' · лимит ':' из ')+time(seconds)+'</span>':'')+'</div>'
  const followup=next?'<p><b>'+esc(next.steps[0])+'</b><br>'+helpLink(next)+'</p>':''
  const archiveNotice={archiving:'Сохраняем в «Мои тесты». Оставьте тестер и вкладку открытыми.',archived:'Сохранено в «Мои тесты» в браузере.',archiveRetry:'Сохранение не подтверждено. Повторите попытку или сохраните JSON.'}[transfer]
- const transport=archiveNotice?'<p role="status">'+archiveNotice+'</p>':transfer==='retry'?'<p>Отправка не удалась. Сохраните локальный отчёт перед повторной отправкой. '+helpLink(BBRecovery.byId(conf.pages?'return':'send'))+'</p>':
+ const transport=transfer==='paused'?'<p>Прогресс сохранён. Откройте тестер, чтобы продолжить проверку из этого черновика.</p>':
+   transfer==='reopened'?'<p>Проверьте черновик в исходном профиле браузера. <button class="link" id="manualReturn">Скопировать адрес отчёта</button></p>':
+   archiveNotice?'<p role="status">'+archiveNotice+'</p>':transfer==='retry'?'<p>Отправка не удалась. Сохраните локальный отчёт перед повторной отправкой. '+helpLink(BBRecovery.byId(conf.pages?'return':'send'))+'</p>':
    conf.pages&&['browser','copied','waitingTab','manualTab'].includes(transfer)?'<p>'+({browser:'Отчёт передан. Вернитесь во вкладку ByteBridge.',waitingTab:'Вернитесь во вкладку ByteBridge и оставьте тестер открытым. Разрешите сайту доступ к локальной сети для получения отчёта.',manualTab:'Вкладка не ответила.',copied:'Ссылка скопирована. Вставьте её в адресную строку исходного браузера.'}[transfer])+(transfer==='copied'?'':' Если открылся другой браузер, <button class="link" id="manualReturn">скопируйте адрес</button> и вставьте его в браузере, где начали проверку.')+'</p>':''
  const tools=demo?'':'<div class="tools"><button class="link" id="reportDetails">'+(r.missing?.length?'Ограничения · '+r.missing.length:'Подробности')+icon('right',14)+'</button><button class="link" id="reportLogs">Журналы</button><button class="link" id="reportManual">Инструкция</button></div>'
  const planInfo=kind==='gpu'&&!r.plan?.dxProbe&&r.plan?.seconds?'<p><b>Нагрузка GPU</b> · '+esc(lengthText(r.plan.seconds))+' · '+modeLabels[r.plan.gpuMode||1]+' · DirectX 11 · '+esc(r.plan.renderWidth||640)+' × '+esc((r.plan.renderWidth||640)*9/16)+'</p>':''
@@ -849,8 +851,8 @@ function enter(){
  if(conf.lowMemory)scene.lowMemory()
  const preview=location.hash.slice(1)
  const sample=demo?models.find(x=>preview==='model/'+x.id):null
- setup(conf.kind||sample?.kind||conf.progress?.[0]?.plan.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'),sample)
- if(locked&&!demo)consent()
+ setup(conf.kind||(conf.resumeKind!=='laptop'&&conf.resumeKind)||sample?.kind||conf.progress?.[0]?.plan.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'),sample)
+ if(!demo&&(locked||conf.resumeKind&&conf.resumeKind!=='laptop'))consent()
 }
 $('systemInfo').onclick=()=>InspectorUI.open()
 $('history').onclick=()=>InspectorUI.history(samples)
@@ -934,7 +936,31 @@ function finishScenario(m){
  }
  scenarioSummary()
 }
+function offerRecovery(items){
+ const choose=index=>send('resumeChoice',{index})
+ const describe=item=>{
+  const part=item.stage||item.kind
+  const label=profiles[part]?.[0]||'Паспорт'
+  const stage=item.kind==='laptop'?'Ноутбук · '+item.index+' из '+item.total+' этапов · ':''
+  return stage+label+(item.level?' · '+levelNames[item.level]:'')
+ }
+ const detail=item=>(item.draft?'Черновик № '+item.draft:'Локальная проверка')+
+   (item.seconds?' · '+time(item.at)+' из '+time(item.seconds):'')
+ const one=items.length===1
+ const list=items.map((item,i)=>'<button type="button" class="secondary recoveryItem" data-index="'+i+'" aria-pressed="'+(i===0)+'"><b>'+esc(describe(item))+'</b><small>'+esc(detail(item))+'</small></button>').join('')
+ let selected=0
+ modal(one?'Незавершённая проверка':'Незавершённые проверки',list+
+  '<p>Проверьте питание и устраните причину остановки. Нагрузка начнётся только после подтверждения условий. Для отчёта из объявления понадобится тот же профиль браузера.</p>',[
+  ['Позже',()=>choose(-1),'secondary'],['Продолжить',()=>choose(selected)]
+ ],()=>choose(-1))
+ const rows=$('content').querySelectorAll('.recoveryItem')
+ rows.forEach((row,i)=>row.onclick=()=>{
+  selected=i
+  rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
+ })
+}
 function receive(m){
+ if(m.type==='resumeOffers')return offerRecovery(m.items)
  if(window.notebookMessage?.(m))return
  if(m.type.startsWith('scenario')&&(!series||series.finish))return
  if(['done','problem','cancelled'].includes(m.type))InspectorUI.close()
@@ -985,7 +1011,7 @@ function receive(m){
      button.onclick=()=>send('returnToSite')
      $('mode').replaceWith(button)
    }
-   if(demo?location.hash==='#intro':!seen&&!m.laptopId)showTour(true)
+   if(demo?location.hash==='#intro':!seen&&!m.laptopId&&!m.resumeKind)showTour(true)
    else enter()
    break
   case 'pick':

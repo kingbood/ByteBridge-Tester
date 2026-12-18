@@ -28,6 +28,7 @@ sealed partial class MainForm {
     string? sourceBrowser;
     void RememberBrowser(string family){
         sourceBrowser=family;
+        if(busy&&!submitted)RememberDraft();
         try{Directory.CreateDirectory(Root);File.WriteAllText(Preference,family);}
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
     }

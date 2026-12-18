@@ -1,7 +1,22 @@
 using ByteBridge;
 using System.Diagnostics;
 // Exercise Windows DPAPI across two distinct processes. No hardware workloads.
+static IEnumerable<PagesJob> Drafts(string seed){
+    foreach(var kind in Plan.Options.Keys.Append("laptop")){
+        var id=Wire.Hash(seed+kind)[..32];
+        var secret=Wire.Hash("test/"+seed+kind);
+        yield return kind=="laptop"?PagesJob.LaptopJob(id,secret):PagesJob.Parse("bytebridge://pages/"+kind+"/"+id+"/"+secret)!;
+    }
+}
 if(args.Length==1){
+    var found=ProgressStore.Sellers().ToArray();
+    foreach(var draft in Drafts(args[0])){
+        var item=found.Single(x=>(x.Start.Pages??x.Start.Notebook)?.Id==draft.Id);
+        var job=item.Start.Pages??item.Start.Notebook!;
+        if(job.SellerLaunch()!=draft.SellerLaunch()||item.Data.Browser!="Edge"||job.Buyer)throw new InvalidDataException();
+        if(job.Kind=="laptop"&&job.NotebookRecovery().ProfileFragment!=draft.NotebookRecovery().ProfileFragment)throw new InvalidDataException();
+    }
+    Console.WriteLine("Recovered six seller component launches and one notebook in second Windows process");
     var saved=ProgressStore.Read<TestProgress>(args[0])??throw new InvalidDataException();
     var report=new Report(new Plan("gpu",1200){Level=1,GpuMode=1,RenderWidth=640});
     saved.Apply(report,"fixture",DateTimeOffset.UtcNow);
@@ -19,6 +34,9 @@ if(args.Length==1){
 string scope=Guid.NewGuid().ToString("N");
 string? key=null;
 try{
+    foreach(var draft in Drafts(scope))if(!ProgressStore.Remember(draft,"Edge"))throw new IOException();
+    if(ProgressStore.Remember(PagesJob.ForNotebookHistory(),"Edge")||
+       ProgressStore.Remember(PagesJob.LaptopJob(scope,Wire.Hash(scope),true),"Edge"))throw new InvalidDataException();
     var t=DateTimeOffset.UtcNow;
     var plan=new Plan("gpu",1200){Level=1,GpuMode=1,RenderWidth=640};
     var state=new TestProgress(plan,"fixture",t.AddMinutes(-3),t,120,16,new(),[new Sample(120,"stress",48)],null);
@@ -36,6 +54,6 @@ try{
     if(!ProgressStore.Write(scope+"/book",cycle.Capture(new()))||!ProgressStore.Write(key,point))throw new IOException();
     using var child=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,scope){UseShellExecute=false})!;
     if(!child.WaitForExit(20000)||child.ExitCode!=0)throw new Exception("Recovery failed");
-}finally{ProgressStore.Clear(scope);ProgressStore.Clear(scope+"/book");if(key!=null)ProgressStore.Clear(key);}
+}finally{foreach(var draft in Drafts(scope))ProgressStore.Clear("seller/"+draft.Id);ProgressStore.Clear(scope);ProgressStore.Clear(scope+"/book");if(key!=null)ProgressStore.Clear(key);}
 if(ProgressStore.Read<TestProgress>(scope)!=null)throw new Exception("Cleanup failed");
 Console.WriteLine("Windows encrypted checkpoint survived process restart");
