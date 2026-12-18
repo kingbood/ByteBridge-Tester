@@ -229,7 +229,7 @@ theme(document.documentElement.classList.contains('dark'))
 $('theme').onclick=()=>{
  const dark=!document.documentElement.classList.contains('dark')
  theme(dark)
- if(document.querySelector('main.notebookMode'))window.hardwareParticleSky?.($('nbSky'),dark,true)
+
  try{localStorage.setItem('bb.tester.theme',dark?'dark':'light')}catch{}
 }
 $('more').innerHTML='Подробнее'+icon('right',15)

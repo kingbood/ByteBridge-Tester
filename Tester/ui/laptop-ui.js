@@ -15,7 +15,7 @@
  <div class="scenehead"><div><div class="eyebrow">Ноутбук / Комплексная проверка</div><h2 id="nbName"></h2></div>
  <div class="scene-tools"><button class="icon" id="nbReset" title="Исходный ракурс">${icon('reset',17)}</button><button class="icon" id="nbZoom" title="Приблизить или отдалить">${icon('zoom',17)}</button></div></div>
  <img hidden id="nbLive" alt="Проверенный кадр DirectX 11">
- <div id="nbSky"></div><canvas id="nbView" aria-label="Вращайте ноутбук мышью, приближайте колесом"></canvas>
+ <canvas id="nbSky" aria-hidden="true"></canvas><canvas id="nbView" aria-label="Вращайте ноутбук мышью, приближайте колесом"></canvas>
  <div class="scenebottom"><span id="nbPhase">Ожидание запуска</span><span class="orbit">↔ Вращайте мышью</span><span id="nbTime"></span></div></section>
  <section class="control card"><div class="line"><h2 id="nbTitle">Этапы проверки</h2><strong id="nbPercent">0%</strong></div>
  <div class="track" role="progressbar" aria-label="Проверка ноутбука" aria-valuenow="0"><div id="nbBar"></div></div>
@@ -164,7 +164,7 @@
  }
  function lock(value){
   if(!value)hideFrame()
-  running=value
+  running=value;panel.classList.toggle("testing",value)
   $('nbMode').disabled=value||!ready
   $('nbStart').disabled=value||!ready
   $('nbRefresh').hidden=value
@@ -194,7 +194,7 @@
  tab.onclick=()=>{
   if(!local()||running||!panel.hidden)return
   highlight(true);window.scrollTo(0,0);scene?.update(true,false);ready=false;zoom=false
-  window.hardwareParticleSky?.($('nbSky'),document.documentElement.classList.contains('dark'),true)
+
   setText('nbName','Определяем модель…');$('nbStart').disabled=true
   $('nbConsent').checked=false;$('nbRetry').hidden=$('nbSave').hidden=true
   if(!continuingCycle())for(const key of Object.keys(fields))$('nb-'+key).value='unknown'

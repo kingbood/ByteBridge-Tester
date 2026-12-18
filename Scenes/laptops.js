@@ -1,3 +1,4 @@
+import {stream} from './stream.js'
 import {decal,keyboard,lidArt,sockets,wallpaper} from './notebook-art.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -74,11 +75,45 @@ function build(p){
  }
  return all
 }
+// Render only the shared particle layer on idle frames, never the detailed mesh.
+function notebookSky(canvas){
+ const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:false,depth:false,powerPreference:'low-power'})
+ const sky=new T.Scene(),camera=new T.Camera(),dust=stream()
+ sky.add(dust)
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+ let frame,visible=false,last=-1000
+ function paint(now){
+  if(!visible||document.hidden||!canvas.clientWidth)return
+  const load=canvas.closest('#nb')?.classList.contains('testing')
+  if(now-last>=(load?64:31)){
+   last=now
+   const ratio=Math.min(1.5,Math.max(1.15,devicePixelRatio))
+   const w=Math.round(canvas.clientWidth*ratio),h=Math.round(canvas.clientHeight*ratio)
+   if(canvas.width!==w||canvas.height!==h)renderer.setSize(w,h,false)
+   dust.geometry.setDrawRange(0,load?1050:2100)
+   dust.material.uniforms.clock.value=reduce.matches?0:now/1000
+   dust.material.uniforms.density.value=ratio
+   dust.material.uniforms.light.value=document.documentElement.classList.contains('dark')?0:1
+   renderer.render(sky,camera)
+  }
+  if(!reduce.matches)frame=requestAnimationFrame(paint)
+ }
+ function resume(){cancelAnimationFrame(frame);last=-1000;if(visible&&!document.hidden)frame=requestAnimationFrame(paint)}
+ new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;resume()}).observe(canvas)
+ new ResizeObserver(resume).observe(canvas)
+ new MutationObserver(resume).observe(document.documentElement,{attributes:true,attributeFilter:['class']})
+ document.addEventListener('visibilitychange',resume)
+ reduce.addEventListener('change',resume)
+ canvas.addEventListener('webglcontextrestored',resume)
+}
 function viewer(canvas){
  const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true}),scene=new T.Scene(),camera=new T.PerspectiveCamera(36,1,1,3000)
  const light=new T.DirectionalLight(0xfffaff,2.35);light.position.set(-2,4,3)
  const rim=new T.DirectionalLight(0xcde3ff,2);rim.position.set(1,1,-1)
  scene.add(light,rim,new T.HemisphereLight(0xffffff,0x96a6cf,2))
+ const sky=document.getElementById('nbSky')
+ if(sky)try{notebookSky(sky)}catch{window.hardwareParticleSky?.(sky,document.documentElement.classList.contains('dark'))}
+ let corners
  let item,drag,yaw=-.48,pitch=.38,angle="front"
  function draw(){
   if(!item||!canvas.clientWidth)return
@@ -88,7 +123,23 @@ function viewer(canvas){
   // Keep the chassis edge visible at high magnification.
   const bias=side?Math.min(1,(camera.zoom-1)*1.6):0
   item.position.y=angle==='front'?24:angle==='keys'?-15:side?13+bias*88:0
-  camera.updateProjectionMatrix();item.rotation.set(pitch,yaw,0,'XYZ');renderer.render(scene,camera)
+  item.rotation.set(pitch,yaw,0,'XYZ')
+  if(sky){
+   // Fit the rotated chassis at neutral zoom, reserving room for both overlays.
+   item.position.y=0
+   const top=Math.min(.29,(canvas.parentElement.querySelector('.scenehead').offsetHeight+6)/h)
+   const bottom=Math.min(.24,(canvas.parentElement.querySelector('.scenebottom').offsetHeight+6)/h)
+   const tangent=Math.tan(camera.fov*Math.PI/360)
+   let distance=0
+   const v=new T.Vector3()
+   for(const point of corners){
+    v.copy(point).applyQuaternion(item.quaternion)
+    distance=Math.max(distance,v.z+Math.max(Math.abs(v.x)/(.93*camera.aspect),Math.abs(v.y)/(.96-top-bottom))/tangent)
+   }
+   camera.position.z=distance
+   camera.setViewOffset(w,h,0,(top-bottom)*h/2,w,h)
+  }
+  camera.updateProjectionMatrix();renderer.render(scene,camera)
  }
  function clear(){
   item?.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})
@@ -102,7 +153,26 @@ function viewer(canvas){
  const select=p=>{angle='front';yaw=-.48;pitch=.38;camera.zoom=1;clear();if(p){const model=build(p)
   item=new T.Group()
   model.position.copy(new T.Box3().setFromObject(model,true).getCenter(new T.Vector3())).negate()
-  item.add(model);scene.add(item);draw()}}
+  item.add(model);scene.add(item)
+  // Separate height bands avoid fitting the empty volume above the keyboard.
+  if(sky){
+   model.updateMatrixWorld(true)
+   const bands=new Map(),point=new T.Vector3()
+   model.traverse(o=>{
+    const pos=o.geometry?.attributes.position
+    if(!pos)return
+    for(let i=0;i<pos.count;i++){
+     point.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld)
+     const band=Math.floor(point.y/16)
+     if(!bands.has(band))bands.set(band,new T.Box3())
+     bands.get(band).expandByPoint(point)
+    }
+   })
+   corners=[]
+   for(const {min,max} of bands.values())for(const x of [min.x,max.x])for(const y of [min.y,max.y])for(const z of [min.z,max.z])
+    corners.push(new T.Vector3(x,y,z))
+  }
+  draw()}}
  select.view=key=>{
   const view={front:[-.48,.38,1],lid:[Math.PI,.19,1.14],left:[Math.PI/2,.08,1.17],right:[-Math.PI/2,.08,1.17],keys:[0,1.48,1.18]}[key]
   if(view){angle=key;[yaw,pitch,camera.zoom]=view;draw()}

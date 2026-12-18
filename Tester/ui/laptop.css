@@ -16,7 +16,7 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbSetup input{accent-color:var(--blue)}
 @media(max-width:1060px){#nbChecks{grid-template-columns:repeat(2,1fr)}#tabs{gap:4px}#tabs button{font-size:12px;gap:5px}}
 @media(max-width:900px){#tabs{overflow-x:auto}#tabs button{white-space:nowrap}#nb .head,.nbOptions{flex-wrap:wrap}}
-#nbView{top:8%;height:80%}
+
 #nbPhase::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 #nb.identityOnly :is(.nbOptions,.scene,.monitor,#nbSetup,#nbPercent,.track,#nbSteps,#nbStatus,#nbStart){display:none}
 #nb.identityOnly .grid{grid-template-columns:1fr}
