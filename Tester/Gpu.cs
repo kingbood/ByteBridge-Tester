@@ -6,7 +6,7 @@ using LibreHardwareMonitor.Hardware.Gpu;
 
 namespace ByteBridge;
 internal sealed partial class Worker {
-    void Gpu(bool probe,string? pin) {
+    void Gpu(bool probe,string? pin,bool preflight,bool paired) {
         if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
@@ -26,7 +26,7 @@ internal sealed partial class Worker {
         bool single=cards.Count(x=>x.Vendor==card.Vendor)==1 && win.Length==1;
         // LHM constructs its Intel GPU sensor group only with CPU discovery
         // enabled. This does not start a CPU workload.
-        var comp=new Computer{IsGpuEnabled=true,IsCpuEnabled=card.Vendor==0x8086};
+        var comp=new Computer{IsGpuEnabled=true,IsCpuEnabled=preflight||card.Vendor==0x8086};
         using var ml=new Nvml(r);
         try {
             comp.Open();
@@ -130,14 +130,66 @@ internal sealed partial class Worker {
                 CheckSpace();
             }
             if(probe){
-                // Same monitor, PCI binding and limits as the full cycle. No draw or stress.
+                // Preview never draws. Only the explicit paired request can run the short probe.
+                var cpuReport=new Report(Laptop.Plans(1,"ssd")[^3]);
+                if(preflight){
+                    var cpus=Rows("SELECT Manufacturer FROM Win32_Processor");
+                    if(cpus.Count!=1)throw new Stop("Не удалось однозначно определить процессор.");
+                    cpuReport.Vendor=cpus.Single().Get("Manufacturer");
+                }
+                using var processor=preflight?new ProcessorMonitor(cpuReport,comp):null;
+                Sample? previousCpu=null,previousGpu=null;
+                double peakCpu=0,peakGpu=0;
+                void Observe(Sample sample,bool start){
+                    if(processor==null)return;
+                    var cpu=processor.Read();
+                    if(cpu.Temp==null)throw new Stop("Температура CPU недоступна. Проверьте датчики процессора в LibreHardwareMonitor до начала теста.");
+                    if(!processor.HasMargin)
+                        Guard.Check(cpu,60,start);
+                    NotebookGuard.Check(cpu,sample,limits,paired,start,previousCpu,previousGpu);
+                    peakCpu=Math.Max(peakCpu,cpu.Temp.Value);
+                    peakGpu=Math.Max(peakGpu,sample.Temp!.Value);
+                    previousCpu=cpu;previousGpu=sample;
+                }
                 var readings=new List<Sample>();
                 for(int i=0;i<3;i++){
                     if(i>0)Thread.Sleep(500);
                     Power();
                     readings.Add(Read());
+                    Observe(readings[^1],true);
                 }
-                Send(new{type="gpuModes",key=GpuSelection.Key(card),name=card.Name,
+                if(paired){
+                    RenderControl.CheckStart(1,readings[^1],limits.Core,limits);
+                    // At most 40 frame pairs, one CPU thread for <= 20 ms per 250 ms.
+                    var time=System.Diagnostics.Stopwatch.StartNew();
+                    int pulses=0;
+                    for(uint scene=1;scene<=40&&time.ElapsedMilliseconds<10000;scene++){
+                        long begin=time.ElapsedMilliseconds;
+                        Power();DuringAllocation();Observe(Read(),false);
+                        if(time.ElapsedMilliseconds-begin>500)throw new Stop("Задержка датчиков. Проба остановлена.");
+                        if(time.ElapsedMilliseconds>=10000)break;
+                        using var stop=new CancellationTokenSource();
+                        using var active=new ManualResetEventSlim();
+                        var pulse=Task.Run(()=>{
+                            long cpuStart=time.ElapsedMilliseconds;
+                            active.Set();
+                            while(!stop.IsCancellationRequested&&time.ElapsedMilliseconds-cpuStart<20)
+                                Thread.SpinWait(256);
+                        });
+                        try{
+                            if(!active.Wait(100)||time.ElapsedMilliseconds>=10000)
+                                throw new Stop("Совместная проба прервана по времени.");
+                            dx.StepScene(scene);
+                        }
+                        finally{stop.Cancel();pulse.GetAwaiter().GetResult();}
+                        Power();Observe(Read(),false);
+                        if(time.ElapsedMilliseconds-begin>1000)throw new Stop("Слишком медленный отклик при совместной пробе.");
+                        pulses++;
+                        Thread.Sleep((int)Math.Max(0,250-(time.ElapsedMilliseconds-begin)));
+                    }
+                    if(pulses<10)throw new Stop("Недостаточно кадров для совместной пробы.");
+                }
+                Send(new{type="gpuModes",peakCpu,peakGpu,key=GpuSelection.Key(card),name=card.Name,
                     blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
                 return;
             }

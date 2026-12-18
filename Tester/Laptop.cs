@@ -144,7 +144,7 @@ sealed partial class MainForm {
                 disk=b.Plans.Length==6?"both":b.Plans[1].Kind,manual=b.Manual,archive=b.History};
         }catch{return null;}
     }
-    async Task<string> ProbeNotebookDevice(string? pin,CancellationToken cancel,int selected=0,Plan? disk=null){
+    async Task<string> ProbeNotebookDevice(string? pin,CancellationToken cancel,int selected=0,Plan? disk=null,bool paired=false){
         using var p=new System.Diagnostics.Process{StartInfo=new(Environment.ProcessPath!,"--worker"){
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
             StandardInputEncoding=new System.Text.UTF8Encoding(false),StandardOutputEncoding=System.Text.Encoding.UTF8
@@ -156,7 +156,8 @@ sealed partial class MainForm {
         try{
             job.Assign(p);
             var plan=disk??Laptop.Plans(1,"ssd")[^1];
-            p.StandardInput.WriteLine($"probe:{pin}:{Wire.Json(plan)}");
+            var command=selected==0?"probe":paired?"paired":"preflight";
+            p.StandardInput.WriteLine($"{command}:{pin}:{Wire.Json(plan)}");
             while(true){
                 var line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:45),cancel);
                 if(line==null)throw new Stop("Процесс перестал отвечать. Нагрузка остановлена.");
@@ -183,6 +184,12 @@ sealed partial class MainForm {
                         notebookGpuKey=key;
                         Send(new{type="gpuModes",name=m.GetProperty("name").GetString(),blocks});
                         if(selected>0&&blocks[selected-1] is string reason)throw new Stop(reason);
+                        if(paired){
+                            var peakCpu=m.GetProperty("peakCpu").GetDouble();
+                            var peakGpu=m.GetProperty("peakGpu").GetDouble();
+                            progressNotebook!.Cooling=new CoolingSample(peakCpu,peakGpu);
+                            Send(new{type="coolingDone",peakCpu,peakGpu});
+                        }
                         return key;
                 }
             }
@@ -233,6 +240,8 @@ sealed partial class MainForm {
             watchdog.Start();
             if(!await DrainInspector())throw new Stop("Закройте мониторинг и повторите запуск.");
             if(notebookGpuKey==null)throw new Stop("Проверьте режим нагрузки GPU.");
+            bool paired=!resume&&request.TryGetProperty("paired",out var pairFlag)&&pairFlag.ValueKind==JsonValueKind.True;
+            Send(new{type="cpuProbe"});
             try{await ProbeNotebookDevice(notebookGpuKey,cancel.Token,plans[^1].GpuMode);}
             catch(Exception e){
                 if(!cancel.IsCancellationRequested)
@@ -257,6 +266,12 @@ sealed partial class MainForm {
                 phase=disk.Kind.ToUpperInvariant();
                 Send(new{type="diskProbe",kind=disk.Kind});
                 cycle.Disks[disk.Kind]=await ProbeNotebookDevice(cycle.Disks.GetValueOrDefault(disk.Kind),cancel.Token,disk:disk);
+            }
+            if(paired){
+                phase="Проба охлаждения";
+                Send(new{type="coolingStart"});
+                await ProbeNotebookDevice(notebookGpuKey,cancel.Token,plans[^1].GpuMode,paired:true);
+                await Task.Delay(30000,cancel.Token);
             }
             RememberDraft();
             // Commit the envelope before starting even the first (board) worker.
@@ -307,7 +322,7 @@ sealed partial class MainForm {
             }
             cancel.Token.ThrowIfCancellationRequested();
             var completed=JsonSerializer.SerializeToElement(new{schema="bb-laptop-1",ticket=target?.Id,started,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                info,manual,stages,complete=cycle.Complete},Wire.Opt);
+                info,manual,stages,cooling=cycle.Cooling,complete=cycle.Complete},Wire.Opt);
             laptopFile=target?.NotebookPacket(completed)??completed;
             progressNotebook=null;ProgressStore.Clear(Scope("laptop"));
             if(target is {} job){

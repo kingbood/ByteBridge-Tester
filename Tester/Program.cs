@@ -152,7 +152,13 @@ sealed partial class MainForm : Form {
             view.SetVirtualHostNameToFolderMapping("tester.bytebridge.invalid",Path.Combine(AppContext.BaseDirectory,"ui"),CoreWebView2HostResourceAccessKind.Deny);
             view.NavigationStarting+=(_,e)=>e.Cancel=e.Uri!=Home||initialized;
             view.NewWindowRequested+=(_,e)=>e.Handled=true;
-            view.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
+            view.PermissionRequested+=(_,e)=>{
+                // Keep all permissions ephemeral and restricted to the bundled page.
+                e.SavesInProfile=false;
+                bool media=e.PermissionKind is CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Microphone;
+                e.State=media&&e.IsUserInitiated&&!busy&&view.Source==Home&&(e.Uri==Home||e.Uri=="https://tester.bytebridge.invalid/")
+                    ?CoreWebView2PermissionState.Default:CoreWebView2PermissionState.Deny;
+            };
             view.ProcessFailed+=(_,_)=>{StopWorker();currentLog?.Interrupt("webview_failed");if(!IsDisposed && Visible){Hide();Program.StartupHelp("Интерфейс перестал отвечать. Проверка остановлена.","BB-VIEW","1. Проверьте, остался ли отчёт в журнале.\n2. Перезапустите Windows и проверьте обновления WebView2.\n3. При повторном сбое сохраните события приложения из журнала Windows и обратитесь в поддержку.");}Close();};
             view.WebMessageReceived+=Message;
             view.Navigate(Home);

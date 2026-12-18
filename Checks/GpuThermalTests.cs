@@ -14,6 +14,15 @@ static class GpuThermalTests {
             Require(r.Results["stopC"]==policy.Core&&r.Results["hotspotStopC"]==policy.Hotspot&&r.Results["vramStopC"]==policy.Memory,"record actual caps");
             return policy;
         }
+        var mobile=Profile("GT 720M",GpuPlatform.Mobile);
+        Sample probeSample=new(0,"idle",40);
+        NotebookGuard.Check(probeSample,probeSample,mobile,true,true);
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=null},probeSample,mobile,false,true),"CPU preflight");
+        Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=null},mobile,true,false),"GPU missing");
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=60},probeSample,mobile,true,false),"paired CPU cap");
+        Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=65},mobile,true,false),"paired GPU cap");
+        Protected(()=>NotebookGuard.Check(probeSample,probeSample,mobile,true,false,probeSample,probeSample with{Hotspot=50}),"lost hotspot");
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=49},probeSample,mobile,true,false,probeSample,probeSample),"sudden rise");
         foreach(var name in new[]{"NVIDIA GeForce GT 720M","GTX 980M","RTX 4080 Laptop GPU","RTX 2080 Max-Q","Radeon RX 6800M","Radeon RX 7600S","Intel Arc A770M","GeForce MX350"})
             Require(GpuThermals.Detect(name,1,[3],false)==GpuPlatform.Mobile,name);
         Require(GpuThermals.Detect("RX 7900 XT",1,[0x8a],false)==GpuPlatform.Mobile,"locked chassis");

@@ -35,7 +35,10 @@
  <div class="card">Время этапа<strong id="nbElapsed">—</strong></div></div></section>
  <fieldset id="nbSetup">
  <div class="line"><h2>Осмотр ноутбука</h2><small>Паузы между этапами по 2 мин</small></div>
+ <p>Проверьте функции по очереди и отметьте результат. Камера и микрофон включаются только по вашему запросу. Запись не ведётся. В паспорт попадут только ваши ответы.</p>
  <div id="nbChecks"></div>
+ <label id="nbPairOption"><input id="nbPair" type="checkbox"> Дополнительно проверить охлаждение CPU и GPU вместе · до 10 секунд, затем 30 секунд отдыха. Короткая проба без баллов. Только с исправным охлаждением и зарядкой.</label>
+ <div id="nbCooling" role="status"></div>
  <p>Поставьте ноутбук на твёрдую поверхность. При вздутии батареи, запахе гари или повреждении питания тест запускать нельзя. Оставайтесь рядом.</p>
  <label><input id="nbConsent" type="checkbox"> Питание от сети подключено, осмотр выполнен. Согласен на нагрузку и передачу отчёта в открытый черновик, если проверка запущена с сайта.</label>
  <label id="nbHistoryOption" hidden><input type="checkbox" checked id="nbArchive"> Сохранить паспорт в «Мои тесты» на ByteBridge. Откроется браузер. Паспорт и отпечаток ноутбука сохранятся в этом браузере для создания объявления в течение 7 дней. UUID и серийные номера останутся на компьютере.</label>
@@ -81,6 +84,7 @@
   const changed=modeChanged()
   const at=changed?0:resumeAt
   const part=sequence[resumeIndex]
+  $('nbPairOption').hidden=continuing
   $('nbStart').disabled=running||!ready||changed
   $('nbRestartStage').hidden=running||!resumeAt||!part
   $('nbRestartStage').disabled=!ready||scanning
@@ -228,7 +232,9 @@
   plan();lock(true);$('nbRetry').hidden=$('nbSave').hidden=true;status('Повторно проверяем датчики GPU…')
   $('nbConsent').checked=false;setText('nbTitle','Идёт проверка')
   window.scrollTo(0,0)
-  send('laptop',{resume:continuingCycle(),restartStage,gpuMode:+$('nbMode').value,level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
+  if(!continuingCycle())setText('nbCooling','')
+  send('laptop',{paired:!continuingCycle()&&$('nbPair').checked,resume:continuingCycle(),restartStage,gpuMode:+$('nbMode').value,level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
+  $('nbPair').checked=false
  }
  $('nbRetry').onclick=()=>{send('retryNotebookHistory')}
  document.addEventListener('keydown',e=>{
@@ -251,6 +257,11 @@
   }
   switch(m.type){
    case 'gpuModes':modes(m);break
+   case 'cpuProbe':status('Проверяем датчики процессора и видеокарты…');break
+   case 'coolingStart':status('Короткая совместная проба CPU и GPU. Оставайтесь рядом.');break
+   case 'coolingDone':
+    setText('nbCooling','Пики совместной пробы · CPU '+Math.round(m.peakCpu)+' °C · GPU '+Math.round(m.peakGpu)+' °C')
+    status($('nbCooling').textContent+' · остывание 30 секунд');break
    case 'diskProbe':
     status('Проверяем SMART и температуру '+names[m.kind]+' до начала цикла…');break
    case 'gpuPick':
@@ -345,4 +356,117 @@
  }
  if(conf.laptopId)tab.click()
  host?.addEventListener('message',e=>{if(e.data.type==='init'&&(e.data.laptopId||e.data.resumeKind==='laptop'))tab.click()})
+})()
+
+// Guided checks run only in the local WebView. No raw media or key events leave this dialog.
+;(()=>{
+ const dialog=document.createElement('dialog')
+ dialog.id='nbInspect'
+ dialog.innerHTML='<h2></h2><p></p><div class="nbSample"></div><div class="nbActions"></div><div class="nbActions"><button class="primary" value="ok">Работает</button><button class="secondary" value="issue">Есть проблема</button><button class="secondary" value="unknown">Не проверено</button><button class="secondary" value="">Закрыть</button></div>'
+ document.body.append(dialog)
+ const [title,hint,area,actions,answers]=dialog.children
+ let dispose=()=>{}
+ const checks={
+  screen:['Экран','Переключайте цвета и ищите точки, полосы или мерцание. Нажмите на заливку, чтобы выйти.'],
+  keyboard:['Клавиатура','Нажимайте клавиши по одной. Проверьте, все ли срабатывают. Системные сочетания могут перехватываться Windows. Не вводите пароли.'],
+  camera:['Камера','Проверьте изображение и фокус. Видео остаётся на устройстве.'],
+  mic:['Микрофон','Произнесите несколько слов. Индикатор должен реагировать на голос. Это проверка уровня сигнала.'],
+  speakers:['Динамики','Снимите наушники, уменьшите громкость. Проверьте левый и правый каналы по очереди.']
+ }
+ for(const [key,[name,help]] of Object.entries(checks)){
+  const select=$('nb-'+key)
+  const button=document.createElement('button')
+  button.type='button';button.className='secondary';button.textContent=name+' ↗'
+  button.setAttribute('aria-label','Проверить — '+name)
+  select.setAttribute('aria-label',name)
+  select.parentElement.firstChild.replaceWith(button)
+  button.onclick=e=>{
+   e.preventDefault()
+   if(dialog.open)return
+   title.textContent=name;hint.textContent=help;area.replaceChildren();actions.replaceChildren()
+   let live=true,stream,audio,frame,timer
+   function release(){
+    clearTimeout(timer);cancelAnimationFrame(frame)
+    stream?.getTracks().forEach(t=>t.stop());stream=null
+    if(audio)audio.close().catch(()=>{})
+    audio=null
+   }
+   dispose=()=>{live=false;release();area.replaceChildren();actions.replaceChildren();dialog.onkeydown=null}
+   for(const answer of answers.children)answer.onclick=()=>{
+    if(answer.value){select.value=answer.value;$('nbConsent').checked=false}
+    dialog.close()
+   }
+   function action(label,fn){
+    const b=document.createElement('button')
+    b.className='secondary';b.textContent=label;b.type='button'
+    b.onclick=async()=>{
+     try{await fn(b)}catch{
+      if(!live)return
+      release();area.replaceChildren();b.disabled=false
+      hint.textContent='Устройство недоступно. Проверьте разрешения Windows и выбранное устройство. Если проверить не удалось, выберите «Не проверено».'
+     }
+    }
+    actions.append(b)
+   }
+   dialog.showModal()
+   if(key==='screen'){
+    for(const [text,color] of [['Белый','white'],['Чёрный','black'],['Красный','red'],['Зелёный','lime'],['Синий','blue']]){
+     action(text,()=>{
+      const fill=document.createElement('button')
+      fill.className='nbFill';fill.style.background=color;fill.setAttribute('aria-label','Закрыть заливку')
+      fill.onclick=()=>fill.remove();area.replaceChildren(fill);fill.focus()
+     })
+    }
+   }else if(key==='keyboard'){
+    const keys=new Set()
+    dialog.onkeydown=ev=>{
+     if(['Escape','Tab'].includes(ev.key))return
+     if(ev.key==='Enter'&&answers.contains(ev.target))return
+     ev.preventDefault();ev.stopPropagation()
+     keys.add(ev.code);area.textContent='Клавиша — '+ev.code+' · разных клавиш — '+keys.size
+    }
+    area.tabIndex=0;area.focus()
+   }else if(key==='speakers'){
+    for(const [label,pan] of [['Левый',-1],['Правый',1]])action(label,async()=>{
+     release();const ac=audio=new AudioContext()
+     await ac.resume();if(!live||audio!==ac)return
+     const tone=ac.createOscillator(),gain=ac.createGain(),side=ac.createStereoPanner()
+     side.pan.value=pan;gain.gain.value=0
+     gain.gain.linearRampToValueAtTime(.035,ac.currentTime+.05)
+     gain.gain.linearRampToValueAtTime(0,ac.currentTime+.65)
+     tone.connect(gain).connect(side).connect(ac.destination)
+     tone.start();tone.stop(ac.currentTime+.7)
+    })
+   }else{
+    const video=key==='camera'
+    action(video?'Включить камеру':'Включить микрофон',async b=>{
+     b.disabled=true
+     const input=await navigator.mediaDevices.getUserMedia({video,audio:!video})
+     if(!live||!dialog.open||document.hidden){input.getTracks().forEach(t=>t.stop());return}
+     stream=input;timer=setTimeout(()=>dialog.close(),60000)
+     if(video){
+      const preview=document.createElement('video')
+      preview.muted=true;preview.srcObject=input;area.append(preview);await preview.play()
+     }else{
+      const ac=audio=new AudioContext(),meter=document.createElement('meter')
+      const analyser=ac.createAnalyser(),samples=new Uint8Array(512)
+      ac.createMediaStreamSource(stream).connect(analyser)
+      meter.setAttribute('aria-label','Уровень микрофона');area.append(meter)
+      await ac.resume()
+      function update(){
+       if(!live||!stream)return
+       analyser.getByteTimeDomainData(samples)
+       meter.value=Math.min(1,Math.max(...samples.map(v=>Math.abs(v-128)))/40)
+       frame=requestAnimationFrame(update)
+      }
+      update()
+     }
+    })
+   }
+  }
+ }
+ dialog.addEventListener('close',()=>dispose())
+ const close=()=>{if(dialog.open){dispose();dialog.close()}}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)close()})
+ window.addEventListener('pagehide',close)
 })()

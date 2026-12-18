@@ -34,3 +34,10 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbRefresh{flex:none;font-size:13px}
 #nb.identityOnly #nbProbe{display:none}
 #nbKept{display:block;line-height:1.35;margin:6px 0}#nbRestartStage,#nbResetCycle{margin-top:7px;width:100%}
+#nbInspect{width:min(540px,90vw);border:1px solid var(--line);border-radius:18px;background:var(--paper);color:var(--ink);padding:24px}
+#nbInspect::backdrop{background:#0009}
+#nbInspect .nbActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+#nbInspect :is(video,meter){width:100%;max-height:40vh}
+#nbInspect meter{height:28px}
+#nbInspect .nbFill{position:fixed;inset:0;width:100vw;height:100vh;z-index:10;border-radius:0;border:0;outline:none}
+#nbChecks button{font-size:13px;padding:6px 9px}

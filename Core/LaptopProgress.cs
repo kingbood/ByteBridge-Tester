@@ -2,24 +2,27 @@ using System.Text.Json;
 
 namespace ByteBridge;
 
+public sealed record CoolingSample(double PeakCpu,double PeakGpu);
 public sealed record BookPoint(Plan[] Plans,string Gpu,string? Ticket,bool History,string Identity,long Started,
-    Dictionary<string,string> Disks,JsonElement[] Stages,Dictionary<string,string> Manual);
+    Dictionary<string,string> Disks,JsonElement[] Stages,Dictionary<string,string> Manual,CoolingSample? Cooling=null);
 
 // Only an encrypted local checkpoint can supply earlier steps.
 public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,string identity,long started) {
+    public CoolingSample? Cooling {get;set;}
     public PagesJob? Target {get;}=target;
     public long Started {get;}=started;
     public readonly Dictionary<string,string> Disks=new();
     readonly List<object> stages=[];
     public IReadOnlyList<object> Stages=>stages;
     public BookPoint Capture(Dictionary<string,string> manual)=>new(plans,gpu,Target?.Id,Target?.History==true,
-        identity,Started,Disks,stages.Select(s=>JsonSerializer.SerializeToElement(s,Wire.Opt)).ToArray(),manual);
+        identity,Started,Disks,stages.Select(s=>JsonSerializer.SerializeToElement(s,Wire.Opt)).ToArray(),manual,Cooling);
     public static LaptopProgress? Open(BookPoint b,PagesJob? launch,long now){
         if(now<b.Started||now-b.Started>=86400000||b.Plans.Length is not (5 or 6)||b.Stages.Length>b.Plans.Length||
            (b.History?launch!=null||b.Ticket==null:b.Ticket!=launch?.Id)||launch?.Buyer==true)return null;
         var disk=b.Plans.Length==6?"both":b.Plans[1].Kind;
         if(!b.Plans.SequenceEqual(Laptop.Plans(b.Plans[0].Level,disk,b.Plans[^1].GpuMode)))return null;
         var cycle=new LaptopProgress(b.Plans,b.Gpu,b.History?PagesJob.ForNotebookHistory(b.Ticket):launch,b.Identity,b.Started);
+        cycle.Cooling=b.Cooling;
         foreach(var (k,v) in b.Disks)cycle.Disks[k]=v;
         foreach(var s in b.Stages){
             var p=b.Plans[cycle.Next];
