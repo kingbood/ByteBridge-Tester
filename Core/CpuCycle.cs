@@ -24,6 +24,10 @@ internal sealed class CpuCycle {
             throw new Stop($"Выберите от 1 до {max} потоков CPU или автоматический режим.");
         benchStart=report.Plan.Seconds*.8;
         n=report.Plan.CpuThreads==0?max:report.Plan.CpuThreads;
+        // Preserve the verified batch shape of checkpoints from the previous auto profile.
+        if(report.Plan.CpuThreads==0 && report.Resume!=null &&
+           report.Results.GetValueOrDefault("workers")==Math.Clamp(Environment.ProcessorCount-1,1,32))
+            n=(int)report.Results["workers"];
         blocks=Enumerable.Range(0,n).Select(Patterns.Block).ToArray();
         hashes=blocks.Select(b=>SHA256.HashData(b)).ToArray();
         matrices=Enumerable.Range(0,n).Select(i=>new CpuMatrix(i)).ToArray();

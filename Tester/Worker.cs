@@ -41,6 +41,8 @@ internal sealed partial class Worker(Report r) {
             scope=args[1];resume=args[2]=="yes";line=args[3];
         }
         // Only the parent sends a probe or pin. No probe produces a completed report.
+        bool automatic=!cycle&&!resume&&line.StartsWith("automatic:",StringComparison.Ordinal);
+        if(automatic)line=line[10..];
         bool paired=line.StartsWith("paired:",StringComparison.Ordinal);
         bool preflight=paired||line.StartsWith("preflight:",StringComparison.Ordinal);
         bool probe=preflight||line.StartsWith("probe:",StringComparison.Ordinal);
@@ -52,6 +54,7 @@ internal sealed partial class Worker(Report r) {
             line=parts[2];
         }
         if(JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()||((probe||pin!=null)&&plan.Kind is not ("gpu" or "ssd" or "hdd"))) return;
+        if(automatic&&(probe||pin!=null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
         if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||plan!=Laptop.Plans(1,"ssd")[^1]))return;
         using Mutex single=new(false,@"Local\ByteBridge.Tester.Stress.v2");
         try { if(!single.WaitOne(0)) throw new Stop("Другая проверка уже идёт."); }
@@ -63,7 +66,7 @@ internal sealed partial class Worker(Report r) {
             if(plan.Kind!="mb") Power();
             w.Phase("detect");
             switch(plan.Kind) {
-                case "gpu":w.Gpu(probe,pin,preflight,paired);if(probe)return;break;
+                case "gpu":w.Gpu(probe,pin,preflight,paired,automatic);if(probe)return;break;
                 case "cpu":w.Cpu();break;
                 case "ram":w.Ram();break;
                 case "ssd":case "hdd":w.Disk(probe,pin);if(probe)return;break;

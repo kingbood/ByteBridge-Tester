@@ -55,7 +55,9 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  n.on('pageerror',e=>failures.push(e.message))
  await n.addInitScript(()=>{
     window.actions=[]
-    window.chrome.webview={addEventListener:(type,fn)=>window.dispatchNative=data=>fn({data}),postMessage:m=>window.actions.push(m)}
+    const host=window.chrome.webview=new EventTarget()
+    window.dispatchNative=data=>host.dispatchEvent(new MessageEvent('message',{data}))
+    host.postMessage=m=>window.actions.push(m)
  })
  await n.goto(url);await n.waitForFunction(()=>window.actions?.[0]?.action==='ready')
  const deliver=msg=>n.evaluate(m=>window.dispatchNative(m),msg)
@@ -101,7 +103,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  await deliver({type:'cancelled'})
  await n.click('#watch')
  await n.waitForSelector('.tour-cloud[data-part=GPU]')
- for(const part of ['CPU','RAM','MB','SSD','HDD']){
+ for(const part of ['CPU','RAM','MB','SSD','HDD','Ноутбук']){
    await n.keyboard.press('ArrowDown')
    await n.waitForSelector('.tour-cloud[data-part='+part+']')
  }
@@ -180,19 +182,16 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  }
  await n.click('#action')
  assert.deepEqual(await n.locator('#gpuMinutes option').allTextContents(),['20 мин','30 мин'])
- assert(await n.isChecked('input[name=gpuMode][value="1"]'))
- assert.match(await n.innerText('input[name=gpuMode][value="1"] + span'), /Слабый\s*40–60%/)
+ assert.equal(await n.locator('input[name=gpuMode]').count(),0)
  assert.match(await n.innerText('#gpuHint'),/DirectX 11 10 мин/)
- await n.check('#allowTest');await n.check('input[name=gpuMode][value="2"]')
- assert(!await n.isChecked('#allowTest'))
- await n.check('input[name=gpuMode][value="3"]')
+ assert.match(await n.innerText('#modeHint'),/до 100%/)
  assert.match(await n.innerText('#modeHint'),/Hotspot/)
  await n.selectOption('#gpuMinutes','1800');await n.check('#allowTest')
  await n.selectOption('#gpuSize','3840')
  assert.match(await n.innerText('#gpuHint'),/DirectX 11 15 мин/)
  assert(!await n.isChecked('#allowTest'))
  await n.check('#allowTest');await n.click('#dialogActions .primary')
- assert.deepEqual((await action()).plan,{kind:'gpu',seconds:1800,write:false,renderWidth:3840,gpuMode:3})
+ assert.deepEqual((await action()).plan,{kind:'gpu',seconds:1800,write:false,renderWidth:3840,gpuMode:1})
  await deliver({type:'cancelled'})
  await start()
  assert.deepEqual((await action()).plan,{kind:'gpu',seconds:1200,write:false,renderWidth:640,gpuMode:1})

@@ -1,0 +1,24 @@
+namespace ByteBridge;
+
+// Bound work between sensor polls. Duty is a scheduler budget, not measured utilization.
+public sealed class AdaptiveDuty {
+    public double Budget {get;private set;}=.18;
+    public bool Cooling {get;private set;}
+    double last,previous=double.NaN,holdUntil;
+    public void Observe(double elapsed,double margin) {
+        if(!double.IsFinite(elapsed)||!double.IsFinite(margin)||margin<=0)
+            throw new Stop("Нет безопасного запаса по температуре.",protection:true);
+        double dt=Math.Clamp(elapsed-last,0,1);
+        last=elapsed;
+        bool rising=previous-margin>=3;
+        previous=margin;
+        if(rising||margin<=12)holdUntil=elapsed+5;
+        Cooling=rising||margin<=12||elapsed<holdUntil;
+        // A hot reading cuts work immediately. Restoration takes at least
+        // a minute from the initial budget, even on a fast polling system.
+        double cap=Math.Clamp((margin-3)/15,.02,1);
+        if(rising)Budget=Math.Max(.02,Budget*.55);
+        if(!Cooling)Budget=Math.Min(1,Budget+dt*.013);
+        Budget=Math.Min(Budget,cap);
+    }
+}

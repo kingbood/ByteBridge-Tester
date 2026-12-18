@@ -19,6 +19,26 @@ static class GpuLoadTests {
             At(4.5,91),At(5,94),At(6,100,"warmVram")).Results;
         Check(m["dxObservedSec"]==4&&m["dxHighSec"]==2.75,"variable time weights, only render");
         Check(m["dxLongestHighSec"]==2.25&&m["dxTargetSec"]==.75,"above target still counts as high");
+        var extended=Read(3,At(0,95),At(1,100));
+        extended.Results["dxAdaptive"]=1;
+        GpuLoadEvidence.Summarize(extended);
+        Check(extended.Results["dxTargetSec"]==1,"adaptive target includes 100%");
+        var governor=new AdaptiveDuty();
+        var dx=new RenderControl(3);
+        for(int i=0;i<80;i++){
+            governor.Observe(i,24);
+            dx.Observe(At(i,95) with{Hotspot=60,MemoryC=60},80);
+            if(i==15)Check(governor.Budget<.4&&dx.Duty<.7,"bounded rise");
+        }
+        Check(governor.Budget==1&&dx.Duty==1,"full budget when cool");
+        governor.Observe(80,5);
+        dx.Observe(At(80,96) with{Temp=75,Hotspot=60,MemoryC=60},80);
+        Check(governor.Budget<.15&&dx.Duty<.2,"heat cuts work");
+        double reduced=governor.Budget;
+        governor.Observe(81,22);
+        Check(governor.Budget==reduced,"hold before recovery");
+        governor.Observe(87,22);
+        Check(governor.Budget>reduced&&governor.Budget<.2,"gradual recovery");
         Check(m["dxLoad"]==93,"preserve the unweighted legacy mean");
         Check(!m.ContainsKey("dxCoolingSec"),"no invented thermal state");
         Check(Read(1,At(0,40),At(1,60)).Results["dxTargetSec"]==1,"gentle bounds inclusive");

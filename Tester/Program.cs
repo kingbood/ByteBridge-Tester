@@ -345,13 +345,14 @@ sealed partial class MainForm : Form {
                 "gpu"=>notebookGpuKey,"ssd" or "hdd"=>progressNotebook!.Disks[plan.Kind],_=>null
             }:null;
             string command=pin==null?Wire.Json(plan):$"pinned:{pin}:{Wire.Json(plan)}";
+            bool automatic=plan.Kind=="gpu"&&!Buyer&&!laptop&&!plan.Scenario&&!plan.DxProbe&&!plan.Combined;
             if(OfflineProgress&&laptop){
                 command=$"cycle:{progressNotebook!.StageKey}:{(resumeStage?"yes":"no")}:{command}";
             }else if(OfflineProgress&&!plan.Scenario&&!plan.DxProbe&&!plan.Write&&plan.Seconds>0){
                 string key=Scope(plan.Kind);
                 bool resume=false;
                 if(Pending(plan.Kind) is {} prior){
-                    bool matches=prior.Plan==plan;
+                    bool matches=prior.Plan==plan || (automatic && prior.Plan==(plan with {GpuMode=prior.Plan.GpuMode}));
                     var answer=MessageBox.Show(this,matches
                         ? $@"Пройдено {TimeSpan.FromSeconds(prior.Seconds):hh\:mm\:ss}. Продолжить с сохранённой точки? Кнопка «Нет» начнёт проверку заново."
                         : "Для этого компонента сохранена проверка с другими настройками. Заменить её новой?",
@@ -362,8 +363,11 @@ sealed partial class MainForm : Form {
                 }
                 if(!resume)ProgressStore.Clear(key);
                 if(launch.Pages!=null)RememberDraft();
+                if(resume && automatic && Pending(plan.Kind) is {} savedGpu)command=Wire.Json(savedGpu.Plan);
+                if(automatic&&!resume)command="automatic:"+command;
                 command=$"progress:{key}:{(resume?"yes":"no")}:{command}";
             }
+            else if(automatic)command="automatic:"+command;
             p.StandardInput.WriteLine(command);
             while(true) {
                 string? line;

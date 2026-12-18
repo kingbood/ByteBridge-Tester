@@ -10,7 +10,7 @@ public static class GpuLoadEvidence {
         var plan=report.Plan;
         if(plan.Kind!="gpu"||plan.DxProbe||plan.Combined||!plan.Valid())return;
         var (low,high)=plan.SelectedMode switch {
-            1=>(40,60), 2=>(70,85), 3=>(90,95),
+            1=>(40,60), 2=>(70,85), 3=>(90,report.Results.GetValueOrDefault("dxAdaptive")==1?100:95),
             _=>throw new InvalidOperationException("Неизвестный режим GPU.")
         };
         var values=report.Results;

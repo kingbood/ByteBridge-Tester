@@ -5,7 +5,7 @@
  panel.hidden=true
  panel.innerHTML=`
  <div class="head"><h1>Проверка ноутбука</h1><div class="nbOptions">
- <label>Нагрузка GPU <select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · ${modeTargets[i]}</option>`).join('')}</select></label>
+ <label hidden style="display:none"><select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · ${modeTargets[i]}</option>`).join('')}</select></label>
  <label>Накопители <select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
  <label>Уровень <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div></div>
  <small id="nbCpuModel"></small>
@@ -136,7 +136,7 @@
   $('nbDisk').disabled=$('nbLevel').disabled=$('nbArchive').disabled=running||continuing
   $('nbStart').innerHTML=icon('play',16)+(!ready?'Начать проверку':resumeAt?'Продолжить с '+clock(resumeAt):continuing?'Продолжить · '+(names[sequence[resumeIndex]]||'Паспорт'):'Начать проверку')
   if(!continuing)return
-  const detail=changed?'Для продолжения верните прежний режим GPU.':at?names[part]+' · '+clock(at)+' из '+clock(secondsFor(part))+'. При продолжении в паспорте будет отмечен перерыв.':''
+  const detail=changed?'Повторите опрос датчиков или начните этап GPU заново.':at?names[part]+' · '+clock(at)+' из '+clock(secondsFor(part))+'. При продолжении в паспорте будет отмечен перерыв.':''
   setText('nbKept','Готово этапов — '+resumeIndex+' из '+sequence.length+'. '+detail+' Срок сохранения — сутки с начала теста.')
   for(let n=0;n<resumeIndex;n++)$('nbSteps').children[n].className='step ok'
   if(sequence[resumeIndex]){
@@ -209,9 +209,13 @@
   const pairLimits=ready&&Number.isInteger(m.cpuStop)&&Number.isInteger(m.gpuStop)?
    'Совместная проба · для старта CPU ниже '+(m.cpuStop-8)+' °C, GPU ниже '+(m.gpuStop-8)+' °C. Остановка при '+m.cpuStop+' °C и '+m.gpuStop+' °C соответственно.':''
   if(!running)setText('nbCooling',pairIssue?pairIssue+' Можно пройти обычную проверку или дать ноутбуку остыть и проверить датчики ещё раз.':pairLimits)
-  if(!ready||$('nbMode').selectedOptions[0]?.disabled)$('nbMode').value=enabled[0]?.value||'1'
-  const details=Array.from(groups,([reason,labels])=>labels.join(', ')+' — '+reason)
-  const summary=enabled.length===3?'Доступны все режимы.':ready?'Доступно режимов — '+enabled.length+' из 3.':'Нагрузка недоступна.'
+  const keep=continuingCycle()&&sequence[resumeIndex]==='gpu'&&resumeAt>0
+  const best=enabled.at(-1)?.value||'1'
+  $('nbMode').value=keep&&enabled.some(o=>+o.value===resumeMode)?String(resumeMode):best
+  const selected=+$('nbMode').value
+  const summary=!ready?'Нагрузка недоступна.':selected===3?'Автоматический стресс-тест до 100%. При нагреве нагрузка снижается.':
+   'Автоматическая цель '+modeTargets[selected]+'. '+(keep?'Сохранены условия начатого теста.':'Для большей нагрузки не хватает показаний датчиков или запаса по температуре.')
+  const details=ready?[]:[...groups.keys()]
   const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Пик при опросе · CPU '+m.peakCpu.toLocaleString('ru-RU')+' °C'+(m.peakGpu?' · GPU '+m.peakGpu.toLocaleString('ru-RU')+' °C':'')+'. ':''
   $('nbModeHint').title=cpu?m.cpuSource:''
   setText('nbModeHint',m.reason||cpu+[m.name+' · '+summary,...details].join(' '))
@@ -349,8 +353,8 @@
  }
  function begin(restartStage){
   if(!restartStage&&modeChanged())return showHelp('Сохранённый этап нельзя продолжить с другой нагрузкой.',{
-   title:'Изменился режим видеокарты',steps:['Верните режим, с которым начали тест.','Если он недоступен, выберите «Проверить видеокарту заново».']
-  },'nbMode')
+   title:'Изменился режим видеокарты',steps:['Дайте ноутбуку остыть и повторите опрос датчиков.','Если прежняя нагрузка недоступна, выберите «Проверить видеокарту заново».']
+  },'nbRefresh')
   if(!ready||running||comparing||$('nbMode').selectedOptions[0]?.disabled)return
   if(!$('nbConsent').checked||$('nb-charger').value!=='ok'){
    const charger=$('nb-charger').value

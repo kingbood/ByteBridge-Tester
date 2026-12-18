@@ -8,7 +8,7 @@ internal enum CpuStage { Fpu, Avx, Avx2, Avx512 }
 // Shared by the local plan builder and the worker. Reject unknown keys:
 // never silently replace a requested instruction set with automatic mode.
 public static class CpuProfiles {
-    public static int MaxThreads=>Math.Clamp(Environment.ProcessorCount-1,1,32);
+    public static int MaxThreads=>Math.Clamp(Environment.ProcessorCount,1,32);
     static CpuStage? Lookup(string key)=>key switch {
         "fpu"=>CpuStage.Fpu,
         "avx"=>CpuStage.Avx,

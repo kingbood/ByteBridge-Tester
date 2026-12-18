@@ -17,6 +17,14 @@ static class GpuThermalTests {
         var mobile=Profile("GT 720M",GpuPlatform.Mobile);
         Sample probeSample=new(0,"idle",40);
         NotebookGuard.Check(probeSample,probeSample,mobile,true,true);
+        var ready=probeSample with{Load=20,MemoryC=50,Hotspot=50};
+        Require(RenderControl.Automatic([ready,ready,ready],mobile)==3,"automatic full");
+        Require(RenderControl.Automatic([ready,ready with{Hotspot=null},ready],mobile)==2,"limited without hotspot");
+        Require(RenderControl.Automatic([ready,ready with{Load=null},ready],mobile)==1,"limited without load");
+        Protected(()=>RenderControl.Automatic([ready,ready with{Temp=null}],mobile),"never without temperature");
+        var selected=new Report(new Plan("gpu",1200){GpuMode=1});
+        selected.SelectGpuLoad(3);
+        Require(selected.Plan.GpuMode==3&&selected.Results["dxMode"]==3,"actual plan in report");
         var ivy=CpuThermometry.Select("GenuineIntel",0x306a9,0,32,65);
         Require(ivy.CoolingTarget(105u<<16,0x80340000,53)==105,"package target confirmed");
         Require(ivy.CoolingTarget((105u<<16)|(5u<<24),0x80340000,53)==100,"activation offset");

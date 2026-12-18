@@ -25,7 +25,7 @@ public sealed class RenderControl {
         (low,high,ceiling,maxIterations)=mode switch{
             1=>(40,60,.78,96),
             2=>(70,85,.90,288),
-            3=>(90,95,.96,576),
+            3=>(100,100,1d,576),
             _=>throw new ArgumentOutOfRangeException(nameof(mode))
         };
     }
@@ -43,6 +43,12 @@ public sealed class RenderControl {
         var cards=names.Where(n=>!System.Text.RegularExpressions.Regex.IsMatch(n,@"(?i)Intel.*(?:HD Graphics|Iris (?:Xe|Plus))")).ToArray();
         return cards.Length==1 && System.Text.RegularExpressions.Regex.IsMatch(cards[0],
             @"(?i)\bNVIDIA\b.*\b(?:GTX|RTX)\s*\d") ? 3 : 1;
+    }
+
+    public static int Automatic(IEnumerable<Sample> readings,GpuThermals limits) {
+        var blocked=ModeBlocks(readings,limits.Core,limits);
+        for(int i=2;i>=0;i--)if(blocked[i]==null)return i+1;
+        throw new Stop(blocked[0]!,protection:true);
     }
 
     public static string?[] ModeBlocks(IEnumerable<Sample> readings,double limit,GpuThermals? limits=null) {

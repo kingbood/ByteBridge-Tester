@@ -182,7 +182,7 @@ bool Blocked(int mode,Sample sample,bool idle=false){
         return false;
     }catch(Stop e){return e.Protection;}
 }
-foreach(var (mode,cap,maxIter,target) in new[]{(1,.78,96,50),(2,.90,288,76),(3,.96,576,92)}){
+foreach(var (mode,cap,maxIter,target) in new[]{(1,.78,96,50),(2,.90,288,76),(3,1d,576,100)}){
     var regulator=new RenderControl(mode);
     Check(regulator.Duty==.18&&regulator.Iterations==96,"low start");
     for(int i=0;i<60;i++){
@@ -194,7 +194,7 @@ foreach(var (mode,cap,maxIter,target) in new[]{(1,.78,96,50),(2,.90,288,76),(3,.
     regulator.Observe(Cool(90) with{Load=target},80);
     Check(regulator.Duty==cap&&regulator.Iterations==maxIter,"maintain target");
     regulator.Observe(Cool(92) with{Load=99},80);
-    Check(regulator.Duty<cap,"reduce above target");
+    Check(mode==3?regulator.Duty==cap:regulator.Duty<cap,"reduce only above target");
     regulator.PairCompleted(.081);
     Check(regulator.Iterations==96,"slow pair");
     foreach(var hot in new[]{Cool(95) with{Temp=73},Cool(95) with{Hotspot=83},Cool(95) with{MemoryC=81}}){

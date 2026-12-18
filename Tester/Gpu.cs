@@ -6,7 +6,7 @@ using LibreHardwareMonitor.Hardware.Gpu;
 
 namespace ByteBridge;
 internal sealed partial class Worker {
-    void Gpu(bool probe,string? pin,bool preflight,bool paired) {
+    void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic) {
         if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
@@ -197,6 +197,20 @@ internal sealed partial class Worker {
             }
             var idle=Read();
             limits.Check(idle,true);
+            if(automatic){
+                var samples=new List<Sample>{idle};
+                for(int i=0;i<2;i++){
+                    Thread.Sleep(500);
+                    Power();
+                    samples.Add(Read());
+                }
+                int mode=RenderControl.Automatic(samples,limits);
+                r.SelectGpuLoad(mode);
+                if(mode<3)r.Field("Автоматическая нагрузка",mode==1?
+                    "Загрузка GPU доступна не на всех замерах. Ограничиваем нагрузку.":
+                    "Для полной нагрузки недостаточно данных о нагреве или температурного запаса.");
+                Send(new{type="gpuSelected",mode});
+            }
             if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
             if(r.Plan.DxProbe){
                 r.Field("Direct3D · совместимость","Три пары кадров без длительного теста. Сцены 1, 997, 1991.");

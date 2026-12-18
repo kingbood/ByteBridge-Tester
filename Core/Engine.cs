@@ -17,6 +17,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         }
         if(gpuLimits!=null)limit=Math.Min(gpuLimits.Core,limit);
         report.Results["stopC"]=limit;
+        var adaptive=report.Plan.Kind=="cpu" || control!=null ? new AdaptiveDuty():null;
+        if(control!=null && report.Plan.SelectedMode==3)report.Results["dxAdaptive"]=1;
         var last=read() with {Phase="idle",Sec=offset};
         report.Samples.Add(last); notify(last); checkPower();
         CheckDimm(last);
@@ -39,7 +41,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             // Time the governor state that applied during this work/sleep
             // slice. Sensor polling and other phases are outside the timer.
             if(phase=="render"&&control!=null) {
-                if(control.Cooling)coolingSeconds+=end-begin;
+                if(control.Cooling||adaptive?.Cooling==true)coolingSeconds+=end-begin;
                 report.Results["dxCoolingSec"]=Math.Floor(coolingSeconds*100)/100;
             }
             report.Elapsed=Math.Round(end,3);
@@ -66,10 +68,16 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 if((hasHot&&current.Hotspot==null)||(hasMem&&current.MemoryC==null)) throw new Stop("Потерян дополнительный термодатчик.",protection:true);
                 if(current.Temp.HasValue && last.Temp.HasValue && current.Temp-last.Temp>15 && current.Temp>limit-10)
                     throw new Stop("Быстрый рост температуры у порога остановки.",protection:true);
+                if(adaptive!=null) {
+                    var margin=gpuLimits?.Margin(current)??Math.Min(limit-current.Temp!.Value,
+                        Math.Min(92-(current.Hotspot??0),88-(current.MemoryC??0)));
+                    adaptive.Observe(sec-offset,margin);
+                    report.Results["thermalBackoff"]=adaptive.Cooling?1:0;
+                }
                 if(control!=null && phase=="render"){
                     control.Observe(current,limit,gpuLimits);
-                    report.Results["dxCooling"]=control.Cooling?1:0;
-                    if(control.Cooling)report.Results["dxCoolingSamples"]=report.Results.GetValueOrDefault("dxCoolingSamples")+1;
+                    report.Results["dxCooling"]=control.Cooling||adaptive?.Cooling==true?1:0;
+                    if(control.Cooling||adaptive?.Cooling==true)report.Results["dxCoolingSamples"]=report.Results.GetValueOrDefault("dxCoolingSamples")+1;
                 }
                 hasCore|=current.Temp.HasValue;hasHot|=current.Hotspot.HasValue;hasMem|=current.MemoryC.HasValue;
                 report.Results["activeSec"]=Math.Round(activity,3);
@@ -105,6 +113,10 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 double margin=gpuLimits.Margin(last);
                 duty=Math.Min(duty,GpuThermals.DutyCeiling(margin));
                 if(margin<=12)waitCredit=Math.Max(0,waitCredit);
+            }
+            if(adaptive!=null) {
+                if(report.Plan.Kind=="cpu")duty=adaptive.Budget;
+                else duty=Math.Min(duty,adaptive.Budget);
             }
             if(waitCredit<0&&(measuredPhase!="render"||control?.CanCreditSleep!=true||duty<control.Duty))waitCredit=0;
             try {

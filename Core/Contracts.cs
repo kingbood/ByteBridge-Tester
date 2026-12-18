@@ -84,7 +84,13 @@ public class Report(Plan plan) {
     [System.Text.Json.Serialization.JsonIgnore] public Action<double,DiskReadProfile?>? Checkpoint {get;set;}
     public const string CurrentVersion="0.8.0";
     public string Version {get;}=CurrentVersion;
-    public Plan Plan {get;}=plan;
+    public Plan Plan {get;private set;}=plan;
+    public void SelectGpuLoad(int mode) {
+        if(Plan.Kind!="gpu" || Plan.DxProbe || Plan.Scenario || Plan.Combined || Resume!=null ||
+           Samples.Count!=0 || mode is <1 or >3)throw new InvalidOperationException();
+        Plan=Plan with {GpuMode=mode};
+        Results["dxMode"]=mode;
+    }
     public DateTimeOffset Started {get;set;}=DateTimeOffset.UtcNow;
     public DateTimeOffset? Finished {get;set;}
     public string Severity {get;private set;}="incomplete";

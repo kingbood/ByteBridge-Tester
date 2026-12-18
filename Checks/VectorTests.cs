@@ -76,7 +76,7 @@ static class VectorTests {
         Require(r.Results["cpuVectorErrors"]==0&&r.Results["sha256MiBs"]>0&&
             r.Results["cpuIntegerChecks"]==16*r.Passes,"legacy counter semantics");
 
-        Require(CpuProfiles.MaxThreads==Math.Clamp(Environment.ProcessorCount-1,1,32)&&
+        Require(CpuProfiles.MaxThreads==Math.Clamp(Environment.ProcessorCount,1,32)&&
             r.Results["workers"]==CpuProfiles.MaxThreads,"default CPU parallelism");
         Require(CpuProfiles.Supported(null)&&CpuProfiles.Supported("auto"),"both automatic selections");
         static Plan Custom(string profile,int threads=1)=>

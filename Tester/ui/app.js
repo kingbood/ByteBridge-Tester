@@ -246,13 +246,13 @@ function visuals(device=null,example=null){
  finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{if(ticket===visualTicket)loader.hidden=true}))}
 }
 const modeLabels=['','Слабый','Стандартный','Интенсивный']
-const modeRanges=[null,[40,60],[70,85],[90,95]]
+const modeRanges=[null,[40,60],[70,85],[90,100]]
 const modeTargets=modeRanges.map(range=>range?range.join('–')+'%':'')
 let renderWidth=640,gpuMode=1,probing=false,level=0
 function setup(k,preferred=null,keepSeries=false) {
  componentClock.stop()
  if(!keepSeries)resetSeries()
- probing=false;renderWidth=640;gpuMode=k==='gpu'&&conf.suggestedMode===3?3:1;gpuStats={}
+ probing=false;renderWidth=640;gpuMode=1;gpuStats={}
  kind=k;state='idle';result=null;device={};samples=[];idx=0;transfer='';write=false
  const p=profiles[k],seller=conf.buyer?conf.sellerPlan:null
  clockSec=0
@@ -295,7 +295,7 @@ function updateHud(live,s){
  const used=v.gpuUsedMiB,total=v.gpuTotalMiB
  $('gpuTime').textContent=(demo?'ДЕМО · ':'')+'GPU  /  '+time(Math.max(clockSec,s.sec))
  $('gpuReadings').innerHTML='<div class="hudId">D3D11 · '+renderWidth+' × '+(renderWidth*9/16)+''+(id?' · '+id[1]+'-'+id[2]:'')+'</div>'+
- (dx&&!demo?'<div>'+modeLabels[gpuMode]+' · '+(v.dxCooling?'Снижаем нагрузку':modeTargets[gpuMode])+'</div>':'')+
+ (dx&&!demo?'<div>'+(gpuMode===3?'Авто':'Ограничение')+' · '+(v.dxCooling?'Снижаем нагрузку':modeTargets[gpuMode])+'</div>':'')+
  (dx?'<div class="hudFps"><strong>'+unit(v.sceneFps)+'</strong> FPS · '+unit(v.sceneMs,' мс')+'</div><div>Мин '+unit(v.sceneMin)+' · Макс '+unit(v.sceneMax)+' · Сред '+unit(v.sceneAvg)+'</div><div>'+unit(v.sceneFrames,' кадров')+' · '+unit(v.dxFrames,' пар')+' · '+time(v.sceneElapsed||0)+'</div>':
  '<div>'+(v.sceneFrames?unit(v.sceneAvg,' FPS в среднем')+' · '+unit(v.sceneFrames,' кадров'):'FPS появится на этапе 3D')+'</div>')+
  row('GPU',s.temp,v.stopC||100,' °C','#ffab60',n(v.stopC)?' / '+v.stopC:'')+row('Hotspot',s.hotspot,v.hotspotStopC||100,' °C','#ff8262',n(v.hotspotStopC)&&n(s.hotspot)?' / '+v.hotspotStopC:'')+row('Нагрузка',s.load,100,'%','#65baff')+
@@ -424,10 +424,7 @@ function gpuSettings(){
  return `<section class="gpuPlan"><b>Нагрузка на видеокарту</b>
  <div>${level?'':'<label>Весь цикл<select id="gpuMinutes">'+[1200,1800].map(t=>'<option value="'+t+'" '+(t===seconds?'selected':'')+'>'+t/60+' мин</option>').join('')+'</select></label>'}
  <label>Разрешение DirectX 11<select id="gpuSize">${widths.map(w=>'<option value="'+w+'" '+(w===renderWidth?'selected':'')+'>'+w+' × '+w*9/16+(w===3840?' · 4K':'')+'</option>').join('')}</select></label></div>
- <fieldset class="gpuModes"><legend>Целевая загрузка в DirectX 11</legend>
- ${[1,2,3].map(i=>`<label><input type="radio" name="gpuMode" value="${i}" ${gpuMode===i?'checked':''}><span>${modeLabels[i]}<strong>${modeTargets[i]}</strong></span></label>`).join('')}
- </fieldset>
- <p id="modeHint" aria-live="polite"></p>
+ <p id="modeHint">Автоматический стресс-тест · до 100%. Тестер проверит датчики и плавно увеличит нагрузку. Если нет показаний загрузки, Hotspot или температуры видеопамяти, нагрузка будет ограничена.</p>
  <output aria-live="polite" id="gpuHint"></output>
  <p>При нагреве нагрузка снижается автоматически. Фактическая загрузка может отличаться от цели. При полосах или мерцании нажмите Esc.</p></section>`
 }
@@ -447,7 +444,7 @@ function consent(){
    mb:'Соберём сведения BIOS и список контроллеров. Для проверки разъёмов нужны внешние устройства.',
    gpu:'Сверим 12 шаблонов в выделенном буфере VRAM до и после прогрева. Сравним результаты FP32 и целочисленных вычислений OpenCL, затем пары кадров DirectX 11. При перегреве или потере основного датчика нагрузка прекратится.',
    ram:'Проверим выделенный буфер по 12 шаблонам. Без датчика CPU возможна только малая выборка с неполным итогом. В Windows нельзя проверить всю ОЗУ или найти неисправную планку по отдельности.',
-   cpu:'Постепенно увеличим нагрузку. Сверим FP32, FP64, целые числа и SHA-256. При достаточном запасе по температуре добавим FPU и доступные инструкции AVX, AVX2 и AVX-512F. При перегреве или потере основного датчика нагрузка прекратится.'
+   cpu:'Постепенно увеличим нагрузку до 100%, если позволит охлаждение. При нагреве снизим её и плавно восстановим после остывания. Сверим FP32, FP64, целые числа и SHA-256. При достаточном запасе по температуре добавим FPU и доступные инструкции AVX, AVX2 и AVX-512F. При перегреве или потере основного датчика нагрузка прекратится.'
  }[kind]||(level?'Сначала прочитаем SMART. Если диск уже сбоит, откажитесь от нагрузки.':extended()?'Последовательное чтение без записи. По истечении часа остановимся, даже если прочитана только часть диска. Доля покрытия будет в отчёте.':'Сначала прочитаем SMART, затем проверим скорость чтения выборки секторов.')
  if(conf.buyer&&(kind==='gpu'&&!conf.sellerPlan||conf.sellerPlan?.kind&&conf.sellerPlan.kind!==kind||!Number.isFinite(seconds)||level&&levelTimes()?.[level-1]!==seconds))
    return modal('Нет параметров продавца','<p>Обновите страницу заказа и запустите сверку заново. Исходные параметры не удалось подтвердить.</p>',[['Закрыть',null]])
@@ -460,7 +457,7 @@ function consent(){
  <label><input type="checkbox" id="allowTest">Согласен на диагностику и сбор указанных данных</label>
  ${conf.pages?'<label><input type="checkbox" id="allowSend">Вернуть сводку проверки в '+target+' № '+esc(conf.listing)+' через '+esc(conf.origin)+'</label><p>Оставьте исходную вкладку открытой. Если результат не появился, вставьте в неё ссылку из тестера. Сводка включает модель, результаты, поминутные максимумы температуры и хеш идентификатора детали, если он доступен. Серийный номер не передаётся. Файл установки содержит одноразовый ключ, не пересылайте его.</p>':conf.online?'<label><input type="checkbox" id="allowSend">Передать отчёт и хеш идентификатора устройства, если доступен. '+target+' № '+esc(conf.listing)+' на '+esc(conf.origin)+'</label>':'<p>Проверка локальная. Данные не отправляются.</p>'}
  ${conf.live?'<p>Во время теста сервер получает контрольные замеры. При отмене они останутся на сервере без итогового отчёта. Назначение задания и получатель заданы сервером.</p>':''}`,[['Отмена',null,'secondary'],['Запустить',()=>{if(!approved())return false
-   if(kind==='gpu'&&!conf.buyer){if($('gpuMinutes'))seconds=+$('gpuMinutes').value;renderWidth=+$('gpuSize').value;gpuMode=+document.querySelector('input[name=gpuMode]:checked').value}
+   if(kind==='gpu'&&!conf.buyer){if($('gpuMinutes'))seconds=+$('gpuMinutes').value;renderWidth=+$('gpuSize').value}
    start()}]])
  const approved=()=>$('allowTest').checked&&(!conf.online||$('allowSend').checked)&&(!sequential()||$('allowExtended').checked)
  const refresh=()=>$('dialogActions').lastChild.disabled=!approved()
@@ -483,12 +480,10 @@ function consent(){
  if(kind==='gpu'&&!conf.buyer){
    const hint=()=>{
      const w=+$('gpuSize').value,t=$('gpuMinutes')?+$('gpuMinutes').value:seconds
-     const mode=+document.querySelector('input[name=gpuMode]:checked').value
-     setText('modeHint',['','Для ноутбуков и первого запуска.','Для видеокарт с исправным охлаждением и датчиком загрузки.','Повышенная нагрузка. Для ноутбука начните с режима «Слабый». Нужны показания загрузки, Hotspot и температуры видеопамяти. Без них тест не запустится.'][mode])
      setText('gpuHint','Память '+lengthText(t/10)+' · Вычисления '+lengthText(t/5)+' · DirectX 11 '+lengthText(t/2)+' · Горячая память '+lengthText(t/10)+' · Скорость '+lengthText(t/10)+'. '+(w>=2560?'Высокая нагрузка. Для слабых карт выберите 640 × 360.':'Разрешение монитора не изменится.'))
      resetApproval()
    }
-   for(const option of document.querySelectorAll('input[name=gpuMode]'))option.onchange=hint
+
    if($('gpuMinutes'))$('gpuMinutes').onchange=hint
    $('gpuSize').onchange=hint;hint()
  }
@@ -727,13 +722,14 @@ function gpuEvidence(r){
 function directXLoadSummary(r){
  const {dxLoad,dxMode,dxCoolingSamples}=r.results||{}
  if(r.plan?.dxProbe||!Number.isInteger(dxMode)||!modeRanges[dxMode]||!Number.isFinite(dxLoad)||dxLoad<0||dxLoad>100)return ''
- const [low,high]=modeRanges[dxMode]
+ const legacy=dxMode===3&&r.results.dxAdaptive!==1
+ const [low,high]=legacy?[90,95]:modeRanges[dxMode]
  const status=dxLoad<low?' · ниже цели':dxLoad>high?' · выше цели':''
  let note=dxCoolingSamples>0?'При нагреве тестер временно снижал нагрузку. ':''
  if(dxLoad<low&&r.state==='completed'){
    note+='Пока процессор читает и сравнивает кадры, видеокарта может ждать. Низкая загрузка сама по себе не указывает на неисправность.'
  }
- return '<p><b>Средняя загрузка GPU на этапе DirectX 11</b><br>'+display(dxLoad)+'% при цели '+modeTargets[dxMode]+status+(note?'<br>'+note:'')+'</p>'
+ return '<p><b>Средняя загрузка GPU на этапе DirectX 11</b><br>'+display(dxLoad)+'% при цели '+(legacy?'90–95%':modeTargets[dxMode])+status+(note?'<br>'+note:'')+'</p>'
 }
 function report(){
  const r=result
@@ -1018,6 +1014,10 @@ function receive(m){
    componentClock.stop()
    modal('Выберите устройство','<p>Обнаружено несколько устройств этой категории.</p>'+m.names.map((n,i)=>`<button class="choice" data-idx="${i}">${esc(n)}</button>`).join(''),[],cancel)
    $('content').querySelectorAll('button').forEach(b=>b.onclick=()=>{send('choose',{index:+b.dataset.idx});dialog.close()})
+   break
+  case 'gpuSelected':
+   gpuMode=m.mode
+   if(m.mode<3)setText('model',(device.model||'GPU')+' · нагрузка ограничена по показаниям датчиков')
    break
   case 'identified':if(!demo&&!probing&&state==='running')componentClock.sync(0);device=m;visuals(m);setText('model',m.model||profiles[kind][2]);break
   case 'phase':idx=phaseIndex(m.phase);render();break

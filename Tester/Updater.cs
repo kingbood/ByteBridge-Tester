@@ -106,18 +106,6 @@ sealed partial class MainForm {
     bool booting=true,checking,activating;
     TaskCompletionSource<bool>? choice;
     string? updateStatus;
-    static int SuggestGpuMode(){
-        // Local Windows inventory only. Do not initialize a GPU driver or run
-        // a workload before the user has seen and confirmed the settings.
-        try{
-            using var query=new System.Management.ManagementObjectSearcher("SELECT Name FROM Win32_VideoController");
-            using var devices=query.Get();
-            var names=new List<string>();
-            foreach(System.Management.ManagementObject device in devices)
-                using(device)names.Add(device["Name"]?.ToString()??"");
-            return RenderControl.Suggest(names);
-        }catch{return 1;}
-    }
     async Task Begin(){
         bool candidate=Slots.Candidate;
         if(!Slots.Portable&&!Slots.Acknowledge()){Close();return;}
@@ -128,11 +116,6 @@ sealed partial class MainForm {
         if(IsDisposed)return;
         if(launch.Ticket!=null)assignment=await bridge.Claim(launch.Ticket);
         var formFactor=LocalOnly && launch.Notebook==null?Task.Run(DetectNotebook):Task.FromResult(false);
-        int suggestedMode=1;
-        if((assignment?.Kind??launch.Local) is null or "gpu"){
-            try{suggestedMode=await Task.Run(SuggestGpuMode).WaitAsync(TimeSpan.FromSeconds(2));}
-            catch(TimeoutException){}
-        }
         bool notebookDetected=false;
         try{notebookDetected=await formFactor.WaitAsync(TimeSpan.FromSeconds(2));}
         catch(Exception){/* Optional identification must not block startup. */}
@@ -141,7 +124,7 @@ sealed partial class MainForm {
         booting=false;
         if(!restoredDraft&&(launch.Pages??launch.Notebook) is {Buyer:false} draft)connection=ConnectTab(draft);
         else if(launch.Pages is {Buyer:true} order)connection=ConnectTab(order);
-        Send(new{type="init",resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,suggestedMode,portable=Slots.Portable,updateStatus,build=Slots.Current,automatic=Slots.Auto,
+        Send(new{type="init",resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,updateStatus,build=Slots.Current,automatic=Slots.Auto,
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
             origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,
