@@ -193,7 +193,7 @@ sealed partial class MainForm : Form {
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mdsched.exe")){UseShellExecute=true})?.Dispose();
                     break;
                 case "laptopInfo" when LocalOnly&&initialized&&!busy&&!checking&&!booting:
-                    Send(new{type="laptopInfo",info=await Task.Run(ReadLaptop)});
+                    Send(new{type="laptopInfo",info=await Task.Run(()=>ReadLaptop(true))});
                     break;
                 case "laptop" when LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
                     await StartLaptop(m);

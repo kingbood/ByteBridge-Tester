@@ -23,7 +23,31 @@ sealed partial class MainForm {
         var charge=SystemInformation.PowerStatus.BatteryChargeStatus;
         return Laptop.IsNotebook(type,chassis,charge!=BatteryChargeStatus.Unknown&&!charge.HasFlag(BatteryChargeStatus.NoSystemBattery));
     }
-    static object ReadLaptop(){
+    // Match EDID to an internal panel, never to an external monitor on the desk.
+    static object? InternalDisplay(){
+        try{
+            using var connections=new ManagementObjectSearcher(@"root\wmi","SELECT InstanceName,VideoOutputTechnology FROM WmiMonitorConnectionParams WHERE Active=TRUE");
+            connections.Options.Timeout=TimeSpan.FromSeconds(2);
+            using var rows=connections.Get();
+            var internalIds=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(ManagementObject row in rows)using(row){
+                if(Convert.ToInt64(row["VideoOutputTechnology"]) is 6 or 11 or 13 or 2147483648L or -2147483648L
+                    && row["InstanceName"] is string key)internalIds.Add(key);
+            }
+            if(internalIds.Count==0)return null;
+            using var sizes=new ManagementObjectSearcher(@"root\wmi","SELECT InstanceName,MaxHorizontalImageSize,MaxVerticalImageSize FROM WmiMonitorBasicDisplayParams WHERE Active=TRUE");
+            sizes.Options.Timeout=TimeSpan.FromSeconds(2);
+            using var panels=sizes.Get();
+            foreach(ManagementObject row in panels)using(row){
+                if(row["InstanceName"] is not string key||!internalIds.Contains(key))continue;
+                double w=Convert.ToDouble(row["MaxHorizontalImageSize"]),h=Convert.ToDouble(row["MaxVerticalImageSize"]);
+                double diagonal=Math.Sqrt(w*w+h*h)/2.54;
+                if(diagonal is >=9 and <=21 && w/h is >=1.2 and <=2.2)return new{diagonal,ratio=w/h};
+            }
+        }catch{/* Optional metadata for preview only. */}
+        return null;
+    }
+    static object ReadLaptop(bool preview=false){
         string Field(string scope,string table,string key){
             try{
                 using var query=new ManagementObjectSearcher(scope,"SELECT "+key+" FROM "+table);
@@ -68,6 +92,8 @@ sealed partial class MainForm {
             foreach(ManagementObject row in rows)using(row)types.Add(row["MediaType"]?.ToString()??"");
             if(types.Contains("3"))disk=types.Contains("4")?"both":"hdd";
         }catch{}
+        if(preview)return new{maker,model,family,batteries,online=OnAC(),disk,display=InternalDisplay(),
+            gpu=Field(cim,"Win32_VideoController","Name")};
         return new{maker,model,family,batteries,online=OnAC(),disk};
     }
     async Task ReturnLaptop(PagesJob job,JsonElement result){
@@ -91,7 +117,7 @@ sealed partial class MainForm {
         try{
             watchdog.Start();
             if(!await DrainInspector())throw new Stop("Закройте мониторинг и повторите запуск.");
-            var info=await Task.Run(ReadLaptop);
+            var info=await Task.Run(()=>ReadLaptop());
             for(int i=0;i<plans.Length;i++){
                 cancel.Token.ThrowIfCancellationRequested();
                 if(!OnAC())throw new Stop("Питание от сети недоступно.");

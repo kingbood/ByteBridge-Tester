@@ -4,13 +4,8 @@ import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeomet
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import models from './laptops.json'
 
-const clean=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'')
-function identify({maker,model,family}){
- const vendor=clean(maker),codes=[clean(model),clean(family)]
- const hits=models.filter(p=>(vendor.includes(p.maker)||p.maker==='hp'&&vendor.includes('hewlettpackard'))&&
-  codes.some(c=>c===clean(p.name)||c===p.maker+clean(p.name)||p.aliases.some(a=>p.maker==='lenovo'?c.startsWith(a):c.includes(a))))
- return hits.length===1?hits[0]:null
-}
+import {selectBody} from './notebook-match.js'
+const identify=info=>selectBody(models,info)
 const palette={ink:0x282931,alu:0xc2c6cd,frost:0xe9ebf2,graphite:0x464954,carbon:0x202129,navy:0x465573,sky:0x92a6ba,slate:0x656a74,charcoal:0x4c4a4b,silver:0xc2c6cd,white:0xe1e5ef,black:0x282932,blue:0x495975,gray:0x626671}
 function build(p){
  const [w,d,h]=p.size,[span,hinge,offset,pad,side,rear]=p.shape,has=f=>p.features.includes(f)
