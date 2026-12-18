@@ -173,7 +173,7 @@ sealed partial class MainForm {
                         waiting=true;
                         Send(new{type="gpuPick",kind=plan.Kind,names=m.GetProperty("names")});
                         break;
-                    case "cpuUnavailable" when disk==null:throw new MissingCpuTemperature(m.TryGetProperty("pawn",out var driver)&&driver.ValueKind is JsonValueKind.True or JsonValueKind.False?driver.GetBoolean():null,m.TryGetProperty("sensor",out var channel)?channel.GetString():null);
+                    case "cpuUnavailable" when disk==null:throw new MissingCpuTemperature(m.TryGetProperty("pawn",out var driver)&&driver.ValueKind is JsonValueKind.True or JsonValueKind.False?driver.GetBoolean():null,m.TryGetProperty("sensor",out var channel)?channel.GetString():null,m.TryGetProperty("firmware",out var zones)?zones.Clone():null);
                     case "problem":throw new Stop(m.GetProperty("reason").GetString()??"Нет показаний GPU.");
                     case "diskReady" when disk!=null:
                         string? drive=m.GetProperty("key").GetString();
@@ -212,7 +212,7 @@ sealed partial class MainForm {
             Send(new{type="laptopInfo",info=await Task.Run(()=>ReadLaptop(true)),cycle=RestoreCycle()});
             await ProbeNotebookDevice(null,previewCancel.Token);
         }catch(MissingCpuTemperature e) when(!previewCancel.IsCancellationRequested){
-            SensorHelp(e.Pawn,e.Sensor);
+            SensorHelp(e.Pawn,e.Sensor,e.Firmware);
         }catch(Exception e){
             if(!IsDisposed)Send(new{type="gpuModes",reason=previewCancel.IsCancellationRequested?"Проверка датчиков отменена.":e is Stop?e.Message:"Не удалось прочитать датчики GPU. Повторите проверку."});
         }finally{scenarioCancel=null;busy=false;}
@@ -251,7 +251,7 @@ sealed partial class MainForm {
             Send(new{type="cpuProbe"});
             try{await ProbeNotebookDevice(notebookGpuKey,cancel.Token,plans[^1].GpuMode);}
             catch(MissingCpuTemperature e) when(!cancel.IsCancellationRequested){
-                prompted=true;SensorHelp(e.Pawn,e.Sensor);
+                prompted=true;SensorHelp(e.Pawn,e.Sensor,e.Firmware);
                 return;
             }
             catch(Exception e){

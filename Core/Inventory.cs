@@ -212,6 +212,10 @@ public static class Inventory {
 
     // Windows Thermal Zone Information reports kelvins and, if available,
     // tenths of a kelvin. Its system timestamp is a UTC FILETIME.
+    // Firmware names are not evidence of die temperature. Never expose raw instance IDs.
+    public static bool ProcessorZoneLabel(string name)=>
+        System.Text.RegularExpressions.Regex.IsMatch(name,@"(?:^|[\\./])(?:CPU|PROCESSOR)[0-9]{0,2}(?:_[0-9]+)?\z",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     public static bool ZoneTimestampValid(long timestamp,long now)=>
         timestamp>0&&now>0&&timestamp-now<=TimeSpan.TicksPerSecond&&now-timestamp<=8*TimeSpan.TicksPerSecond;
     public static double? ZoneTemperature(ulong kelvin,ulong tenths,long timestamp,long now){

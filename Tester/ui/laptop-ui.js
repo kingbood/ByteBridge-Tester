@@ -16,6 +16,7 @@
  <p>Это ещё не значит, что ноутбук сломан. Без показаний датчика тестер не сможет вовремя заметить перегрев, поэтому полный тест пока не запустится.</p>
  <p id="nbAccessHelp" role="status" hidden></p>
  <button type="button" class="primary" id="nbAsAdmin" hidden>Перезапустить от имени администратора</button>
+ <p id="nbFirmware" hidden></p>
  <section id="nbPawnOffer" hidden>
  <p><strong>Драйвер PawnIO не найден.</strong> Он может помочь получить температуру процессора. Тестер скачает PawnIO 2.2.0 с GitHub разработчика и проверит подпись. Подтвердите установку в окне Windows.</p>
  <button type="button" class="primary" id="nbInstallPawn">Установить драйвер</button>
@@ -422,6 +423,10 @@
      range:'Температура вне допустимого диапазона. Дождитесь остывания ноутбука и проверьте охлаждение.'
     }
     setText('nbAccessHelp',access==='open'&&details[m.sensor]?'Доступ к PawnIO есть. '+details[m.sensor]:accessHelp[access]||accessHelp.unknown)
+    const zones=(Array.isArray(m.firmware)?m.firmware:[]).filter(z=>Number.isFinite(z?.celsius)&&z.celsius>0&&z.celsius<150)
+    const snapshot=zones.map((z,i)=>(z.cpuLabel?'Зона с меткой CPU':'Зона '+(i+1))+' · '+z.celsius.toLocaleString('ru-RU')+' °C')
+    $('nbFirmware').hidden=!Array.isArray(m.firmware)
+    setText('nbFirmware',snapshot.length?'BIOS/UEFI через ACPI при последнем опросе. '+snapshot.join(' / ')+'. Эти показания могут отличаться от температуры ядер и не используются для защиты от перегрева.':'Windows не передала подходящих показаний тепловых зон BIOS/UEFI через ACPI.')
     $('nbPawnOffer').hidden=access!=='missing'
     $('nbSensorSteps').hidden=$('nbMoreHelp').hidden=!['open','unknown'].includes(access)
     setText('nbPawnStatus','')

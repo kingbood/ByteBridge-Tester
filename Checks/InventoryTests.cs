@@ -78,6 +78,9 @@ static class InventoryTests {
         Inventory.Topology(topology,facts);
         Check(facts["Процессор · Классы ядер Windows"]=="класс 0 × 1 · класс 1 × 1","hybrid cores");
         long now=DateTime.UtcNow.ToFileTimeUtc();
+        Check(Inventory.ProcessorZoneLabel(@"ACPI\ThermalZone\CPUZ_0")==false,"opaque zone");
+        Check(Inventory.ProcessorZoneLabel(@"ACPI\ThermalZone\CPU0_0"),"CPU-labelled firmware zone");
+        Check(!Inventory.ProcessorZoneLabel("GPU0")&&!Inventory.ProcessorZoneLabel("CPU_FAN"),"unrelated zones");
         Check(Inventory.ZoneTemperature(315,3152,now,now)==42.05,"ACPI tenths kelvin");
         Check(Inventory.ZoneTemperature(315,0,now,now)==41.85,"ACPI whole kelvin");
         Check(Inventory.ZoneTemperature(315,3900,now,now)==null,"conflicting zones");

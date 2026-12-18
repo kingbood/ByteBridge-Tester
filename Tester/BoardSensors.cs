@@ -53,6 +53,16 @@ internal sealed class BoardSensors {
         return sensors.Current();
     }
 
+    // Bound the optional fallback to the worker. No ACPI value enters ProcessorMonitor.
+    internal static object[] FirmwareTemperatures(){
+        var sensors=new BoardSensors();
+        long deadline=Environment.TickCount64+1800;
+        var job=Task.Run(()=>sensors.Refresh(deadline,true));
+        try{job.Wait(1800);}catch(AggregateException){return [];}
+        return sensors.Current().Where(r=>r.Unit=="°C").OrderByDescending(r=>r.Label.StartsWith("CPU · "))
+            .Take(8).Select(r=>(object)new{cpuLabel=r.Label.StartsWith("CPU · "),celsius=Math.Round(r.Value,1)}).ToArray();
+    }
+
     BoardReading[] Current(){
         long now=DateTime.UtcNow.ToFileTimeUtc();
         var rows=new List<BoardReading>();
@@ -72,9 +82,10 @@ internal sealed class BoardSensors {
         return rows.ToArray();
     }
 
-    void Refresh(long deadline){
+    void Refresh(long deadline,bool firmwareOnly=false){
         bool zones=false,libre=false;
         foreach(var p in providers){
+            if(firmwareOnly&&p.Kind is not (Source.Acpi or Source.Zones))continue;
             long now=Environment.TickCount64;
             if(now>=deadline)return;
             if(now<p.RetryAt||(p.Kind==Source.Acpi&&zones)||(p.Kind==Source.Open&&libre))continue;
@@ -118,6 +129,7 @@ internal sealed class BoardSensors {
                 provider.Keys.Add(key,index=provider.Keys.Count+1);
             }
             // Instance names and device IDs may identify the PC. Never emit them.
+            if((provider.Kind is Source.Zones or Source.Acpi)&&Inventory.ProcessorZoneLabel(key))label="CPU · зона "+index;
             if(label.Length==0)label=(unit switch {"°C"=>"Зона","В"=>"Напряжение",_=>"Вентилятор"})+" "+index;
             bool timed=timestamp>0;
             string source=timed?provider.Name:provider.Name+" · WMI · справочно";
