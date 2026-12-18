@@ -447,7 +447,7 @@
  for(const [key,[name,help]] of Object.entries(checks)){
   const select=$('nb-'+key)
   const button=document.createElement('button')
-  button.type='button';button.className='secondary';button.textContent=name+' ↗'
+  button.type='button';button.className='secondary';button.textContent=name
   button.setAttribute('aria-label','Проверить — '+name)
   select.setAttribute('aria-label',name)
   select.parentElement.firstElementChild.replaceWith(button)
