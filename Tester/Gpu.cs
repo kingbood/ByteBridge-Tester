@@ -143,7 +143,7 @@ internal sealed partial class Worker {
                 void Observe(Sample sample,bool start){
                     if(processor==null)return;
                     var cpu=processor.Read();
-                    if(cpu.Temp==null)throw new Stop("Температура CPU недоступна. Проверьте датчики процессора в LibreHardwareMonitor до начала теста.");
+                    if(cpu.Temp==null)throw new MissingCpuTemperature();
                     if(!processor.HasMargin)
                         Guard.Check(cpu,60,start);
                     NotebookGuard.Check(cpu,sample,limits,paired,start,previousCpu,previousGpu);

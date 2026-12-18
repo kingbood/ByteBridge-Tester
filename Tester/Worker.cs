@@ -52,7 +52,7 @@ internal sealed partial class Worker(Report r) {
             line=parts[2];
         }
         if(JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()||((probe||pin!=null)&&plan.Kind is not ("gpu" or "ssd" or "hdd"))) return;
-        if(preflight&&(plan.Kind!="gpu"||pin?.Length!=64||plan!=Laptop.Plans(1,"ssd")[^1]))return;
+        if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||plan!=Laptop.Plans(1,"ssd")[^1]))return;
         using Mutex single=new(false,@"Local\ByteBridge.Tester.Stress.v2");
         try { if(!single.WaitOne(0)) throw new Stop("Другая проверка уже идёт."); }
         catch(AbandonedMutexException) { }
@@ -73,6 +73,8 @@ internal sealed partial class Worker(Report r) {
             SystemIncidents.Review(report);
             if(plan.DxProbe) report.Finish("diagnostic","Три пары кадров совпали и прошли проверку правил. Длительная нагрузка и проверка видеопамяти не выполнялись. Оценка и паспорт не выдаются.");
             else report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
+        } catch(MissingCpuTemperature e) when(preflight){
+            Send(new{type="cpuUnavailable",reason=e.Message,pawn=new Worker(report).PawnStatus()});return;
         } catch(Stop e) {report.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
         catch(DllNotFoundException) {report.Finish("incomplete","Нет необходимой библиотеки драйвера. Для GPU требуется OpenCL.");}
         catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}

@@ -206,6 +206,14 @@ sealed partial class MainForm : Form {
                 case "compareNotebook" when LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting&&launch.Notebook is {Buyer:true} bound:
                     await CompareNotebook(bound);
                     break;
+                case "surveyNotebook" when launch.Notebook?.Buyer!=true&&LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
+                    await SurveyNotebook(Laptop.ReadChecks(m.GetProperty("manual")),m.TryGetProperty("missing",out var absent)&&absent.ValueKind==JsonValueKind.True);
+                    break;
+                case "saveSurvey" when LocalOnly&&!busy&&surveyText!=null:
+                    using(var file=new SaveFileDialog{FileName=$"ByteBridge-Inspection-{DateTime.Now:yyyyMMdd-HHmmss}.txt",Filter="Текст|*.txt",OverwritePrompt=true}){
+                        if(file.ShowDialog(this)==DialogResult.OK)await File.WriteAllTextAsync(file.FileName,surveyText,Encoding.UTF8);
+                    }
+                    break;
                 case "laptop" when launch.Notebook?.Buyer!=true&&LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
                     await StartLaptop(m);
                     break;

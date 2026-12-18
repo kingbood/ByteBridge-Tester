@@ -10,7 +10,14 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbChecks,.nbReadings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px;margin:14px 0}
 .nbReadings .card{padding:14px 20px}
 .nbReadings strong{display:block;color:var(--ink);font-size:20px;margin-top:4px}
-#nbChecks label,.nbOptions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.nbOptions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#nbChecks label{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--line);border-radius:12px}
+#nbChecks label span{padding-left:6px}
+#nbChecks select{max-width:100%;margin:0}
+#nbSurveyResult{margin-block:18px;scroll-margin-top:72px}
+#nbSurveyText{font:inherit;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}
+#nbSurveyNote{font-size:12px;color:var(--muted);line-height:1.4}
+@media(max-width:670px){#nb #nbChecks{grid-template-columns:1fr}}
 #nbSetup p,#nbPower,.nbOptions,.nbReadings,#nbSetup small{color:var(--muted);font-size:13px}
 #nbSetup p{margin:14px 0}
 #nbSetup input{accent-color:var(--blue)}
@@ -41,3 +48,9 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbInspect meter{height:28px}
 #nbInspect .nbFill{position:fixed;inset:0;width:100vw;height:100vh;z-index:10;border-radius:0;border:0;outline:none}
 #nbChecks button{font-size:13px;padding:6px 9px}
+#nbCpuHelp{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:18px;width:min(560px,92vw);max-height:90vh;padding:24px;line-height:1.55}
+#nbCpuHelp::backdrop{background:#0009}
+#nbCpuHelp :is(li,p){margin-block:12px}
+#nbCpuHelp ol{padding-left:22px}
+#nbCpuHelp div{display:grid;gap:8px}
+#nbMoreHelp summary{cursor:pointer;font-weight:600}

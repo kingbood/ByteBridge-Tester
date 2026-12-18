@@ -156,7 +156,7 @@ sealed partial class MainForm {
         try{
             job.Assign(p);
             var plan=disk??Laptop.Plans(1,"ssd")[^1];
-            var command=selected==0?"probe":paired?"paired":"preflight";
+            var command=disk!=null?"probe":paired?"paired":"preflight";
             p.StandardInput.WriteLine($"{command}:{pin}:{Wire.Json(plan)}");
             while(true){
                 var line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:45),cancel);
@@ -168,6 +168,7 @@ sealed partial class MainForm {
                         waiting=true;
                         Send(new{type="gpuPick",kind=plan.Kind,names=m.GetProperty("names")});
                         break;
+                    case "cpuUnavailable" when disk==null:throw new MissingCpuTemperature(m.TryGetProperty("pawn",out var driver)&&driver.ValueKind is JsonValueKind.True or JsonValueKind.False?driver.GetBoolean():null);
                     case "problem":throw new Stop(m.GetProperty("reason").GetString()??"Нет показаний GPU.");
                     case "diskReady" when disk!=null:
                         string? drive=m.GetProperty("key").GetString();
@@ -204,6 +205,8 @@ sealed partial class MainForm {
             if(!await DrainInspector())throw new Stop("Закройте мониторинг и повторите запуск.");
             Send(new{type="laptopInfo",info=await Task.Run(()=>ReadLaptop(true)),cycle=RestoreCycle()});
             await ProbeNotebookDevice(null,previewCancel.Token);
+        }catch(MissingCpuTemperature e) when(!previewCancel.IsCancellationRequested){
+            Send(new{type="cpuUnavailable",pawn=e.Pawn});
         }catch(Exception e){
             if(!IsDisposed)Send(new{type="gpuModes",reason=previewCancel.IsCancellationRequested?"Проверка датчиков отменена.":e is Stop?e.Message:"Не удалось прочитать датчики GPU. Повторите проверку."});
         }finally{scenarioCancel=null;busy=false;}
@@ -228,13 +231,11 @@ sealed partial class MainForm {
         busy=true;scenarioCancel=cancel;laptopFile=null;saved=null;archiveRequested=false;
         notebookArchive=null;
         var archive=launch.Notebook==null&&!Slots.Portable&&request.TryGetProperty("archive",out var opt)&&opt.ValueKind==JsonValueKind.True;
-        if(!resume){
-            if(progressNotebook!=null)ProgressStore.Clear(progressNotebook.StageKey);
-            progressNotebook=null;ProgressStore.Clear(Scope("laptop"));}
         var target=prior!=null?prior.Target:launch.Notebook??(archive?PagesJob.ForNotebookHistory():null);
         archive=target?.History==true;
         long started=prior?.Started??DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        string phase="GPU";
+        string phase="Датчики CPU и GPU";
+        bool prompted=false;
         string reason="";
         try{
             watchdog.Start();
@@ -243,6 +244,10 @@ sealed partial class MainForm {
             bool paired=!resume&&request.TryGetProperty("paired",out var pairFlag)&&pairFlag.ValueKind==JsonValueKind.True;
             Send(new{type="cpuProbe"});
             try{await ProbeNotebookDevice(notebookGpuKey,cancel.Token,plans[^1].GpuMode);}
+            catch(MissingCpuTemperature e) when(!cancel.IsCancellationRequested){
+                prompted=true;Send(new{type="cpuUnavailable",pawn=e.Pawn});
+                return;
+            }
             catch(Exception e){
                 if(!cancel.IsCancellationRequested)
                     Send(new{type="gpuModes",reason=e is Stop?e.Message:"Повторите проверку датчиков GPU."});
@@ -258,6 +263,9 @@ sealed partial class MainForm {
             }
             if(prior!=null&&!prior.Matches(plans,notebookGpuKey,identity,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
                 throw new Stop("Изменились данные ноутбука. Отчёт не привязан.");
+            if(!resume){
+                if(progressNotebook!=null)ProgressStore.Clear(progressNotebook.StageKey);
+                progressNotebook=null;ProgressStore.Clear(Scope("laptop"));}
             var cycle=progressNotebook=prior??new LaptopProgress(plans,notebookGpuKey, target,identity,started);
             string oldKey=cycle.StageKey;
             cycle.SelectMode(plans[^1].GpuMode);
@@ -333,7 +341,7 @@ sealed partial class MainForm {
             reason=phase+" · "+(unplugged?"Отключено питание от сети.":cancel.IsCancellationRequested?"Проверка отменена.":e is Stop?e.Message:"Проверка прервана. "+e.GetType().Name);
         }finally{
             watchdog.Stop();StopWorker();saved=null;scenarioCancel=null;busy=false;
-            if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,resumeIndex=progressNotebook?.Next,at=StageSeconds(progressNotebook),mode=progressNotebook?.Current?.GpuMode});
+            if(!prompted&&!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,resumeIndex=progressNotebook?.Next,at=StageSeconds(progressNotebook),mode=progressNotebook?.Current?.GpuMode});
             if(notebookArchive!=null&&laptopFile.HasValue)_=SaveToHistory(laptopFile.Value,notebookArchive);
         }
     }
