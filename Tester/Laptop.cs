@@ -130,7 +130,9 @@ sealed partial class MainForm {
             if(b==null)return null;
             progressNotebook=LaptopProgress.Open(b,launch.Notebook,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             if(progressNotebook==null)return null;
-            return new{index=progressNotebook.Next,level=b.Plans[0].Level,mode=b.Plans[^1].GpuMode,
+            var at=StageSeconds(progressNotebook);
+            if(progressNotebook.Next==0&&at==0){progressNotebook=null;return null;}
+            return new{at,index=progressNotebook.Next,level=b.Plans[0].Level,mode=b.Plans[^1].GpuMode,
                 disk=b.Plans.Length==6?"both":b.Plans[1].Kind,manual=b.Manual,archive=b.History};
         }catch{return null;}
     }
@@ -211,7 +213,9 @@ sealed partial class MainForm {
         busy=true;scenarioCancel=cancel;laptopFile=null;saved=null;archiveRequested=false;
         notebookArchive=null;
         var archive=launch.Notebook==null&&!Slots.Portable&&request.TryGetProperty("archive",out var opt)&&opt.ValueKind==JsonValueKind.True;
-        if(!resume){progressNotebook=null;ProgressStore.Clear(Scope("laptop"));}
+        if(!resume){
+            if(progressNotebook!=null)ProgressStore.Clear(progressNotebook.StageKey);
+            progressNotebook=null;ProgressStore.Clear(Scope("laptop"));}
         var target=prior!=null?prior.Target:launch.Notebook??(archive?PagesJob.ForNotebookHistory():null);
         archive=target?.History==true;
         long started=prior?.Started??DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -238,12 +242,18 @@ sealed partial class MainForm {
             if(prior!=null&&!prior.Matches(plans,notebookGpuKey,identity,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
                 throw new Stop("Изменились данные ноутбука. Отчёт не привязан.");
             var cycle=progressNotebook=prior??new LaptopProgress(plans,notebookGpuKey, target,identity,started);
+            string oldKey=cycle.StageKey;
             cycle.SelectMode(plans[^1].GpuMode);
+            if(oldKey!=cycle.StageKey)ProgressStore.Clear(oldKey);
             foreach(var disk in plans.Where(p=>p.Kind is "ssd" or "hdd")){
                 phase=disk.Kind.ToUpperInvariant();
                 Send(new{type="diskProbe",kind=disk.Kind});
                 cycle.Disks[disk.Kind]=await ProbeNotebookDevice(cycle.Disks.GetValueOrDefault(disk.Kind),cancel.Token,disk:disk);
             }
+            // Commit the envelope before starting even the first (board) worker.
+            if(OfflineProgress&&!ProgressStore.Write(Scope("laptop"),cycle.Capture(manual)))
+                Send(new{type="saveWarning"});
+            bool restartStage=request.TryGetProperty("restartStage",out var reset)&&reset.ValueKind==JsonValueKind.True;
             while(!cycle.Complete){
                 int i=cycle.Next;
                 var plan=plans[i];
@@ -257,8 +267,11 @@ sealed partial class MainForm {
                 if(!OnAC())throw new Stop("Отключено питание от сети.");
                 if(!plan.Valid())throw new Stop("Неизвестный профиль.");
                 saved=null;
-                Send(new{type="laptopStep",index=i,plan});
-                await Run(plan,true);
+                var key=cycle.StageKey;
+                if(restartStage){ProgressStore.Clear(key);restartStage=false;}
+                double at=StageSeconds(cycle);
+                Send(new{type="laptopStep",index=i,plan,at});
+                await Run(plan,true,at>0);
                 cancel.Token.ThrowIfCancellationRequested();
                 if(saved is not JsonElement report)throw new Stop("Нет отчёта этапа.");
                 if(!cycle.Accept(plan,report)){
@@ -266,8 +279,10 @@ sealed partial class MainForm {
                     throw new Stop(report.GetProperty("state").GetString()=="completed"||string.IsNullOrWhiteSpace(why)
                         ?"Проверку остановило предупреждение оборудования. Проверьте журнал диагностики.":why);
                 }
-                if(OfflineProgress&&!ProgressStore.Write(Scope("laptop"),cycle.Capture(manual)))
-                    Send(new{type="saveWarning"});
+                if(OfflineProgress){
+                    if(ProgressStore.Write(Scope("laptop"),cycle.Capture(manual)))ProgressStore.Clear(key);
+                    else Send(new{type="saveWarning"});
+                }
                 Send(new{type="laptopStage",stage=cycle.Stages[i]});
             }
             var stages=cycle.Stages;
@@ -294,7 +309,7 @@ sealed partial class MainForm {
             reason=phase+" · "+(unplugged?"Отключено питание от сети.":cancel.IsCancellationRequested?"Проверка отменена.":e is Stop?e.Message:"Проверка прервана. "+e.GetType().Name);
         }finally{
             watchdog.Stop();StopWorker();saved=null;scenarioCancel=null;busy=false;
-            if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,resumeIndex=progressNotebook?.Next});
+            if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,resumeIndex=progressNotebook?.Next,at=StageSeconds(progressNotebook),mode=progressNotebook?.Current?.GpuMode});
             if(notebookArchive!=null&&laptopFile.HasValue)_=SaveToHistory(laptopFile.Value,notebookArchive);
         }
     }

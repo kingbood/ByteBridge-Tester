@@ -34,7 +34,8 @@ internal sealed partial class Worker(Report r) {
         if(line is null)return;
         string? scope=null;
         bool resume=false;
-        if(line.StartsWith("progress:",StringComparison.Ordinal)){
+        bool cycle=line.StartsWith("cycle:",StringComparison.Ordinal);
+        if(cycle||line.StartsWith("progress:",StringComparison.Ordinal)){
             var args=line.Split(':',4);
             if(args.Length!=4||args[1].Length!=64)return;
             scope=args[1];resume=args[2]=="yes";line=args[3];
@@ -74,7 +75,7 @@ internal sealed partial class Worker(Report r) {
         catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}
         catch(Exception e) {report.Finish("incomplete","Проверка прервана · "+e.GetType().Name+" · "+e.HResult.ToString("X8"));}
         if(probe){Send(new{type="problem",reason=report.Reason});return;}
-        if(scope!=null&&(!resume||report.Resume!=null)&&(report.State=="completed"||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
+        if(scope!=null&&(!resume||report.Resume!=null)&&((!cycle&&report.State=="completed")||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
             ProgressStore.Clear(scope);
         Send(new{type="done",report});
     }

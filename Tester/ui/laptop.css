@@ -33,3 +33,4 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbModeHint{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
 #nbRefresh{flex:none;font-size:13px}
 #nb.identityOnly #nbProbe{display:none}
+#nbKept{display:block;line-height:1.35;margin:6px 0}#nbRestartStage,#nbResetCycle{margin-top:7px;width:100%}

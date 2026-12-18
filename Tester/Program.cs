@@ -300,7 +300,7 @@ sealed partial class MainForm : Form {
         if(current==null) return;
         try{if(!current.HasExited)current.Kill(true);}catch{}
     }
-    async Task Run(Plan plan,bool laptop=false) {
+    async Task Run(Plan plan,bool laptop=false,bool resumeStage=false) {
         var psi=new ProcessStartInfo(Environment.ProcessPath!,"--worker") {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
             StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8
@@ -318,7 +318,9 @@ sealed partial class MainForm : Form {
                 "gpu"=>notebookGpuKey,"ssd" or "hdd"=>progressNotebook!.Disks[plan.Kind],_=>null
             }:null;
             string command=pin==null?Wire.Json(plan):$"pinned:{pin}:{Wire.Json(plan)}";
-            if(OfflineProgress&&!laptop&&!plan.Scenario&&!plan.DxProbe&&!plan.Write&&plan.Seconds>0){
+            if(OfflineProgress&&laptop){
+                command=$"cycle:{progressNotebook!.StageKey}:{(resumeStage?"yes":"no")}:{command}";
+            }else if(OfflineProgress&&!plan.Scenario&&!plan.DxProbe&&!plan.Write&&plan.Seconds>0){
                 string key=Scope(plan.Kind);
                 bool resume=false;
                 if(Pending(plan.Kind) is {} prior){
@@ -367,6 +369,7 @@ sealed partial class MainForm : Form {
                 }
                 if((laptop||plan.Scenario)&&type=="problem")throw new Stop(message.GetProperty("reason").GetString()??"Диагностика прервалась без отчёта.");
                 if(laptop){
+                    if(type=="saveWarning")Send(message);
                     if(type=="pick")Send(new{type="laptopPick",names=message.GetProperty("names")});
                     if(type=="preview"&&plan.Kind=="gpu")Send(message);
                     if(type=="sample")Send(new{type="laptopSample",sample=message.GetProperty("sample"),

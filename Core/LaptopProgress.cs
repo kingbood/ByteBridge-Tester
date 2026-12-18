@@ -15,7 +15,7 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
     public BookPoint Capture(Dictionary<string,string> manual)=>new(plans,gpu,Target?.Id,Target?.History==true,
         identity,Started,Disks,stages.Select(s=>JsonSerializer.SerializeToElement(s,Wire.Opt)).ToArray(),manual);
     public static LaptopProgress? Open(BookPoint b,PagesJob? launch,long now){
-        if(now<b.Started||now-b.Started>=86400000||b.Stages.Length<1||b.Stages.Length>b.Plans.Length||
+        if(now<b.Started||now-b.Started>=86400000||b.Plans.Length is not (5 or 6)||b.Stages.Length>b.Plans.Length||
            (b.History?launch!=null||b.Ticket==null:b.Ticket!=launch?.Id)||launch?.Buyer==true)return null;
         var disk=b.Plans.Length==6?"both":b.Plans[1].Kind;
         if(!b.Plans.SequenceEqual(Laptop.Plans(b.Plans[0].Level,disk,b.Plans[^1].GpuMode)))return null;
@@ -28,9 +28,16 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
             cycle.stages.Add(s.Clone());
         }
         // Never skip the cooling interval when the wall clock changes.
-        cycle.cooledAt=Environment.TickCount64+120000;
+        if(cycle.Next>0)cycle.cooledAt=Environment.TickCount64+120000;
         return cycle;
     }
+    // Distinct from standalone tests and from every other stage, notebook and ticket.
+    public Plan? Current=>Complete?null:plans[Next];
+    public string StageKey=>Wire.Hash(Wire.Json(new{scope="notebook-stage-v1",Started,Target?.Id,identity,gpu,
+        Next,Current,disks=Disks.OrderBy(x=>x.Key)}));
+    public bool CanResume(TestProgress cp,DateTimeOffset now)=>Current==cp.Plan&&
+        now.ToUnixTimeMilliseconds()-Started is >=0 and <86400000&&cp.Started.ToUnixTimeMilliseconds()>=Started&&
+        cp.Fresh(now)&&cp.Seconds>0&&cp.Seconds<=TestProgress.LastPoint(cp.Plan);
     public int Next=>stages.Count;
     public bool Complete=>Next==plans.Length;
     long cooledAt;

@@ -28,6 +28,11 @@ sealed partial class MainForm {
         var data=ProgressStore.Read<TestProgress>(Scope(kind));
         return data!=null&&data.Plan.Valid()&&data.Plan.Kind==kind&&data.Fresh(DateTimeOffset.UtcNow)?data:null;
     }
+    double StageSeconds(LaptopProgress? cycle){
+        if(!OfflineProgress||cycle==null||cycle.Complete)return 0;
+        var cp=ProgressStore.Read<TestProgress>(cycle.StageKey);
+        return cp!=null&&cycle.CanResume(cp,DateTimeOffset.UtcNow)?cp.Seconds:0;
+    }
     object[] AvailableProgress(){
         ProgressStore.Prune();
         return Plan.Options.Keys.Select(Pending).OfType<TestProgress>().Select(p=>(object)new{plan=p.Plan,at=p.Seconds}).ToArray();

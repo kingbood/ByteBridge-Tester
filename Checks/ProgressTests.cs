@@ -60,6 +60,36 @@ static class ProgressTests {
         Require(back.Matches(plans,"GPU","device",2500)&&!back.Matches(plans,"GPU","wrong",2500));
         Require(LaptopProgress.Open(snapshot,null,90000000)==null);
         Require(LaptopProgress.Open(snapshot,job,3000)==null);
+        var suite=Laptop.Plans(2,"both",2);
+        var started=now.AddHours(-7).ToUnixTimeMilliseconds();
+        var notebook=new LaptopProgress(suite,"GPU",job,"device",started);
+        notebook.Disks["ssd"]="A";notebook.Disks["hdd"]="B";
+        var keys=new HashSet<string>();
+        foreach(var plan in suite){
+            var boot=LaptopProgress.Open(RoundTrip(notebook.Capture(new())),null,now.ToUnixTimeMilliseconds())!;
+            Require(boot.StageKey==notebook.StageKey&&keys.Add(boot.StageKey)&&boot.Current==plan);
+            if(plan.Kind=="mb")Require(boot.CoolingMs==0);
+            var at=plan.Kind=="gpu"?TestProgress.LastPoint(plan):40;
+            var point=new TestProgress(plan,"fixture",now.AddMinutes(-42),now.AddMinutes(-5),at,10,
+                new(){["activeSec"]=20},[new Sample(at,"test",42)],null);
+            Require(boot.CanResume(point,now)&&!boot.CanResume(point with{Started=now.AddDays(-1)},now));
+            Require(!boot.CanResume(point with{Plan=plan with{Seconds=8}},now));
+            if(plan.Kind=="gpu"){
+                Require(at==2070&&!boot.CanResume(point with{Seconds=2400},now));
+                var gpu=new Report(plan){Model="GPU"};
+                point.Apply(gpu,"fixture",now);
+                Require(gpu.Elapsed==2070&&gpu.Results["resumeCount"]==1);
+                var key=boot.StageKey;
+                boot.SelectMode(1);
+                Require(key!=boot.StageKey&&!boot.CanResume(point,now));
+                boot.SelectMode(2);
+            }
+            var completed=new Report(plan){Model="Fixture",Elapsed=plan.Seconds};
+            completed.Finish("completed","");
+            Require(boot.Accept(plan,JsonSerializer.SerializeToElement(completed,Wire.Opt)));
+            notebook=boot;
+        }
+        Require(notebook.Complete&&notebook.Next==6);
         Console.WriteLine($"{checks} recovery checks passed");
     }
 }
