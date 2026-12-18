@@ -153,7 +153,7 @@ internal sealed partial class Worker(Report r) {
             c.Open();WarmSensors(c);
             using var processor=new ProcessorMonitor(r,c);
             if(processor.Read().Temp is null) throw new Stop("Не видна температура CPU. Нагрузка заблокирована. "+
-                (processor.SensorState=="legacyAmd"?"Это поколение AMD пока не поддерживает безопасную проверку в тестере. Переустанавливать драйвер не нужно.":
+                (processor.SensorState=="legacyAmd"?LegacyAmdReference.Help():
                 pawn==false?"Не найден драйвер для чтения температуры (PawnIO).":"Закройте другие программы мониторинга и повторите проверку. Если это не помогло, перезагрузите компьютер.")+
                 " Не отключайте защиту Windows.");
             bool margin=processor.HasMargin;

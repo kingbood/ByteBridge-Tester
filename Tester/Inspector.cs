@@ -115,11 +115,14 @@ internal static class Inspector {
             var timer=Stopwatch.StartNew();
             var failedDisks=new Dictionary<IHardware,TimeSpan>();
             var board=new BoardSensors();
+            bool legacy=CpuThermometry.Detect().UnsupportedAmd;
             var identities=new Dictionary<string,(string Source,string Label,string Unit)>();
             var batteries=new Dictionary<IHardware,int>();
             do {
                 bool partial=!complete;
                 var rows=new List<Channel>();
+                if(legacy && LegacyAmdReference.Read() is double reference)
+                    rows.Add(new("amd-reference","HWiNFO · справочно","CPU · датчик AMD","°C",reference));
                 var ram=SystemMemory.Read();
                 if(ram.TotalMiB>0&&ram.AvailableMiB<=ram.TotalMiB){
                     rows.Add(new("ram-used","Оперативная память","Занято","%",100d*(ram.TotalMiB-ram.AvailableMiB)/ram.TotalMiB));

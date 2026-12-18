@@ -17,6 +17,13 @@ static class GpuThermalTests {
         var mobile=Profile("GT 720M",GpuPlatform.Mobile);
         Sample probeSample=new(0,"idle",40);
         NotebookGuard.Check(probeSample,probeSample,mobile,true,true);
+        NotebookGuard.Check(probeSample with{Temp=51.99},probeSample,mobile,true,true);
+        NotebookGuard.Check(probeSample with{Temp=52},probeSample,mobile,false,true);
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=52},probeSample,mobile,true,true),"paired reserve");
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=52},probeSample,mobile,false,true,hasMargin:false),"no margin reserve");
+        Require(NotebookGuard.StartIssue(probeSample,probeSample with{Hotspot=mobile.Hotspot-8},mobile,true)!.Contains("Горячая точка"),"hotspot identified");
+        Require(NotebookGuard.StartIssue(probeSample,probeSample with{MemoryC=mobile.Memory-8},mobile,true)!.Contains("Видеопамять"),"memory identified");
+        Require(NotebookGuard.StartIssue(probeSample,probeSample with{Temp=mobile.Core-8},mobile,true)!.Contains("Видеокарта"),"gpu identified");
         Protected(()=>NotebookGuard.Check(probeSample with{Temp=null},probeSample,mobile,false,true),"CPU preflight");
         Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=null},mobile,true,false),"GPU missing");
         Protected(()=>NotebookGuard.Check(probeSample with{Temp=60},probeSample,mobile,true,false),"paired CPU cap");

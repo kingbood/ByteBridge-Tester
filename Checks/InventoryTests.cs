@@ -36,6 +36,23 @@ static class InventoryTests {
         }
         Check(CpuThermometry.Select("AuthenticAMD",0x600f00,0,0,0).UnsupportedAmd,"FX unsupported");
         Check(CpuThermometry.Select("AuthenticAMD",0xf00,0,0,0).Channel("Core #1")==CpuChannel.Core,"K8");
+        var shm=new byte[624];
+        void Put(int pos,int val)=>BinaryPrimitives.WriteInt32LittleEndian(shm.AsSpan(pos),val);
+        Put(0,0x53695748);Put(4,2);Put(12,100);Put(20,44);Put(24,264);Put(28,1);
+        Put(32,308);Put(36,316);Put(40,1);Put(308,1);
+        "CPU [#0]: AMD FX-8350"u8.CopyTo(shm.AsSpan(52));
+        "CPU (Tctl)"u8.CopyTo(shm.AsSpan(320));
+        "°C"u8.CopyTo(shm.AsSpan(576));
+        BinaryPrimitives.WriteDoubleLittleEndian(shm.AsSpan(592),44.5);
+        Check(LegacyAmdSnapshot.Parse(shm,103)==44.5,"FX published CPU only");
+        Check(LegacyAmdSnapshot.Parse(shm,106)==null&&LegacyAmdSnapshot.Parse(shm,90)==null,"expired or future");
+        for(int len=0;len<shm.Length;len++)Check(LegacyAmdSnapshot.Parse(shm.AsSpan(0,len),100)==null,"truncated");
+        foreach(int pos in new[]{0,4,20,24,28,32,36,40,52,308,312,320,576}) {
+            int before=BitConverter.ToInt32(shm,pos);
+            Put(pos,int.MaxValue);Check(LegacyAmdSnapshot.Parse(shm,100)==null,"invalid field "+pos);Put(pos,before);
+        }
+        BinaryPrimitives.WriteDoubleLittleEndian(shm.AsSpan(592),double.NaN);
+        Check(LegacyAmdSnapshot.Parse(shm,100)==null,"invalid FX temperature");
         var facts=new Dictionary<string,string>();
         Inventory.Processor(facts);
         Check(facts.Keys.All(k=>k.StartsWith("Процессор · ")),"CPU scope");

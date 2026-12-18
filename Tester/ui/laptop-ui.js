@@ -155,6 +155,7 @@
    }]
   ])
  }
+ let pairIssue=''
  let scanning=false,cpuMissing=false,blockedReason='',helpFocus=null
  const cpuTitle=$('nbCpuHeading').textContent
  function showHelp(reason='',custom=null,focus=null){
@@ -203,7 +204,9 @@
   const enabled=Array.from($('nbMode').options).filter(opt=>!opt.disabled)
   ready=enabled.length>0
   blockedReason=ready?'':m.reason||[...groups.keys()].join(' ')||'Нет доступных режимов видеокарты.'
-  if(!ready)$('nbPair').checked=false
+  pairIssue=m.pairIssue||''
+  if(!ready||pairIssue)$('nbPair').checked=false
+  if(!running)setText('nbCooling',pairIssue?pairIssue+' Можно запустить обычную проверку или дать ноутбуку остыть и проверить датчики ещё раз.':'')
   if(!ready||$('nbMode').selectedOptions[0]?.disabled)$('nbMode').value=enabled[0]?.value||'1'
   const details=Array.from(groups,([reason,labels])=>labels.join(', ')+' — '+reason)
   const summary=enabled.length===3?'Доступны все режимы.':ready?'Доступно режимов — '+enabled.length+' из 3.':'Нагрузка недоступна.'
@@ -231,7 +234,7 @@
   running=value;panel.classList.toggle("testing",value)
   $('nbSurvey').disabled=value||comparing||scanning
   $('nbSurvey').hidden=$('nbSurveyNote').hidden=value||comparing
-  $('nbPair').disabled=cpuMissing||value
+  $('nbPair').disabled=cpuMissing||value||!!pairIssue
   $('nbMode').disabled=value||!ready
   $('nbStart').disabled=value||comparing||scanning
   $('nbRefresh').hidden=value
@@ -427,7 +430,7 @@
      stale:'Показания температуры устарели или время измерения некорректно. Проверьте часы Windows.',
      range:'Температура вне допустимого диапазона. Дождитесь остывания ноутбука и проверьте охлаждение.'
     }
-    setText('nbAccessHelp',access==='legacyAmd'?'Для этого поколения AMD тестер пока не может безопасно измерить температуру. Переустанавливать драйвер не нужно. Выберите «Продолжить без нагрузки».':access==='open'&&details[m.sensor]?'Доступ к PawnIO есть. '+details[m.sensor]:accessHelp[access]||accessHelp.unknown)
+    setText('nbAccessHelp',access==='legacyAmd'?(m.legacyHelp||'Для этого поколения AMD прямой опрос отключён.')+' Переустанавливать драйвер не нужно. Выберите «Продолжить без нагрузки».':access==='open'&&details[m.sensor]?'Доступ к PawnIO есть. '+details[m.sensor]:accessHelp[access]||accessHelp.unknown)
     const zones=(Array.isArray(m.firmware)?m.firmware:[]).filter(z=>Number.isFinite(z?.celsius)&&z.celsius>0&&z.celsius<150)
     const snapshot=zones.map((z,i)=>(z.cpuLabel?'Зона с меткой CPU':'Зона '+(i+1))+' · '+z.celsius.toLocaleString('ru-RU')+' °C')
     $('nbFirmware').hidden=!Array.isArray(m.firmware)
