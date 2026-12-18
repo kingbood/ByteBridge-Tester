@@ -295,7 +295,7 @@ function updateHud(live,s){
  const used=v.gpuUsedMiB,total=v.gpuTotalMiB
  $('gpuTime').textContent=(demo?'ДЕМО · ':'')+'GPU  /  '+time(Math.max(clockSec,s.sec))
  $('gpuReadings').innerHTML='<div class="hudId">D3D11 · '+renderWidth+' × '+(renderWidth*9/16)+''+(id?' · '+id[1]+'-'+id[2]:'')+'</div>'+
- (dx&&!demo?'<div>'+(gpuMode===3?'Авто':'Ограничение')+' · '+(v.dxCooling?'Снижаем нагрузку':modeTargets[gpuMode])+'</div>':'')+
+ (dx&&!demo?'<div>'+(gpuMode===3||v.dxPulseCount!=null?'Авто':'Ограничение')+' · '+(v.dxCooling?'Снижаем нагрузку':modeTargets[gpuMode])+'</div>':'')+
  (dx?'<div class="hudFps"><strong>'+unit(v.sceneFps)+'</strong> FPS · '+unit(v.sceneMs,' мс')+'</div><div>Мин '+unit(v.sceneMin)+' · Макс '+unit(v.sceneMax)+' · Сред '+unit(v.sceneAvg)+'</div><div>'+unit(v.sceneFrames,' кадров')+' · '+unit(v.dxFrames,' пар')+' · '+time(v.sceneElapsed||0)+'</div>':
  '<div>'+(v.sceneFrames?unit(v.sceneAvg,' FPS в среднем')+' · '+unit(v.sceneFrames,' кадров'):'FPS появится на этапе 3D')+'</div>')+
  row('GPU',s.temp,v.stopC||100,' °C','#ffab60',n(v.stopC)?' / '+v.stopC:'')+row('Hotspot',s.hotspot,v.hotspotStopC||100,' °C','#ff8262',n(v.hotspotStopC)&&n(s.hotspot)?' / '+v.hotspotStopC:'')+row('Нагрузка',s.load,100,'%','#65baff')+
@@ -424,7 +424,7 @@ function gpuSettings(){
  return `<section class="gpuPlan"><b>Нагрузка на видеокарту</b>
  <div>${level?'':'<label>Весь цикл<select id="gpuMinutes">'+[1200,1800].map(t=>'<option value="'+t+'" '+(t===seconds?'selected':'')+'>'+t/60+' мин</option>').join('')+'</select></label>'}
  <label>Разрешение DirectX 11<select id="gpuSize">${widths.map(w=>'<option value="'+w+'" '+(w===renderWidth?'selected':'')+'>'+w+' × '+w*9/16+(w===3840?' · 4K':'')+'</option>').join('')}</select></label></div>
- <p id="modeHint">Автоматический стресс-тест · до 100%. Тестер проверит датчики и плавно увеличит нагрузку. Если нет показаний загрузки, Hotspot или температуры видеопамяти, нагрузка будет ограничена.</p>
+ <p id="modeHint">Автоматический стресс-тест · до 100%. Если нет датчика Hotspot или температуры видеопамяти, возможны только короткие выходы к максимуму после устойчивой работы. Без показаний загрузки нагрузка ограничена.</p>
  <output aria-live="polite" id="gpuHint"></output>
  <p>При нагреве нагрузка снижается автоматически. Фактическая загрузка может отличаться от цели. При полосах или мерцании нажмите Esc.</p></section>`
 }
@@ -725,11 +725,13 @@ function directXLoadSummary(r){
  const legacy=dxMode===3&&r.results.dxAdaptive!==1
  const [low,high]=legacy?[90,95]:modeRanges[dxMode]
  const status=dxLoad<low?' · ниже цели':dxLoad>high?' · выше цели':''
+ const pulses=r.results.dxPulseCount
+ const extra=Number.isInteger(pulses)?'<br>Не хватает части термодатчиков. '+(pulses?'Коротких попыток повысить нагрузку до 100% — '+pulses+'. Это число попыток, фактическое время от 90% указано отдельно.':'Условия для короткого повышения нагрузки до 100% не выполнены.'):''
  let note=dxCoolingSamples>0?'При нагреве тестер временно снижал нагрузку. ':''
  if(dxLoad<low&&r.state==='completed'){
    note+='Пока процессор читает и сравнивает кадры, видеокарта может ждать. Низкая загрузка сама по себе не указывает на неисправность.'
  }
- return '<p><b>Средняя загрузка GPU на этапе DirectX 11</b><br>'+display(dxLoad)+'% при цели '+(legacy?'90–95%':modeTargets[dxMode])+status+(note?'<br>'+note:'')+'</p>'
+ return '<p><b>Средняя загрузка GPU на этапе DirectX 11</b><br>'+display(dxLoad)+'% при цели '+(legacy?'90–95%':modeTargets[dxMode])+status+extra+(note?'<br>'+note:'')+'</p>'
 }
 function report(){
  const r=result

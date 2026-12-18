@@ -128,6 +128,7 @@ public sealed class RenderControl {
         slow=false;
     }
 
+    public bool PulseBlocked(double time)=>Cooling||stalled||time<blockUntil;
     public void PairCompleted(double seconds) {
         if(seconds>=.035){
             slow=true;

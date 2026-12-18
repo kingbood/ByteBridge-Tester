@@ -6,7 +6,7 @@ using LibreHardwareMonitor.Hardware.Gpu;
 
 namespace ByteBridge;
 internal sealed partial class Worker {
-    void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic) {
+    void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle) {
         if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
@@ -241,6 +241,12 @@ internal sealed partial class Worker {
             using var workload=new OpenCl(card,requested,DuringAllocation);
             r.Results["vramLimit"]=workload.MiB<budget.Size?6:budget.Reason;
             WarmSensors(comp);
+            bool allowPulses=(automatic||cycle&&!restoring||restoring&&r.Results.ContainsKey("dxPulseCount")) &&
+                !card.Shared && r.Plan.SelectedMode==2 && (idle.Hotspot==null||idle.MemoryC==null);
+            if(allowPulses){
+                r.Results.TryAdd("dxPulseCount",0);
+                r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
+            }
             Engine(limits).Gpu(workload,Read,limits.Core,dx.Step);
         } finally {comp.Close();}
     }

@@ -17,9 +17,12 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         }
         if(gpuLimits!=null)limit=Math.Min(gpuLimits.Core,limit);
         report.Results["stopC"]=limit;
+        var last=read() with {Phase="idle",Sec=offset};
+        var pulse=control!=null && gpuLimits!=null && report.Plan.SelectedMode==2 &&
+            report.Results.ContainsKey("dxPulseCount") ? new GpuPulse(last.Temp):null;
+        double previousPulses=report.Results.GetValueOrDefault("dxPulseCount");
         var adaptive=report.Plan.Kind=="cpu" || control!=null ? new AdaptiveDuty():null;
         if(control!=null && report.Plan.SelectedMode==3)report.Results["dxAdaptive"]=1;
-        var last=read() with {Phase="idle",Sec=offset};
         report.Samples.Add(last); notify(last); checkPower();
         CheckDimm(last);
         if(!gentle || last.Temp.HasValue) Guard.Check(last,limit,true);
@@ -76,6 +79,11 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 }
                 if(control!=null && phase=="render"){
                     control.Observe(current,limit,gpuLimits);
+                    if(pulse!=null){
+                        pulse.Observe(current,gpuLimits!,control.Duty,control.PulseBlocked(sec)||
+                            adaptive!.Cooling||report.Results.GetValueOrDefault("powerFlags")>0);
+                        report.Results["dxPulseCount"]=previousPulses+pulse.Count;
+                    }
                     report.Results["dxCooling"]=control.Cooling||adaptive?.Cooling==true?1:0;
                     if(control.Cooling||adaptive?.Cooling==true)report.Results["dxCoolingSamples"]=report.Results.GetValueOrDefault("dxCoolingSamples")+1;
                 }
@@ -109,6 +117,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             if(begin-sampleAt>2.5) throw new Stop("Нет свежей температуры.",protection:true);
             measuredPhase=stage(begin);
             if(measuredPhase=="render"&&control!=null) duty=duty<.78?Math.Min(duty,control.Duty):control.Duty;
+            if(pulse!=null && measuredPhase=="render" && !control!.PulseBlocked(begin) && begin-sampleAt<1.5)
+                duty=Math.Max(duty,pulse.Budget(begin));
             if(gpuLimits!=null) {
                 double margin=gpuLimits.Margin(last);
                 duty=Math.Min(duty,GpuThermals.DutyCeiling(margin));

@@ -66,7 +66,7 @@ internal sealed partial class Worker(Report r) {
             if(plan.Kind!="mb") Power();
             w.Phase("detect");
             switch(plan.Kind) {
-                case "gpu":w.Gpu(probe,pin,preflight,paired,automatic);if(probe)return;break;
+                case "gpu":w.Gpu(probe,pin,preflight,paired,automatic,cycle);if(probe)return;break;
                 case "cpu":w.Cpu();break;
                 case "ram":w.Ram();break;
                 case "ssd":case "hdd":w.Disk(probe,pin);if(probe)return;break;

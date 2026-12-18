@@ -25,6 +25,31 @@ static class GpuThermalTests {
         var selected=new Report(new Plan("gpu",1200){GpuMode=1});
         selected.SelectGpuLoad(3);
         Require(selected.Plan.GpuMode==3&&selected.Results["dxMode"]==3,"actual plan in report");
+        Sample Legacy(double t)=>new(t,"render",49,Mhz:800,Load:75);
+        GpuPulse Warm(){
+            var pulse=new GpuPulse(39);
+            for(int i=0;i<=31;i++)pulse.Observe(Legacy(i),mobile,.84,false);
+            return pulse;
+        }
+        var burst=Warm();
+        Require(burst.Count==1&&burst.Budget(31)==.84&&burst.Budget(35)==1&&burst.Budget(39)==0,"720M short ramp and cutoff");
+        for(int i=32;i<=106;i++)burst.Observe(Legacy(i) with{Temp=i>=85?50:49},mobile,.84,false);
+        Require(burst.Count==1,"recovery and fresh stable interval");
+        for(int i=107;i<=115;i++)burst.Observe(Legacy(i) with{Temp=i>=85?50:49},mobile,.84,false);
+        Require(burst.Count==2,"rearmed after cooldown");
+        for(int i=116;i<=275;i++)burst.Observe(Legacy(i) with{Temp=50},mobile,.84,false);
+        Require(burst.Count==2&&!burst.Active,"do not repeat with a stuck temperature");
+        foreach(var bad in new[]{Legacy(32) with{Temp=51},Legacy(32) with{Mhz=620},Legacy(32) with{Mhz=null},
+            Legacy(32) with{Temp=null},Legacy(32) with{Load=null},Legacy(32) with{Load=40},Legacy(34),
+            Legacy(32) with{Hotspot=mobile.Hotspot-12},Legacy(32) with{MemoryC=mobile.Memory-12}}){
+            var pulse=Warm();pulse.Observe(bad,mobile,.84,false);
+            Require(!pulse.Active&&pulse.Budget(33)==0,"stop boost on missing or unstable readings");
+        }
+        var inhibited=Warm();inhibited.Observe(Legacy(32),mobile,.84,true);
+        Require(!inhibited.Active,"inhibit on throttling or frame stall");
+        var flat=new GpuPulse(49);
+        for(int i=0;i<80;i++)flat.Observe(Legacy(i),mobile,.84,false);
+        Require(flat.Count==0,"no thermal response");
         var ivy=CpuThermometry.Select("GenuineIntel",0x306a9,0,32,65);
         Require(ivy.CoolingTarget(105u<<16,0x80340000,53)==105,"package target confirmed");
         Require(ivy.CoolingTarget((105u<<16)|(5u<<24),0x80340000,53)==100,"activation offset");

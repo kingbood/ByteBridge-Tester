@@ -214,7 +214,7 @@
   $('nbMode').value=keep&&enabled.some(o=>+o.value===resumeMode)?String(resumeMode):best
   const selected=+$('nbMode').value
   const summary=!ready?'Нагрузка недоступна.':selected===3?'Автоматический стресс-тест до 100%. При нагреве нагрузка снижается.':
-   'Автоматическая цель '+modeTargets[selected]+'. '+(keep?'Сохранены условия начатого теста.':'Для большей нагрузки не хватает показаний датчиков или запаса по температуре.')
+   'Автоматическая цель '+modeTargets[selected]+'. '+(keep?'Сохранены условия начатого теста.':selected===2?'При неполных данных о нагреве возможны короткие выходы к 100% после проверки стабильности.':'Для большей нагрузки не хватает показаний датчиков.')
   const details=ready?[]:[...groups.keys()]
   const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Пик при опросе · CPU '+m.peakCpu.toLocaleString('ru-RU')+' °C'+(m.peakGpu?' · GPU '+m.peakGpu.toLocaleString('ru-RU')+' °C':'')+'. ':''
   $('nbModeHint').title=cpu?m.cpuSource:''
