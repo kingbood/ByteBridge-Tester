@@ -19,6 +19,7 @@
  <button class="primary" id="nbStart">${icon('play',16)}Начать проверку</button>
  <p id="nbMatch" hidden role="status"></p>
  <button class="primary" hidden id="nbStop">${icon('stop',16)}Остановить</button>
+ <button class="secondary" hidden id="nbRetry">Повторить сохранение</button>
  <button class="secondary" hidden id="nbSave">Сохранить JSON</button>
  </section></div>
  <section class="monitor"><div class="line"><h2>Показатели</h2><span id="nbPower"></span></div>
@@ -30,6 +31,7 @@
  <div id="nbChecks"></div>
  <p>Поставьте ноутбук на твёрдую поверхность. При вздутии батареи, запахе гари или повреждении питания тест запускать нельзя. Оставайтесь рядом.</p>
  <label><input id="nbConsent" type="checkbox"> Питание от сети подключено, осмотр выполнен. Согласен на нагрузку и передачу отчёта в открытый черновик, если проверка запущена с сайта.</label>
+ <label id="nbHistoryOption" hidden><input type="checkbox" checked id="nbArchive"> Сохранить паспорт в «Мои тесты» на ByteBridge. Откроется браузер. Паспорт и отпечаток ноутбука сохранятся в этом браузере для создания объявления в течение 7 дней. UUID и серийные номера останутся на компьютере.</label>
  <p id="nbPrivacy" hidden>Для объявления отпечаток сохранится автоматически после полной проверки. UUID и серийные номера остаются на компьютере.</p>
  </fieldset>`
  document.querySelector('main .foot').before(panel)
@@ -43,6 +45,14 @@
   setText('nbPercent',n+'%');$('nbBar').style.width=n+'%'
   $('nbBar').parentElement.setAttribute('aria-valuenow',n)
  }
+ const stageClock=displayClock(t=>{
+  const limit=secondsFor(sequence[i]),sec=Math.min(t,limit)
+  setText('nbElapsed',clock(sec))
+  progress(Math.min(99,Math.floor((i+sec/limit)*100/sequence.length)))
+  status(names[sequence[i]]+' · '+clock(sec)+' / '+clock(limit))
+ })
+ const restClock=displayClock(t=>status('Охлаждение · '+clock(Math.max(0,120-t))))
+ const stopClocks=()=>{stageClock.stop();restClock.stop()}
  const secondsFor=k=>conf.levels[k][+$('nbLevel').value-1]
  function plan(){
   const disk=$('nbDisk').value
@@ -86,7 +96,7 @@
   highlight(true);window.scrollTo(0,0);scene?.update(true,false);ready=false;zoom=false
   window.hardwareParticleSky?.($('nbSky'),document.documentElement.classList.contains('dark'),true)
   setText('nbName','Определяем модель…');$('nbStart').disabled=true
-  $('nbConsent').checked=false;$('nbSave').hidden=true
+  $('nbConsent').checked=false;$('nbRetry').hidden=$('nbSave').hidden=true
   for(const key of Object.keys(fields))$('nb-'+key).value='unknown'
   status('Заполните осмотр под показателями. Для паспорта сразу запускайте полную проверку.')
   if(conf.laptopCheck){
@@ -111,12 +121,13 @@
    ;($('nb-charger').value!=='ok'?$('nb-charger'):$('nbConsent')).focus();return
   }
   const manual=Object.fromEntries(Object.keys(fields).map(k=>[k,$('nb-'+k).value]))
-  plan();lock(true);$('nbSave').hidden=true;status('Подготовка…')
+  plan();lock(true);$('nbRetry').hidden=$('nbSave').hidden=true;status('Подготовка…')
   $('nbConsent').checked=false;setText('nbTitle','Идёт проверка')
   window.scrollTo(0,0)
-  send('laptop',{level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual})
+  send('laptop',{level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
  }
- $('nbStop').onclick=()=>{send('cancel');status('Остановка…')}
+ $('nbRetry').onclick=()=>{send('retryNotebookHistory')}
+ $('nbStop').onclick=()=>{stopClocks();send('cancel');status('Остановка…')}
  $('nbSave').onclick=()=>send('saveLaptop')
  function unlock(){
   comparing=false;lock(false);$('nbStart').disabled=!ready
@@ -134,6 +145,7 @@
   switch(m.type){
    case 'laptopInfo':{
     const a=m.info,p=Laptop3D.identify(a)
+    $('nbHistoryOption').hidden=!conf.history||!!conf.laptopId
     $('nbPrivacy').hidden=!conf.laptopId
     setText('nbName',[a.maker,a.family||a.model].join(' '))
     try{render??=Laptop3D.viewer($('nbView'));render(p)}
@@ -142,26 +154,33 @@
     $('nbDisk').value=a.disk;plan();ready=true;unlock();break
    }
    case 'laptopStep':
-    i=m.index
+    stopClocks();i=m.index
     $('nbSteps').children[i].classList.add('live')
     setText('nbPhase','Измерение показателей');setText('nbStage',names[sequence[i]])
     setText('nbElapsed','0:00');setText('nbTemp','—')
-    status('Запуск · '+names[sequence[i]]);break
+    stageClock.start();break
    case 'laptopPick':
-    status('Выберите устройство');$('nbPick').replaceChildren()
-    m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();send('choose',{index})};$('nbPick').append(b)});break
-   case 'laptopSample':{
-    const sec=Math.max(0,Math.floor(m.sample.sec||0))
-    setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');setText('nbElapsed',clock(sec))
-    progress(Math.min(99,Math.floor((i+Math.min(1,sec/secondsFor(sequence[i])))*100/sequence.length)))
-    status(names[sequence[i]]+' · '+clock(sec)+' / '+clock(secondsFor(sequence[i])));break
-   }
-   case 'laptopStage':$('nbSteps').children[i].title=m.stage.model;break
+    stageClock.stop();status('Выберите устройство');$('nbPick').replaceChildren()
+    m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();stageClock.start();send('choose',{index})};$('nbPick').append(b)});break
+   case 'laptopTick':if(running)stageClock.sync(m.sec);break
+   case 'laptopSample':
+    if(running)stageClock.sync(m.sample.sec)
+    setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');break
+   case 'laptopStage':
+    stageClock.stop()
+    if(Number.isFinite(m.stage.elapsed))setText('nbElapsed',clock(m.stage.elapsed))
+    $('nbSteps').children[i].title=m.stage.model;break
+   case 'laptopHistory':
+    if(running)break
+    $('nbRetry').hidden=m.state!=='archiveRetry'
+    status(m.state==='archived'?'Паспорт сохранён в «Мои тесты».':m.state==='archiving'?'Сохраняем паспорт. Оставьте вкладку открытой.':'Сохранение не подтверждено. Разрешите доступ к локальной сети и повторите сохранение.')
+    break
    case 'laptopPause':
     $('nbSteps').children[i].className='step ok';progress(Math.floor((i+1)*100/sequence.length))
-    setText('nbPhase','Охлаждение');status('Охлаждение · 2 минуты');break
+    setText('nbPhase','Охлаждение');stageClock.stop();restClock.start();break
    case 'problem':if(!running&&!comparing&&ready)return false
    case 'laptopEnd':{
+    stopClocks()
     const success=m.type==='laptopEnd'&&!m.reason&&m.canSave
     if(success){progress(100);$('nbSteps').lastChild.className='step ok'}
     setText('nbTitle',success?'Проверка завершена':'Проверка прервана')

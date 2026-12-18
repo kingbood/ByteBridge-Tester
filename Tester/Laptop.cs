@@ -129,13 +129,16 @@ sealed partial class MainForm {
         using var watchdog=new System.Windows.Forms.Timer{Interval=1000};
         watchdog.Tick+=(_,_)=>{if(!OnAC()){unplugged=true;cancel.Cancel();StopWorker();}};
         busy=true;scenarioCancel=cancel;laptopFile=null;saved=null;archiveRequested=false;
+        notebookArchive=null;
+        var archive=launch.Notebook==null&&!Slots.Portable&&request.TryGetProperty("archive",out var opt)&&opt.ValueKind==JsonValueKind.True;
+        var target=launch.Notebook??(archive?PagesJob.ForNotebookHistory():null);
         var stages=new List<object>();
         var started=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         string reason="";
         try{
             watchdog.Start();
             if(!await DrainInspector())throw new Stop("Закройте мониторинг и повторите запуск.");
-            var info=await Task.Run(()=>ReadLaptop(ticket:launch.Notebook?.Id));
+            var info=await Task.Run(()=>ReadLaptop(ticket:target?.Id));
             for(int i=0;i<plans.Length;i++){
                 cancel.Token.ThrowIfCancellationRequested();
                 if(!OnAC())throw new Stop("Питание от сети недоступно.");
@@ -161,7 +164,7 @@ sealed partial class MainForm {
                 }
             }
             cancel.Token.ThrowIfCancellationRequested();
-            if(launch.Notebook is {} bound&&reason==""){
+            if(target is {} bound&&reason==""){
                 var after=await Task.Run(()=>ReadLaptop(ticket:bound.Id));
                 var before=JsonSerializer.SerializeToElement(info,Wire.Opt);
                 var latest=JsonSerializer.SerializeToElement(after,Wire.Opt);
@@ -169,17 +172,19 @@ sealed partial class MainForm {
                     if(before.GetProperty(field).GetString()!=latest.GetProperty(field).GetString())
                         throw new Stop("Изменились данные ноутбука. Отчёт не привязан.");
             }
-            laptopFile=JsonSerializer.SerializeToElement(new{schema="bb-laptop-1",ticket=launch.Notebook?.Id,started,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            laptopFile=JsonSerializer.SerializeToElement(new{schema="bb-laptop-1",ticket=target?.Id,started,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 info,manual,stages,complete=reason==""&&stages.Count==plans.Length},Wire.Opt);
-            if(launch.Notebook is {} job && reason==""){
+            if(target is {} job && reason==""){
                 laptopFile=job.NotebookPacket(laptopFile.Value);
-                _ = ReturnLaptop(job,laptopFile.Value);
+                if(archive)notebookArchive=job;
+                else _ = ReturnLaptop(job,laptopFile.Value);
             }
         }catch(Exception e){
             reason=unplugged?"Отключено питание от сети.":cancel.IsCancellationRequested?"Проверка отменена.":e is Stop?e.Message:"Проверка прервана. "+e.GetType().Name;
         }finally{
             watchdog.Stop();StopWorker();saved=null;scenarioCancel=null;busy=false;
             if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue});
+            if(notebookArchive!=null&&laptopFile.HasValue)_=SaveToHistory(laptopFile.Value,notebookArchive);
         }
     }
 }

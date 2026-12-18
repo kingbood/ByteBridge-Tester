@@ -32,6 +32,8 @@ public sealed class PagesJob {
         aes.Encrypt(bytes.AsSpan(0,12),plain,bytes.AsSpan(12,plain.Length),bytes.AsSpan(bytes.Length-16),Encoding.ASCII.GetBytes("bb-laptop-1/"+Id));
         return Site+"#laptop/"+Convert.ToBase64String(bytes);
     }
+    // Reserve the listing identity before the first measurement so future buyer checks use the same salt.
+    public static PagesJob ForNotebookHistory()=>new(Guid.NewGuid().ToString("N"),"laptop",Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),false){History=true};
     public static PagesJob ForHistory(string kind){
         if(!Plan.Options.ContainsKey(kind))throw new ArgumentException(nameof(kind));
         return new PagesJob(Guid.NewGuid().ToString("N"),kind,Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),false){History=true};

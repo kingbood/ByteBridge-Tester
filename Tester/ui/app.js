@@ -146,7 +146,37 @@ function levelHint(){
 }
 // Keep a bounded graph without losing observed peaks or the latest measurement.
 const graphLimit=4000
+// Interpolate display time only. Never synthesize sensor readings or report samples.
+function displayClock(tick){
+ let timer,origin,last=-1
+ function update(){
+  const elapsed=Math.floor((performance.now()-origin)/1000)
+  if(elapsed>last){last=elapsed;tick(elapsed)}
+ }
+ return {
+  start(sec=0){clearInterval(timer);last=-1;origin=performance.now()-sec*1000;timer=setInterval(update,100);update()},
+  sync(sec){if(!Number.isFinite(sec)||sec<0)return
+   if(!timer){this.start(sec);return}
+   origin=Math.min(origin,performance.now()-sec*1000);update()
+  },
+  stop(){clearInterval(timer);timer=null}
+ }
+}
 let clockSec=0
+const componentClock=displayClock(sec=>{
+ if(state!=='running'||demo||probing){componentClock.stop();return}
+ clockSec=Math.min(seconds||Infinity,sec)
+ if(!seconds)return
+ const elapsed=time(clockSec)
+ $('sceneInfo').innerHTML=icon('time',15)+' '+elapsed+' / '+time(seconds)
+ if(kind==='gpu'&&!$('gpuHud').hidden)setText('gpuTime','GPU  /  '+elapsed)
+ const phase=$('steps').querySelector('.live small')
+ if(phase)phase.textContent=time(Math.max(0,clockSec-Number(phase.dataset.start)))
+ if(samples.length)setText('status',(disk()?'До лимита ':'Осталось ')+time(Math.max(0,seconds-clockSec)))
+ const pct=Math.min(99,Math.floor(clockSec/seconds*100))
+ setText('percent',pct+'%');$('bar').style.width=pct+'%'
+ $('bar').parentElement.setAttribute('aria-valuenow',pct)
+})
 function graphSamples(source){
  if(source.length<=graphLimit)return source
  const keep=new Set([0,source.length-1]),phases=new Set(),peaks={}
@@ -219,6 +249,7 @@ const modeRanges=[null,[40,60],[70,85],[90,95]]
 const modeTargets=modeRanges.map(range=>range?range.join('–')+'%':'')
 let renderWidth=640,gpuMode=1,probing=false,level=0
 function setup(k,preferred=null,keepSeries=false) {
+ componentClock.stop()
  if(!keepSeries)resetSeries()
  probing=false;renderWidth=640;gpuMode=k==='gpu'&&conf.suggestedMode===3?3:1;gpuStats={}
  kind=k;state='idle';result=null;device={};samples=[];idx=0;transfer='';write=false
@@ -255,7 +286,7 @@ function updateHud(live,s){
  }
  const id=device.facts?.['PCI ID']?.match(/VEN_([0-9a-f]{4})&DEV_([0-9a-f]{4})/i)
  const used=v.gpuUsedMiB,total=v.gpuTotalMiB
- $('gpuTime').textContent=(demo?'ДЕМО · ':'')+'GPU  /  '+time(s.sec)
+ $('gpuTime').textContent=(demo?'ДЕМО · ':'')+'GPU  /  '+time(Math.max(clockSec,s.sec))
  $('gpuReadings').innerHTML='<div class="hudId">D3D11 · '+renderWidth+' × '+(renderWidth*9/16)+''+(id?' · '+id[1]+'-'+id[2]:'')+'</div>'+
  (dx&&!demo?'<div>'+modeLabels[gpuMode]+' · '+(v.dxCooling?'Снижаем нагрузку':modeTargets[gpuMode])+'</div>':'')+
  (dx?'<div class="hudFps"><strong>'+unit(v.sceneFps)+'</strong> FPS · '+unit(v.sceneMs,' мс')+'</div><div>Мин '+unit(v.sceneMin)+' · Макс '+unit(v.sceneMax)+' · Сред '+unit(v.sceneAvg)+'</div><div>'+unit(v.sceneFrames,' кадров')+' · '+unit(v.dxFrames,' пар')+' · '+time(v.sceneElapsed||0)+'</div>':
@@ -306,7 +337,7 @@ function render(){
  $('steps').innerHTML=stages.map((s,i)=>{
    const outcome=outcomes?.[i],done=outcome?outcome.ok:(pass||i<idx),active=run&&i===idx
    const phaseStart=active&&last?samples.find(sample=>phaseIndex(sample.phase)===idx)?.sec:0
-   return `<div class="step ${done?'ok':active?'live':outcome?.fault?'failed':''}"><span>${done?icon('check',15):outcome?.fault?'!':i+1}</span>${s}${active&&seconds?'<small title="Время этапа">'+time(Math.max(0,secs-(phaseStart??secs)))+'</small>':''}</div>`
+   return `<div class="step ${done?'ok':active?'live':outcome?.fault?'failed':''}"><span>${done?icon('check',15):outcome?.fault?'!':i+1}</span>${s}${active&&seconds?'<small title="Время этапа" data-start="'+(phaseStart??secs)+'">'+time(Math.max(0,secs-(phaseStart??secs)))+'</small>':''}</div>`
  }).join('')
  setText('sceneStatus',end?(pass?'Завершено':'Остановлено'):run?(last?.phase==='render'?'DirectX 11 · сверка кадров':last?'Измерение показателей':'Инициализация'):'Ожидание запуска')
  $('sceneInfo').innerHTML=icon('time',15)+' '+(seconds?(run||end?time(secs)+' / ':'')+time(seconds):duration())
@@ -457,7 +488,7 @@ function consent(){
 function start() {
  const archive=conf.history&&level&&$('saveHistory')?.checked
  write=!demo&&!level&&kind==='ssd'&&!extended()&&!!$('allowWrite')?.checked
- state='running';samples=[];result=null;idx=0;render()
+ componentClock.stop();clockSec=0;state='running';samples=[];result=null;idx=0;render()
  if(!demo){
    const plan=level?{kind,seconds,level}:{kind,seconds,write}
    if(kind==='gpu'){plan.renderWidth=renderWidth;plan.gpuMode=gpuMode}
@@ -758,9 +789,9 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.5.5')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите категорию или откройте «Конструктор», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.5.6')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите категорию или откройте «Конструктор», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'?[['Обновления',()=>{updateSettings();return false}]]:[])
 function updateSettings(){
- modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.5.5')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.5.6')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
  <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{
@@ -847,6 +878,7 @@ function startScenario(plans,restSeconds){
  send('scenario',{plans,restSeconds,share:false,consent:true})
 }
 function scenarioRest(m){
+   componentClock.stop()
  InspectorUI.close()
  const until=performance.now()+m.seconds*1000
  samples=[];idx=0;gpuStats={}
@@ -877,6 +909,7 @@ function scenarioSummary(){
  })
 }
 function finishScenario(m){
+   componentClock.stop()
  clearInterval(restTicker)
  InspectorUI.close()
  if(dialog.open)dialog.close()
@@ -943,16 +976,19 @@ function receive(m){
    else enter()
    break
   case 'pick':
+   componentClock.stop()
    modal('Выберите устройство','<p>Обнаружено несколько устройств этой категории.</p>'+m.names.map((n,i)=>`<button class="choice" data-idx="${i}">${esc(n)}</button>`).join(''),[],cancel)
    $('content').querySelectorAll('button').forEach(b=>b.onclick=()=>{send('choose',{index:+b.dataset.idx});dialog.close()})
    break
-  case 'identified':device=m;visuals(m);setText('model',m.model||profiles[kind][2]);break
+  case 'identified':if(!demo&&!probing&&state==='running')componentClock.sync(0);device=m;visuals(m);setText('model',m.model||profiles[kind][2]);break
   case 'phase':idx=phaseIndex(m.phase);render();break
-  case 'heartbeat':if((kind==='mb'||disk())&&state==='running'&&Number.isFinite(m.sec)){clockSec=m.sec;render()}break
+  case 'heartbeat':if((kind==='mb'||disk())&&state==='running'&&Number.isFinite(m.sec)){componentClock.sync(m.sec)}break
   case 'sample':
+   if(!demo&&!probing&&state==="running")componentClock.sync(m.sample.sec)
    gpuStats=m.counters||{};samples.push(m.sample);if(samples.length>graphLimit)samples=graphSamples(samples);idx=phaseIndex(m.sample.phase)
    render();InspectorUI.sample(m.sample);break
   case 'done':
+   componentClock.stop()
    if(dialog.open)dialog.close()
    comparisonCard=null;result=m.report;state='done';samples=graphSamples(result.samples||[]);result.samples=samples;device=result
    if(!demo&&result.state!=='completed'){paused=true;toggleMotion()}
@@ -970,9 +1006,11 @@ function receive(m){
    }
    break
   case 'cancelled':
+   componentClock.stop()
    if(dialog.open)dialog.close()
    setup(kind);$('status').innerHTML='Проверка остановлена. Итоговый отчёт не отправлен. '+helpLink(BBRecovery.byId('cancel'));break
   case 'problem':
+   componentClock.stop()
    $('bootWait').hidden=true
    if(m.fatal||!conf.options){setText('mode','Нет подключения');setText('status',m.reason);setText('action','Запуск недоступен');$('action').disabled=true}
    else if(state==='running')setup(kind)

@@ -231,6 +231,9 @@ sealed partial class MainForm : Form {
                     worker.StandardInput.WriteLine(m.GetProperty("index").GetInt32());
                     break;
                 case "cancel": scenarioCancel?.Cancel();inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
+                case "retryNotebookHistory" when LocalOnly&&!busy&&notebookArchive!=null&&laptopFile.HasValue&&historySend==null:
+                    _=SaveToHistory(laptopFile.Value,notebookArchive);
+                    break;
                 case "retryHistory" when LocalOnly&&!busy&&saved.HasValue&&archiveRequested&&historySend==null:
                     _=SaveToHistory(saved.Value);
                     break;
@@ -323,7 +326,10 @@ sealed partial class MainForm : Form {
                 var type=message.GetProperty("type").GetString();
                 if(type=="heartbeat"&&plan.Level>0&&(plan.Kind is "mb" or "ssd" or "hdd")){
                     if(start.Elapsed.TotalSeconds>plan.Seconds+300)throw new Stop("Превышено время проверки.");
-                    if(!laptop&&message.TryGetProperty("sec",out _))Send(message);
+                    if(message.TryGetProperty("sec",out var elapsedSec)){
+                        if(laptop)Send(new{type="laptopTick",sec=elapsedSec});
+                        else Send(message);
+                    }
                     loading=true;
                     continue;
                 }

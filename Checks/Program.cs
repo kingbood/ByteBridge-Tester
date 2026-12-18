@@ -57,6 +57,8 @@ foreach(int l in new[]{1,2})foreach(string disk in new[]{"ssd","hdd","both"}){
  Check(Convert.ToHexStringLower(HMACSHA256.HashData(auth,file.GetProperty("payload").GetBytesFromBase64()))==file.GetProperty("mac").GetString(),"notebook export authentication");
 }
 Check(Launch.Parse(["bytebridge://laptop/"+new string('a',32)+"/"+new string('b',64)]).Notebook?.Kind=="laptop","laptop job");
+var nh=PagesJob.ForNotebookHistory();
+Check(nh.History&&!nh.Buyer&&nh.HistoryUrl.StartsWith(PagesJob.Site+"#bb-history/laptop/"+nh.Id+"/")&&nh.Id!=PagesJob.ForNotebookHistory().Id,"private notebook archive");
 var notebookUri="bytebridge://laptop/"+new string('a',32)+"/"+new string('b',64);
 Check(Launch.Parse([notebookUri]).Notebook is {Buyer:false},"seller must not auto-compare");
 Check(Launch.Parse([notebookUri+"/check"]).Notebook is {Buyer:true,Kind:"laptop"},"buyer identity only");
