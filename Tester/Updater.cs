@@ -100,7 +100,9 @@ internal static partial class Slots {
 sealed partial class MainForm {
     readonly CancellationTokenSource updateCancel=new();
     static readonly HttpClient feed=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){
-        BaseAddress=new Uri("https://raw.githubusercontent.com/kingbood/ByteBridge-Tester/updates/"),
+        BaseAddress=Slots.Origin=="http://127.0.0.1:39141/"
+            ? new Uri("https://raw.githubusercontent.com/kingbood/ByteBridge-Tester/updates/")
+            : new Uri(new Uri(Slots.Origin),"updates/"),
         MaxResponseContentBufferSize=512*1024,Timeout=TimeSpan.FromSeconds(90)
     };
     bool booting=true,checking,activating;

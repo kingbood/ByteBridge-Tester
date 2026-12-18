@@ -1,6 +1,11 @@
 name: ByteBridge Windows release
 on:
   workflow_dispatch:
+    inputs:
+      pilot_domain:
+        description: 'Optional beta hostname only. Builds a separate installer without publishing to Pages.'
+        type: string
+        required: false
   push:
     branches: [main]
     paths: ['Tester/Tester.csproj', '.github/workflows/release.yml']
@@ -29,6 +34,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Restore failed' }
           dotnet publish Tester -c Release --no-restore -o out/app -p:DebugType=None
           if ($LASTEXITCODE) { throw 'Publish failed' }
+          dotnet run --project ResumeChecks -c Release
+          if ($LASTEXITCODE) { throw 'Checkpoint recovery failed' }
           node Checks/inspect-windows.cjs out/app/ByteBridge.exe
   release:
     needs: inspect
@@ -50,10 +57,18 @@ jobs:
           cosign-release: 'v3.1.6'
       - name: Check release version
         id: version
+        env:
+          PILOT_DOMAIN: ${{ inputs.pilot_domain }}
         run: |
           version=$(sed -n 's|.*<Version>\([0-9.]*\)</Version>.*|\1|p' Tester/Tester.csproj)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ -n "$PILOT_DOMAIN" ]]; then
+            [[ ${#PILOT_DOMAIN} -le 253 && "$PILOT_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || exit 1
+            echo "BB_VERIFY_ORIGIN=https://$PILOT_DOMAIN/" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "BB_VERIFY_ORIGIN=http://127.0.0.1:39141/" >> "$GITHUB_ENV"
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           if git ls-remote --heads "$remote" > branches && grep -q 'refs/heads/updates$' branches; then
             git clone -b updates --depth 1 "$remote" out/feed
@@ -71,7 +86,7 @@ jobs:
           dotnet run --project GraphicsChecks -c Release
           node Checks/recovery.cjs
           node --test Adapter/test.mjs
-          dotnet publish Tester -c Release --no-restore -o out/app -p:DebugType=None
+          dotnet publish Tester -c Release --no-restore -o out/app -p:DebugType=None "-p:BridgeOrigin=$BB_VERIFY_ORIGIN"
           cp -r Licenses out/app/
           # NSIS is in Ubuntu universe. Unrelated third-party feeds can be unavailable.
           ubuntu=( -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- )
@@ -84,14 +99,27 @@ jobs:
           fi
           node Installer/manifest.mjs
           makensis -V2 Installer/setup.nsi
-          node Installer/release.mjs
+          node Installer/release.mjs "$BB_VERIFY_ORIGIN"
       - name: Sign, verify with the actual updater and test every object
         if: steps.version.outputs.skip != 'yes'
         run: |
-          node Installer/publish-update.mjs out/app out/feed
+          node Installer/publish-update.mjs out/app out/feed "$BB_VERIFY_ORIGIN"
           dotnet run --project Checks -c Release --no-build -- --updates out/feed out/app
+      - name: Prepare isolated pilot bundle
+        if: inputs.pilot_domain != ''
+        run: |
+          mkdir out/pilot
+          mv out/feed out/pilot/updates
+          cp out/ByteBridge-Setup.exe out/tester-release.json out/pilot/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: inputs.pilot_domain != ''
+        with:
+          name: ByteBridge-Pilot-Windows
+          path: out/pilot/
+          retention-days: 7
+          if-no-files-found: error
       - name: Publish only after all checks pass
-        if: steps.version.outputs.skip != 'yes'
+        if: steps.version.outputs.skip != 'yes' && inputs.pilot_domain == ''
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}

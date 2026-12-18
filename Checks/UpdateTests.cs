@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 static class UpdateTests {
     public static async Task Run(string directory,string installed){
-        const string origin="http://127.0.0.1:39141/";
+        var origin=Environment.GetEnvironmentVariable("BB_VERIFY_ORIGIN")??"http://127.0.0.1:39141/";
         var raw=File.ReadAllBytes(Path.Combine(directory,"stable.json"));
         var release=Updates.Verify(raw,origin);
         void Reject(Action action){
@@ -12,7 +12,7 @@ static class UpdateTests {
             throw new Exception("Invalid release accepted");
         }
         Reject(()=>Updates.Verify(raw,origin,"dev"));
-        Reject(()=>Updates.Verify(raw,"https://other.invalid/"));
+        Reject(()=>Updates.Verify(raw,origin=="https://other.invalid/"?"https://another.invalid/":"https://other.invalid/"));
         var envelope=JsonNode.Parse(raw)!;
         var payload=Convert.FromBase64String(envelope["payload"]!.GetValue<string>());
         payload[60]^=1;
