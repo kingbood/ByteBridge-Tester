@@ -14,6 +14,16 @@ public sealed class PagesJob {
     public string Id {get;}
     public bool Buyer {get;}
     public bool History {get;private init;}
+    public static PagesJob LaptopJob(string id,string secret)=>new(id,"laptop",secret,false);
+    public string LaptopLink(JsonElement report){
+        if(Kind!="laptop")throw new InvalidOperationException();
+        var plain=JsonSerializer.SerializeToUtf8Bytes(report);
+        var bytes=new byte[plain.Length+28];
+        RandomNumberGenerator.Fill(bytes.AsSpan(0,12));
+        using var aes=new AesGcm(key,16);
+        aes.Encrypt(bytes.AsSpan(0,12),plain,bytes.AsSpan(12,plain.Length),bytes.AsSpan(bytes.Length-16),Encoding.ASCII.GetBytes("bb-laptop-1/"+Id));
+        return Site+"#laptop/"+Convert.ToBase64String(bytes);
+    }
     public static PagesJob ForHistory(string kind){
         if(!Plan.Options.ContainsKey(kind))throw new ArgumentException(nameof(kind));
         return new PagesJob(Guid.NewGuid().ToString("N"),kind,Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),false){History=true};
@@ -89,11 +99,20 @@ public sealed class PagesJob {
     static readonly string[] Metrics="activeSec stopC tempSamples idleC meanC marginC stressLoad stressMhz stressWatts earlyRate lateRate rateChangePct clockChangePct thermalFlags throttleReads slowdownFlags powerFlags sensorLosses minTjMarginC wheaEvents displayResets diskEvents availableRamMiB availableCommitMiB gpuPreflightErrors vramBufferMiB vramSegments vramPatterns vramHostWords vramInitialRounds vramWarmRounds vramRounds vramErrors computeErrors integerErrors integerRuns checkedGflops dxWidth dxHeight dxFrames dxErrors dxPixels dxFps dxActiveSec dxHresult vramSec stressSec renderSec warmVramSec benchSec rampSec fillSec verifySec workers shaErrors sha256MiBs cpuFloatChecks cpuFloatErrors cpuIntegerChecks cpuIntegerErrors bufferMiB ramErrors ramPatterns ramVerifiedMiB smartSamples readCoveragePct sampleMiB sampleReadMiBs readErrors readMaxMs slowReads availableSpare spareThreshold unsafeShutdowns powerOnHours percentageUsed pending reallocated mediaErrors criticalWarning uncorrectable minute1 minute2 minute3 minute4 minute5 minute6 minute7 minute8 minute9 minute10 minute11 minute12 minute13 minute14 minute15".Split(' ');
     static readonly string[] Channels=["temp","hotspot","memoryC","load","mhz","memoryMhz","watts","rpm","rate"];
     static readonly JsonSerializerOptions Compact=new(JsonSerializerDefaults.Web){Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping};
-    public string ReturnLink(JsonElement r) {
-        Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-        if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||plan.Scenario||(plan.LocalSensors&&!History)||
-           plan.CpuProfile!=null||plan.CpuThreads!=0||(plan.Level==0&&Kind!="gpu"&&plan.Seconds!=Seconds)||(SellerPlan!=null&&plan!=SellerPlan)||(Buyer&&SellerPlan==null&&plan.Level!=0)||!plan.Valid())
-            throw new Stop("Неверное задание.");
+    public static object LaptopStage(JsonElement r) {
+        var plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt)!;
+        var (peaks,values)=Measurements(r);
+        var facts=r.GetProperty("facts").EnumerateObject()
+            .Where(p=>PublicField(p.Name)&&!p.Name.Contains("Серийный",StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(p=>p.Name,p=>Trim(p.Value.GetString(),156));
+        return new {v=2,version=r.GetProperty("version").GetString(),kind=plan.Kind,plan.Level,plan.Seconds,
+            state=r.GetProperty("state").GetString(),severity=r.GetProperty("severity").GetString(),
+            finished=r.GetProperty("finished").GetDateTimeOffset().ToUnixTimeMilliseconds(),
+            model=Trim(r.GetProperty("model").GetString(),98),errors=r.GetProperty("errors").GetInt64(),
+            passes=r.GetProperty("passes").GetInt64(),elapsed=r.GetProperty("elapsed").GetDouble(),
+            peaks,values,facts,missingCount=r.GetProperty("missing").GetArrayLength()};
+    }
+    static (Dictionary<string,double>,Dictionary<string,double>) Measurements(JsonElement r) {
         var peaks=new Dictionary<string,double>();
         foreach(var sample in r.GetProperty("samples").EnumerateArray()) {
             foreach(var k in Channels) {
@@ -108,6 +127,14 @@ public sealed class PagesJob {
             .Where(x=>x.Value.ValueKind==JsonValueKind.Number&&x.Name is not
                 ("readWorstOffset" or "ramFaultOffset" or "ramFaultBits" or "ramFaultPattern" or "cpuFaultWorker" or "cpuFaultElement"))
             .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "extendedMiB" or "readUniqueMiB" or "readCoveragePct" or "dxActiveSec"?6:2));
+        return (peaks,values);
+    }
+    public string ReturnLink(JsonElement r) {
+        Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
+        if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||plan.Scenario||(plan.LocalSensors&&!History)||
+           plan.CpuProfile!=null||plan.CpuThreads!=0||(plan.Level==0&&Kind!="gpu"&&plan.Seconds!=Seconds)||(SellerPlan!=null&&plan!=SellerPlan)||(Buyer&&SellerPlan==null&&plan.Level!=0)||!plan.Valid())
+            throw new Stop("Неверное задание.");
+        var (peaks,values)=Measurements(r);
         // Keep new CPU instruction and GPU sensor counters in values, even
         // when skipped (zero). Older sites reject unknown packed positions.
         var packed=Metrics.Select(k=>values.Remove(k,out var n)?(double?)n:null).ToArray();

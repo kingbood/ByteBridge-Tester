@@ -1,1 +1,13 @@
-{"name":"bytebridge-scenes","private":true,"type":"module","scripts":{"build":"esbuild scene.js --loader:.svg=text --bundle --minify --format=iife --target=chrome100 --outfile=../Tester/ui/hardware.js --legal-comments=inline"},"dependencies":{"esbuild":"0.28.0","three":"0.180.0"}}
+{
+  "name": "bytebridge-scenes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild scene.js --loader:.svg=text --bundle --minify --format=iife --target=chrome100 --outfile=../Tester/ui/hardware.js --legal-comments=inline && npm run laptops",
+    "laptops": "esbuild laptops.js --bundle --format=iife --target=chrome100 --minify --outfile=../Tester/ui/laptops.js --legal-comments=inline"
+  },
+  "dependencies": {
+    "esbuild": "0.28.0",
+    "three": "0.180.0"
+  }
+}

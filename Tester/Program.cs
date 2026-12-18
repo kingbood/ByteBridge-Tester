@@ -192,6 +192,12 @@ sealed partial class MainForm : Form {
                     // Open only the interactive Windows dialog. Never request a reboot.
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"mdsched.exe")){UseShellExecute=true})?.Dispose();
                     break;
+                case "laptopInfo" when LocalOnly&&initialized&&!busy&&!checking&&!booting:
+                    Send(new{type="laptopInfo",info=await Task.Run(ReadLaptop)});
+                    break;
+                case "laptop" when LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
+                    await StartLaptop(m);
+                    break;
                 case "scenario" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     await StartScenario(m);
                     break;
@@ -244,9 +250,10 @@ sealed partial class MainForm : Form {
                         else Send(new{type="problem",reason="Папка со снимками недоступна."});
                     }
                     break;
+                case "saveLaptop" when LocalOnly&&!busy&&laptopFile!=null:
                 case "saveScenario" when LocalOnly&&!busy&&scenarioFile!=null:
                 case "save" when !busy&&saved.HasValue:
-                    var export=m.GetProperty("action").GetString()=="saveScenario"?scenarioFile:saved;
+                    var export=m.GetProperty("action").GetString() switch {"saveLaptop"=>laptopFile,"saveScenario"=>scenarioFile,_=>saved};
                     using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
                         if(dialog.ShowDialog(this)==DialogResult.OK)
                             try { await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(export!.Value,new JsonSerializerOptions{WriteIndented=true})); }
@@ -287,7 +294,7 @@ sealed partial class MainForm : Form {
         if(current==null) return;
         try{if(!current.HasExited)current.Kill(true);}catch{}
     }
-    async Task Run(Plan plan) {
+    async Task Run(Plan plan,bool laptop=false) {
         var psi=new ProcessStartInfo(Environment.ProcessPath!,"--worker") {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
             StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8
@@ -306,14 +313,14 @@ sealed partial class MainForm : Form {
                 string? line;
                 try {line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:loading?5:45));}
                 catch(TimeoutException) {throw new Stop(waiting?"Время выбора устройства истекло.":"Процесс перестал отвечать. Нагрузка остановлена.");}
-                if(worker==null) {if(!plan.Scenario)Send(new{type="cancelled"});return;}
+                if(worker==null) {if(!laptop&&!plan.Scenario)Send(new{type="cancelled"});return;}
                 if(line==null||line.Length>8_000_000) throw new Stop("Диагностика прервалась без отчёта.");
                 using var packet=JsonDocument.Parse(line);
                 var message=packet.RootElement;
                 var type=message.GetProperty("type").GetString();
                 if(type=="heartbeat"&&plan.Level>0&&(plan.Kind is "mb" or "ssd" or "hdd")){
                     if(start.Elapsed.TotalSeconds>plan.Seconds+300)throw new Stop("Превышено время проверки.");
-                    if(message.TryGetProperty("sec",out _))Send(message);
+                    if(!laptop&&message.TryGetProperty("sec",out _))Send(message);
                     loading=true;
                     continue;
                 }
@@ -326,11 +333,14 @@ sealed partial class MainForm : Form {
                 if(start.Elapsed.TotalSeconds>plan.Seconds+300) throw new Stop("Превышено время проверки.");
                 if(type=="done") {
                     saved=message.GetProperty("report").Clone();
-                    if(!plan.Scenario)Send(message);
+                    if(!laptop&&!plan.Scenario)Send(message);
                     break;
                 }
-                if(plan.Scenario&&type=="problem")throw new Stop(message.GetProperty("reason").GetString()??"Диагностика прервалась без отчёта.");
-                Send(message);
+                if((laptop||plan.Scenario)&&type=="problem")throw new Stop(message.GetProperty("reason").GetString()??"Диагностика прервалась без отчёта.");
+                if(laptop){
+                    if(type=="pick")Send(new{type="laptopPick",names=message.GetProperty("names")});
+                    if(type=="sample")Send(new{type="laptopSample",sample=message.GetProperty("sample")});
+                }else Send(message);
                 if(type=="problem") return;
             }
         } catch(Exception error) {
@@ -343,8 +353,9 @@ sealed partial class MainForm : Form {
             journal.Interrupt(reason,code);
             if(partial==null)throw;
             saved=JsonSerializer.SerializeToElement(partial,Wire.Opt);
-            if(!plan.Scenario)Send(new{type="done",report=saved});
+            if(!laptop&&!plan.Scenario)Send(new{type="done",report=saved});
         } finally {waiting=false; StopWorker();currentLog=null;}
+        if(laptop)return;
         if(!plan.Scenario&&!plan.LocalSensors&&(assignment!=null||launch.Pages!=null)&&saved.HasValue) await Upload();
         else if(!plan.Scenario&&archiveRequested&&saved.HasValue)_=SaveToHistory(saved.Value);
     }

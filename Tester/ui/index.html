@@ -5,7 +5,7 @@
 <script src="theme.js"></script>
 <title>ByteBridge Hardware Tester</title>
 <link rel="icon" href="favicon.svg"><link rel="stylesheet" href="style.css">
-<script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="recovery.js"></script><link rel="stylesheet" href="inspector.css"><script defer src="inspector.js"></script><link rel="stylesheet" href="builder.css"><script defer src="builder.js"></script><script defer src="app.js"></script>
+<script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="recovery.js"></script><link rel="stylesheet" href="inspector.css"><script defer src="inspector.js"></script><link rel="stylesheet" href="builder.css"><script defer src="builder.js"></script><script defer src="laptops.js"></script><script defer src="app.js"></script><script defer src="laptop-ui.js"></script><link rel="stylesheet" href="laptop.css">
 </head>
 <body><div id="bootWait" class="bbWaiting" role="status" aria-label="Загрузка"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 74" fill="currentColor">
 <path fill-rule="evenodd" d="M1 1H25A20 20 0 0 1 39 36A21 21 0 0 1 25 73H1ZM52 1H77A20 20 0 0 1 90 36A21 21 0 0 1 77 73H52ZM62 11V31H77A10 10 0 0 0 77 11ZM62 42V63H77A10.5 10.5 0 0 0 77 42ZM8 21a15 15 0 1 0 30 0a15 15 0 1 0 -30 0ZM8 53a15 15 0 1 0 30 0a15 15 0 1 0 -30 0Z"/>
@@ -31,7 +31,7 @@
 <div class="tools"><span id="mode">Подключение…</span><button id="builder" hidden>Конструктор</button><button id="systemInfo" hidden>Мой компьютер</button><button id="watch" class="icon" title="Интерактивная презентация" aria-label="Интерактивная презентация" disabled></button><button id="theme" class="icon" aria-label="Сменить тему"></button><button class="icon" aria-label="О программе" id="help"></button><button class="icon" id="profile" title="Профиль ByteBridge" aria-label="Открыть профиль ByteBridge в браузере"></button></div></header>
 <main>
 <nav id="tabs" aria-label="Комплектующие"></nav>
-<section class="head"><h1 id="heading">Проверка видеокарты</h1><div id="options"></div></section>
+<section class="head"><h1 id="heading">Проверка видеокарты</h1><button id="notebook" hidden>Ноутбук целиком</button><div id="options"></div></section>
 <div class="grid">
 <section class="scene">
  <div class="scenehead"><div><div class="eyebrow" id="chipLabel"></div><h2 id="model"></h2></div><div class="scene-tools"><button id="reset" class="icon" title="Исходный ракурс" aria-label="Исходный ракурс"></button><button id="zoom" class="icon" title="Приблизить или отдалить" aria-label="Приблизить или отдалить"></button><button id="motion" class="icon" aria-label="Приостановить анимацию"></button></div></div>
@@ -76,7 +76,7 @@
   <button class="link" id="memoryDiagnostic" hidden>Диагностика памяти Windows</button>
   <button class="link" id="logs" hidden>Журналы</button>
   <button class="link" id="manual" hidden>Инструкция</button>
-  <span id="buildVersion">v1.4.7</span>
+  <span id="buildVersion">v1.5.0</span>
  </div>
 </div>
 </main>

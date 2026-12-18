@@ -1,0 +1,1312 @@
+[
+  {
+    "maker": "lenovo",
+    "name": "ThinkPad T480",
+    "aliases": [
+      "20l5",
+      "20l6"
+    ],
+    "size": [
+      336.6,
+      232.5,
+      19.95
+    ],
+    "color": "black",
+    "shape": [
+      77,
+      10,
+      0,
+      101,
+      14,
+      0
+    ],
+    "features": [
+      "point",
+      "buttons"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t480/"
+  },
+  {
+    "maker": "lenovo",
+    "name": "ThinkPad T480s",
+    "aliases": [
+      "20l7",
+      "20l8"
+    ],
+    "size": [
+      331.0,
+      227.0,
+      18.45
+    ],
+    "color": "black",
+    "shape": [
+      79,
+      9,
+      0,
+      100,
+      11,
+      0
+    ],
+    "features": [
+      "point",
+      "buttons"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t480s/"
+  },
+  {
+    "maker": "lenovo",
+    "name": "ThinkPad T490",
+    "aliases": [
+      "20n2",
+      "20n3"
+    ],
+    "size": [
+      329.0,
+      227.0,
+      17.9
+    ],
+    "color": "black",
+    "shape": [
+      78,
+      9,
+      0,
+      100,
+      9,
+      0
+    ],
+    "features": [
+      "point",
+      "buttons"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t490-t495/"
+  },
+  {
+    "maker": "lenovo",
+    "name": "ThinkPad T14 Gen 1",
+    "aliases": [
+      "20s0",
+      "20s1"
+    ],
+    "size": [
+      329.0,
+      227.0,
+      17.9
+    ],
+    "color": "black",
+    "shape": [
+      78,
+      9,
+      0,
+      100,
+      9,
+      0
+    ],
+    "features": [
+      "point",
+      "buttons",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-t14-gen-1-intel/"
+  },
+  {
+    "maker": "lenovo",
+    "name": "ThinkPad X1 Carbon Gen 9",
+    "aliases": [
+      "20xw",
+      "20xx"
+    ],
+    "size": [
+      315.0,
+      221.6,
+      14.9
+    ],
+    "color": "black",
+    "shape": [
+      76,
+      9,
+      0,
+      110,
+      6,
+      0
+    ],
+    "features": [
+      "point",
+      "buttons",
+      "tall",
+      "sides"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-thinkpad-x1-carbon-9th-gen-2021/"
+  },
+  {
+    "maker": "lenovo",
+    "name": "IdeaPad 3 15IIL05",
+    "aliases": [
+      "81we"
+    ],
+    "size": [
+      362.2,
+      253.4,
+      19.9
+    ],
+    "color": "blue",
+    "shape": [
+      80,
+      13,
+      -32,
+      105,
+      8,
+      0
+    ],
+    "features": [
+      "num"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-ideapad-3-15/"
+  },
+  {
+    "maker": "lenovo",
+    "name": "IdeaPad Gaming 3 15ACH6",
+    "aliases": [
+      "82k2"
+    ],
+    "size": [
+      359.6,
+      251.9,
+      24.2
+    ],
+    "color": "black",
+    "shape": [
+      82,
+      12,
+      -31,
+      110,
+      7,
+      6
+    ],
+    "features": [
+      "num",
+      "game",
+      "cyan"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-ideapad-gaming-3-15-2021/"
+  },
+  {
+    "maker": "lenovo",
+    "name": "Legion 5 15ACH6H",
+    "aliases": [
+      "82ju"
+    ],
+    "size": [
+      362.56,
+      260.61,
+      25.75
+    ],
+    "color": "black",
+    "shape": [
+      79,
+      11,
+      -30,
+      105,
+      6,
+      23
+    ],
+    "features": [
+      "num",
+      "game",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-legion-5-15-2021/"
+  },
+  {
+    "maker": "lenovo",
+    "name": "Legion 5 Pro 16ACH6H",
+    "aliases": [
+      "82jq"
+    ],
+    "size": [
+      356.0,
+      264.2,
+      26.85
+    ],
+    "color": "white",
+    "shape": [
+      80,
+      10,
+      -32,
+      120,
+      6,
+      24
+    ],
+    "features": [
+      "num",
+      "game",
+      "tall",
+      "cyan"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-legion-5-pro-16/"
+  },
+  {
+    "maker": "lenovo",
+    "name": "LOQ 15IRH8",
+    "aliases": [
+      "82xv"
+    ],
+    "size": [
+      359.6,
+      264.8,
+      25.2
+    ],
+    "color": "gray",
+    "shape": [
+      74,
+      10,
+      -33,
+      120,
+      6,
+      25
+    ],
+    "features": [
+      "num",
+      "game",
+      "cyan",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/lenovo-loq-15i-15-intel-2023/"
+  },
+  {
+    "maker": "asus",
+    "name": "X550VB",
+    "aliases": [],
+    "size": [
+      380.0,
+      251.0,
+      32.0
+    ],
+    "color": "silver",
+    "shape": [
+      78,
+      12,
+      -34,
+      104,
+      18,
+      0
+    ],
+    "features": [
+      "num",
+      "optical"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-x550vb/"
+  },
+  {
+    "maker": "asus",
+    "name": "X555L",
+    "aliases": [],
+    "size": [
+      382.0,
+      256.0,
+      26.0
+    ],
+    "color": "silver",
+    "shape": [
+      0,
+      70,
+      -31,
+      106,
+      18,
+      0
+    ],
+    "features": [
+      "num",
+      "optical",
+      "darklid"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-x555/"
+  },
+  {
+    "maker": "asus",
+    "name": "TUF Gaming FX504",
+    "aliases": [
+      "fx504"
+    ],
+    "size": [
+      384.0,
+      262.0,
+      25.1
+    ],
+    "color": "black",
+    "shape": [
+      76,
+      12,
+      -32,
+      104,
+      17,
+      0
+    ],
+    "features": [
+      "num",
+      "game",
+      "red"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-fx504/"
+  },
+  {
+    "maker": "asus",
+    "name": "TUF Gaming FX505",
+    "aliases": [
+      "fx505"
+    ],
+    "size": [
+      360.0,
+      262.0,
+      25.8
+    ],
+    "color": "black",
+    "shape": [
+      78,
+      13,
+      -31,
+      104,
+      7,
+      0
+    ],
+    "features": [
+      "num",
+      "game",
+      "red"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-fx505/"
+  },
+  {
+    "maker": "asus",
+    "name": "TUF Gaming A15 FA506",
+    "aliases": [
+      "fa506"
+    ],
+    "size": [
+      359.8,
+      256.0,
+      24.9
+    ],
+    "color": "gray",
+    "shape": [
+      72,
+      16,
+      -34,
+      108,
+      7,
+      0
+    ],
+    "features": [
+      "num",
+      "game",
+      "amber",
+      "buttons"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-a15-fa506/"
+  },
+  {
+    "maker": "asus",
+    "name": "TUF Gaming F15 FX507",
+    "aliases": [
+      "fx507"
+    ],
+    "size": [
+      354.0,
+      251.0,
+      24.9
+    ],
+    "color": "gray",
+    "shape": [
+      75,
+      13,
+      -31,
+      130,
+      6,
+      4
+    ],
+    "features": [
+      "num",
+      "game",
+      "amber"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-tuf-gaming-f15-fx507/"
+  },
+  {
+    "maker": "asus",
+    "name": "ROG Zephyrus G14 GA401",
+    "aliases": [
+      "ga401"
+    ],
+    "size": [
+      324.0,
+      222.0,
+      19.9
+    ],
+    "color": "gray",
+    "shape": [
+      0,
+      74,
+      0,
+      105,
+      7,
+      0
+    ],
+    "features": [
+      "game",
+      "sides",
+      "nocam"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-rog-zephyrus-g14-ga401/"
+  },
+  {
+    "maker": "asus",
+    "name": "ROG Strix G15 G513",
+    "aliases": [
+      "g513"
+    ],
+    "size": [
+      354.0,
+      259.0,
+      27.2
+    ],
+    "color": "black",
+    "shape": [
+      75,
+      12,
+      0,
+      130,
+      6,
+      21
+    ],
+    "features": [
+      "game",
+      "rgb",
+      "nocam"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-rog-strix-g15-g513-2022/"
+  },
+  {
+    "maker": "asus",
+    "name": "VivoBook 15 X1504",
+    "aliases": [
+      "x1504"
+    ],
+    "size": [
+      359.7,
+      232.5,
+      17.9
+    ],
+    "color": "silver",
+    "shape": [
+      0,
+      74,
+      -24,
+      130,
+      7,
+      0
+    ],
+    "features": [
+      "num",
+      "pale"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-vivobook-15-x1504/"
+  },
+  {
+    "maker": "asus",
+    "name": "ZenBook 14 UX433",
+    "aliases": [
+      "ux433"
+    ],
+    "size": [
+      319.0,
+      199.0,
+      15.9
+    ],
+    "color": "white",
+    "shape": [
+      0,
+      80,
+      0,
+      105,
+      5,
+      0
+    ],
+    "features": [
+      "pale",
+      "gold"
+    ],
+    "reference": "https://laptopmedia.com/series/asus-zenbook-14-ux433/"
+  },
+  {
+    "maker": "acer",
+    "name": "Aspire E1-572G",
+    "aliases": [],
+    "size": [
+      382.0,
+      256.0,
+      25.0
+    ],
+    "color": "black",
+    "shape": [
+      78,
+      12,
+      -33,
+      105,
+      18,
+      0
+    ],
+    "features": [
+      "num",
+      "optical"
+    ],
+    "reference": "https://laptopmedia.com/series/acer-aspire-e1-572g/"
+  },
+  {
+    "maker": "acer",
+    "name": "Aspire 3 A315-56",
+    "aliases": [
+      "a31556"
+    ],
+    "size": [
+      363.4,
+      247.5,
+      19.9
+    ],
+    "color": "black",
+    "shape": [
+      76,
+      11,
+      -32,
+      105,
+      9,
+      0
+    ],
+    "features": [
+      "num"
+    ],
+    "reference": "https://laptopmedia.com/series/acer-aspire-3-a315-56/"
+  },
+  {
+    "maker": "acer",
+    "name": "Aspire 3 A315-58",
+    "aliases": [
+      "a31558"
+    ],
+    "size": [
+      363.4,
+      238.4,
+      19.9
+    ],
+    "color": "silver",
+    "shape": [
+      76,
+      12,
+      -31,
+      106,
+      9,
+      0
+    ],
+    "features": [
+      "num"
+    ],
+    "reference": "https://laptopmedia.com/series/acer-aspire-3-a315-58/"
+  },
+  {
+    "maker": "acer",
+    "name": "Aspire 5 A515-51G",
+    "aliases": [
+      "a51551g"
+    ],
+    "size": [
+      382.0,
+      263.0,
+      22.0
+    ],
+    "color": "black",
+    "shape": [
+      0,
+      78,
+      -34,
+      106,
+      17,
+      0
+    ],
+    "features": [
+      "num",
+      "optical"
+    ],
+    "reference": "https://laptopmedia.com/series/acer-aspire-5-a515-51-a515-51g/"
+  },
+  {
+    "maker": "acer",
+    "name": "Aspire 5 A515-57",
+    "aliases": [
+      "a51557"
+    ],
+    "size": [
+      362.9,
+      237.8,
+      17.9
+    ],
+    "color": "gray",
+    "shape": [
+      0,
+      77,
+      -35,
+      126,
+      7,
+      0
+    ],
+    "features": [
+      "num"
+    ],
+    "reference": "https://laptopmedia.com/series/acer-aspire-5-a515-57/"
+  },
+  {
+    "maker": "acer",
+    "name": "Nitro 5 AN515-54",
+    "aliases": [
+      "an51554"
+    ],
+    "size": [
+      363.0,
+      255.0,
+      25.9
+    ],
+    "color": "black",
+    "shape": [
+      0,
+      58,
+      -33,
+      106,
+      8,
+      10
+    ],
+    "features": [
+      "num",
+      "game",
+      "red"
+    ],
+    "reference": "https://laptopmedia.com/series/acer-nitro-5-an515-54/"
+  },
+  {
+    "maker": "acer",
+    "name": "Nitro 5 AN515-58",
+    "aliases": [
+      "an51558"
+    ],
+    "size": [
+      360.4,
+      271.1,
+      26.9
+    ],
+    "color": "black",
+    "shape": [
+      78,
+      12,
+      -33,
+      111,
+      7,
+      18
+    ],
+    "features": [
+      "num",
+      "game",
+      "red",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/acer-nitro-5-an515-58/"
+  },
+  {
+    "maker": "acer",
+    "name": "Predator Helios 300 PH315-55",
+    "aliases": [
+      "ph31555"
+    ],
+    "size": [
+      359.4,
+      276.4,
+      25.9
+    ],
+    "color": "black",
+    "shape": [
+      76,
+      12,
+      -34,
+      110,
+      7,
+      21
+    ],
+    "features": [
+      "num",
+      "game",
+      "rgb",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/acer-predator-helios-300-ph315-55/"
+  },
+  {
+    "maker": "hp",
+    "name": "EliteBook 840 G3",
+    "aliases": [],
+    "size": [
+      338.0,
+      237.0,
+      19.0
+    ],
+    "color": "silver",
+    "shape": [
+      0,
+      65,
+      0,
+      100,
+      14,
+      0
+    ],
+    "features": [
+      "point",
+      "buttons",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/hp-elitebook-840-g3/"
+  },
+  {
+    "maker": "hp",
+    "name": "EliteBook 840 G5",
+    "aliases": [],
+    "size": [
+      326.0,
+      234.0,
+      17.9
+    ],
+    "color": "silver",
+    "shape": [
+      77,
+      10,
+      0,
+      110,
+      9,
+      0
+    ],
+    "features": [
+      "point",
+      "buttons",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/hp-elitebook-840-g5/"
+  },
+  {
+    "maker": "hp",
+    "name": "EliteBook 840 G9",
+    "aliases": [],
+    "size": [
+      316.0,
+      224.0,
+      19.2
+    ],
+    "color": "silver",
+    "shape": [
+      0,
+      74,
+      0,
+      120,
+      6,
+      0
+    ],
+    "features": [
+      "tall",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/hp-elitebook-840-g9/"
+  },
+  {
+    "maker": "hp",
+    "name": "Pavilion Gaming 15-ec0000",
+    "aliases": [
+      "15ec0",
+      "15ec1"
+    ],
+    "size": [
+      360.0,
+      257.0,
+      23.5
+    ],
+    "color": "black",
+    "shape": [
+      0,
+      49,
+      -28,
+      115,
+      7,
+      7
+    ],
+    "features": [
+      "num",
+      "game",
+      "green",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/hp-pavilion-gaming-15-15-ec0000-ec1000/"
+  },
+  {
+    "maker": "hp",
+    "name": "Pavilion Gaming 15-dk0000",
+    "aliases": [
+      "15dk0",
+      "15dk1"
+    ],
+    "size": [
+      360.0,
+      256.0,
+      23.4
+    ],
+    "color": "black",
+    "shape": [
+      0,
+      51,
+      -30,
+      116,
+      7,
+      9
+    ],
+    "features": [
+      "num",
+      "game",
+      "green",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/hp-pavilion-gaming-15-15-dk0000-dk1000/"
+  },
+  {
+    "maker": "hp",
+    "name": "OMEN 15-dc0000",
+    "aliases": [
+      "15dc0"
+    ],
+    "size": [
+      360.0,
+      263.0,
+      26.0
+    ],
+    "color": "black",
+    "shape": [
+      0,
+      47,
+      -30,
+      103,
+      8,
+      11
+    ],
+    "features": [
+      "num",
+      "game",
+      "red",
+      "buttons"
+    ],
+    "reference": "https://laptopmedia.com/series/hp-omen-15-2018-15-dc0000/"
+  },
+  {
+    "maker": "hp",
+    "name": "Victus 15-fa0000",
+    "aliases": [
+      "15fa0",
+      "15fb0"
+    ],
+    "size": [
+      357.88,
+      255.01,
+      23.5
+    ],
+    "color": "gray",
+    "shape": [
+      0,
+      69,
+      -32,
+      125,
+      7,
+      6
+    ],
+    "features": [
+      "num",
+      "game",
+      "grill"
+    ],
+    "reference": "https://laptopmedia.com/series/hp-victus-15-15-fa0000-fb0000/"
+  },
+  {
+    "maker": "hp",
+    "name": "Pavilion 15-eg3000",
+    "aliases": [
+      "15eg3"
+    ],
+    "size": [
+      360.17,
+      233.93,
+      18.0
+    ],
+    "color": "silver",
+    "shape": [
+      0,
+      78,
+      -31,
+      115,
+      6,
+      0
+    ],
+    "features": [
+      "num",
+      "pale"
+    ],
+    "reference": "https://laptopmedia.com/series/hp-pavilion-15-15-eg3000/"
+  },
+  {
+    "maker": "dell",
+    "name": "Inspiron 15 3567",
+    "aliases": [
+      "inspiron3567"
+    ],
+    "size": [
+      380.0,
+      260.0,
+      23.65
+    ],
+    "color": "black",
+    "shape": [
+      77,
+      12,
+      -33,
+      105,
+      18,
+      0
+    ],
+    "features": [
+      "num",
+      "optical"
+    ],
+    "reference": "https://laptopmedia.com/series/dell-inspiron-15-3567/"
+  },
+  {
+    "maker": "dell",
+    "name": "Inspiron 15 3580",
+    "aliases": [
+      "inspiron3580"
+    ],
+    "size": [
+      380.0,
+      258.0,
+      20.7
+    ],
+    "color": "black",
+    "shape": [
+      78,
+      11,
+      -32,
+      105,
+      16,
+      0
+    ],
+    "features": [
+      "num"
+    ],
+    "reference": "https://laptopmedia.com/series/dell-inspiron-15-3580/"
+  },
+  {
+    "maker": "dell",
+    "name": "Inspiron 15 3520",
+    "aliases": [
+      "inspiron3520"
+    ],
+    "size": [
+      358.5,
+      235.56,
+      18.99
+    ],
+    "color": "silver",
+    "shape": [
+      80,
+      10,
+      -32,
+      115,
+      7,
+      0
+    ],
+    "features": [
+      "num"
+    ],
+    "reference": "https://laptopmedia.com/series/dell-inspiron-15-3520/"
+  },
+  {
+    "maker": "dell",
+    "name": "G3 15 3590",
+    "aliases": [
+      "g33590"
+    ],
+    "size": [
+      365.5,
+      254.0,
+      23.1
+    ],
+    "color": "black",
+    "shape": [
+      0,
+      54,
+      -30,
+      105,
+      8,
+      9
+    ],
+    "features": [
+      "num",
+      "game",
+      "cyan"
+    ],
+    "reference": "https://laptopmedia.com/series/dell-g3-15-3590/"
+  },
+  {
+    "maker": "dell",
+    "name": "XPS 13 9360",
+    "aliases": [],
+    "size": [
+      304.0,
+      200.0,
+      15.0
+    ],
+    "color": "black",
+    "shape": [
+      0,
+      80,
+      0,
+      105,
+      5,
+      0
+    ],
+    "features": [
+      "silverlid",
+      "chin"
+    ],
+    "reference": "https://laptopmedia.com/series/dell-xps-13-9360/"
+  },
+  {
+    "maker": "dell",
+    "name": "XPS 13 9300",
+    "aliases": [],
+    "size": [
+      296.0,
+      199.0,
+      14.8
+    ],
+    "color": "black",
+    "shape": [
+      0,
+      83,
+      0,
+      112,
+      4,
+      0
+    ],
+    "features": [
+      "silverlid",
+      "tall"
+    ],
+    "reference": "https://laptopmedia.com/series/dell-xps-13-9300/"
+  },
+  {
+    "maker": "dell",
+    "name": "XPS 13 9315",
+    "aliases": [],
+    "size": [
+      295.4,
+      199.4,
+      13.99
+    ],
+    "color": "blue",
+    "shape": [
+      0,
+      83,
+      0,
+      112,
+      4,
+      0
+    ],
+    "features": [
+      "tall",
+      "pale"
+    ],
+    "reference": "https://laptopmedia.com/series/dell-xps-13-9315/"
+  },
+  {
+    "maker": "msi",
+    "name": "GF63 8RC",
+    "aliases": [
+      "gf638"
+    ],
+    "size": [
+      359.0,
+      254.0,
+      21.7
+    ],
+    "color": "black",
+    "shape": [
+      76,
+      10,
+      0,
+      105,
+      7,
+      5
+    ],
+    "features": [
+      "game",
+      "red"
+    ],
+    "reference": "https://laptopmedia.com/series/msi-gf63-8rx/"
+  },
+  {
+    "maker": "msi",
+    "name": "Thin GF63 12VE",
+    "aliases": [
+      "gf6312v"
+    ],
+    "size": [
+      359.0,
+      254.0,
+      21.7
+    ],
+    "color": "black",
+    "shape": [
+      75,
+      11,
+      0,
+      105,
+      7,
+      6
+    ],
+    "features": [
+      "game",
+      "red"
+    ],
+    "reference": "https://laptopmedia.com/series/msi-thin-gf63-12vx/"
+  },
+  {
+    "maker": "msi",
+    "name": "Katana GF66 11UC",
+    "aliases": [
+      "gf6611"
+    ],
+    "size": [
+      359.0,
+      259.0,
+      24.9
+    ],
+    "color": "black",
+    "shape": [
+      77,
+      12,
+      -30,
+      105,
+      7,
+      7
+    ],
+    "features": [
+      "num",
+      "game",
+      "red"
+    ],
+    "reference": "https://laptopmedia.com/series/msi-katana-gf66/"
+  },
+  {
+    "maker": "msi",
+    "name": "Modern 14 C12M",
+    "aliases": [],
+    "size": [
+      319.9,
+      223.0,
+      19.35
+    ],
+    "color": "gray",
+    "shape": [
+      0,
+      77,
+      0,
+      105,
+      7,
+      0
+    ],
+    "features": [],
+    "reference": "https://laptopmedia.com/series/msi-modern-14-c12mx/"
+  },
+  {
+    "maker": "huawei",
+    "name": "MateBook D 14 2021",
+    "aliases": [
+      "nblkwax9x"
+    ],
+    "size": [
+      322.5,
+      214.8,
+      15.9
+    ],
+    "color": "silver",
+    "shape": [
+      0,
+      70,
+      0,
+      120,
+      6,
+      0
+    ],
+    "features": [
+      "nocam"
+    ],
+    "reference": "https://laptopmedia.com/series/huawei-matebook-d-14-2021/"
+  },
+  {
+    "maker": "huawei",
+    "name": "MateBook D 15 2021",
+    "aliases": [
+      "bohwax9x"
+    ],
+    "size": [
+      357.8,
+      229.9,
+      16.9
+    ],
+    "color": "silver",
+    "shape": [
+      0,
+      72,
+      0,
+      120,
+      6,
+      0
+    ],
+    "features": [
+      "nocam"
+    ],
+    "reference": "https://laptopmedia.com/series/huawei-matebook-d-15-2021/"
+  },
+  {
+    "maker": "huawei",
+    "name": "MateBook D 16",
+    "aliases": [
+      "rlef"
+    ],
+    "size": [
+      356.7,
+      248.7,
+      18.4
+    ],
+    "color": "gray",
+    "shape": [
+      0,
+      73,
+      -30,
+      120,
+      6,
+      0
+    ],
+    "features": [
+      "num",
+      "tall"
+    ],
+    "reference": "https://laptopmedia.com/series/huawei-matebook-d-16/"
+  }
+]

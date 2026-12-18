@@ -24,6 +24,26 @@ PassportTests.Run();
 TabTests.Run().GetAwaiter().GetResult();
 int count=0;
 void Check(bool v,string label) { if(!v) throw new Exception(label); count++; }
+foreach(int l in new[]{1,2})foreach(string disk in new[]{"ssd","hdd","both"}){
+    var suite=Laptop.Plans(l,disk);
+    Check(suite.All(p=>p.Valid()&&p.Level==l)&&suite[0].Kind=="mb"&&suite[^1].Kind=="gpu"&&suite[^1].GpuMode==1,"safe laptop sequence");
+}
+{
+    var expected=Laptop.Plans(1,"ssd")[0];
+    var board=new Report(expected){Model="Board",Elapsed=300,UnitHash="do-not-include"};
+    board.Field("Серийный номер платы","do-not-include");
+    board.Finish("completed","");
+    var raw=JsonSerializer.SerializeToElement(board,Wire.Opt);
+    Check(Laptop.Passed(expected,raw),"completed board");
+    Check(!Wire.Json(PagesJob.LaptopStage(raw)).Contains("do-not-include"),"private laptop fields");
+    foreach(var flag in new[]{"thermalFlags","sensorLosses","wheaEvents","displayResets","pending","mediaErrors"}){
+        board.Results[flag]=1;
+        Check(!Laptop.Passed(expected,JsonSerializer.SerializeToElement(board,Wire.Opt)),"halt after "+flag);
+        board.Results.Clear();
+    }
+    try{Laptop.Plans(3,"both");throw new Exception("unsafe laptop plan");}catch(Stop){}
+}
+Check(Launch.Parse(["bytebridge://laptop/"+new string('a',32)+"/"+new string('b',64)]).Notebook?.Kind=="laptop","laptop job");
 {
     var integrated=new Card(1,"Intel(R) HD Graphics 4000",0x8086,0,null,"");
     var mobile=new Card(2,"GeForce GT 720M",0x10de,0,1,"");

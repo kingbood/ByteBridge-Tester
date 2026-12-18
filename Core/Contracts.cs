@@ -57,10 +57,13 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     }
 }
 public record Launch(string? Ticket, string? Local, PagesJob? Pages=null) {
+    public PagesJob? Notebook {get;init;}
     public static Launch Parse(string[] args) {
         if(args.Length==0) return new(null,null);
         if(args.Length!=1) throw new ArgumentException();
         if(args[0].Length>240)throw new ArgumentException();
+        var notebook=Regex.Match(args[0],@"\Abytebridge://laptop/([a-f0-9]{32})/([a-f0-9]{64})/?\z");
+        if(notebook.Success)return new Launch(null,null){Notebook=PagesJob.LaptopJob(notebook.Groups[1].Value,notebook.Groups[2].Value)};
         if(PagesJob.Parse(args[0]) is { } pages)return new(null,pages.Kind,pages);
         var m=Regex.Match(args[0],@"\A(?:bytebridge://(?:test/([0-9a-f]{48})|local/([a-z]{2,3}))/?|ByteBridge-([0-9a-f]{48}|[a-z]{2,3})(?: \(\d{1,3}\))?\.exe)\z",RegexOptions.CultureInvariant);
         if(!m.Success) throw new ArgumentException();
