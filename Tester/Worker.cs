@@ -35,7 +35,8 @@ internal sealed partial class Worker(Report r) {
         string? scope=null;
         bool resume=false;
         bool cycle=line.StartsWith("cycle:",StringComparison.Ordinal);
-        if(cycle||line.StartsWith("progress:",StringComparison.Ordinal)){
+        bool online=line.StartsWith("online:",StringComparison.Ordinal);
+        if(cycle||online||line.StartsWith("progress:",StringComparison.Ordinal)){
             var args=line.Split(':',4);
             if(args.Length!=4||args[1].Length!=64)return;
             scope=args[1];resume=args[2]=="yes";line=args[3];
@@ -62,7 +63,7 @@ internal sealed partial class Worker(Report r) {
         catch(Stop e) {Send(new{type="problem",reason=e.Message});return;}
         var report=new Report(plan);
         try {
-            var w=new Worker(report){slot=scope,restoring=resume};
+            var w=new Worker(report){slot=scope,restoring=resume,online=online};
             if(plan.Kind!="mb") Power();
             w.Phase("detect");
             switch(plan.Kind) {
@@ -83,7 +84,7 @@ internal sealed partial class Worker(Report r) {
         catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}
         catch(Exception e) {report.Finish("incomplete","Проверка прервана · "+e.GetType().Name+" · "+e.HResult.ToString("X8"));}
         if(probe){Send(new{type="problem",reason=report.Reason});return;}
-        if(scope!=null&&(!resume||report.Resume!=null)&&((!cycle&&report.State=="completed")||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
+        if(scope!=null&&(!resume||report.Resume!=null)&&((!cycle&&!online&&report.State=="completed")||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
             ProgressStore.Clear(scope);
         Send(new{type="done",report});
     }
@@ -285,11 +286,11 @@ internal sealed partial class Worker(Report r) {
             var rows=Read(()=>Rows("SELECT Name,PNPClass,DeviceID,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE Present=True"));
             if(rows.Count==0||rows.Any(x=>!int.TryParse(x.Get("ConfigManagerErrorCode"),out _)))
                 throw new Stop("Сведения о состоянии PnP неполные.");
-            if(initial)r.Field("Опрошено устройств PnP",rows.Count);
+            if(observation==null)r.Field("Опрошено устройств PnP",rows.Count);
             bool error=false;
             foreach(var group in groups){
                 var list=rows.Where(group.Includes).ToArray();
-                if(initial){
+                if(initial||observation?.Ended==true){
                     r.Field(group.Name+" · устройств",list.Length);
                     // Friendly names can contain user/device names. A listing
                     // needs only the public per-group counts.

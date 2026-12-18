@@ -8,7 +8,13 @@ namespace ByteBridge;
 // Only the original job holder can request and decrypt the result.
 public static class TabReturn {
     public static int Port(string id)=>40000+Convert.ToInt32(id[..4],16)%8000;
-    public static async Task<bool> SendAsync(PagesJob job,string link,CancellationToken cancel,Action<System.Text.Json.JsonElement>? onCard=null,Action<string>? onBrowser=null){
+    public static async Task<bool> SendAsync(PagesJob job,string link,CancellationToken cancel,Action<System.Text.Json.JsonElement>? onCard=null,Action<string>? onBrowser=null,Uri? notebookSite=null){
+        // Only the installed tester configuration can supply a pilot origin.
+        // Never derive an allowed origin from request headers, command line or report data.
+        if(notebookSite!=null&&(job.Kind!="laptop"||job.History||notebookSite.Scheme!=Uri.UriSchemeHttps||
+            notebookSite.UserInfo!=""||notebookSite.PathAndQuery!="/"||notebookSite.Fragment!=""))
+            throw new ArgumentException("Недопустимый адрес сайта.");
+        var origin=notebookSite?.GetLeftPart(UriPartial.Authority)??"https://kingbood.github.io";
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(cancel);
         lifetime.CancelAfter(TimeSpan.FromMinutes(3));
         var port=Port(job.Id);
@@ -38,7 +44,6 @@ public static class TabReturn {
                     var values=lines.Skip(1).Where(l=>l.StartsWith(key+":",StringComparison.OrdinalIgnoreCase)).ToArray();
                     return values.Length==1&&values[0][(key.Length+1)..].Trim()==expected;
                 }
-                const string origin="https://kingbood.github.io";
                 async Task Deny()=>await stream.WriteAsync("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray(),request.Token);
                 if(!Exact("Host","127.0.0.1:"+port)||!Exact("Origin",origin)){await Deny();continue;}
                 string path=delivered?"/bytebridge/comparison":"/bytebridge/result";

@@ -109,7 +109,7 @@ internal sealed partial class Worker {
             if(smart.SmartAttributes.Count==0) throw new Stop("SMART не прочитан.");
             // DiskInfoToolkit 1.1.2 replaces attribute objects on a successful refresh.
             // Failed reads can leave the old list intact, even on the first update.
-            if(r.Elapsed-started>3 || (before!=null&&ReferenceEquals(before,smart.SmartAttributes.FirstOrDefault())))
+            if(timer.Elapsed.TotalSeconds-started>3 || (before!=null&&ReferenceEquals(before,smart.SmartAttributes.FirstOrDefault())))
                 throw new Stop("Не подтверждено обновление данных SMART. Нагрузка остановлена.");
             Record("powerOnHours",Math.Max(smart.DetectedPowerOnHours,smart.MeasuredPowerOnHours) is >0 and var hours?hours:Attr(SmartAttributeType.PowerOnHours));
             Record("powerCycles",smart.PowerOnCount>0?smart.PowerOnCount:Attr(SmartAttributeType.PowerCycleCount));

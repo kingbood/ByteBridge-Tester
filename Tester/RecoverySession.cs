@@ -2,7 +2,7 @@ namespace ByteBridge;
 
 internal sealed partial class Worker {
     string? slot;
-    bool restoring;
+    bool restoring,online;
     void Attach(string identity){
         if(slot==null)return;
         var device=Wire.Hash(Wire.Json(new{r.Model,r.Vendor,r.UnitHash,identity,Environment.MachineName}));
@@ -10,10 +10,21 @@ internal sealed partial class Worker {
             var old=ProgressStore.Read<TestProgress>(slot)??throw new Stop("Параметры задания не совпали. Начните новый тест.");
             old.Apply(r,device,DateTimeOffset.UtcNow);
         }
+        if(online){
+            // Wait before starting the timer or any workload. Never block a running thermal controller.
+            Send(new{type="serverAttach",binding=Wire.Hash(Wire.Json(new{device,r.Plan,slot}))});
+            if(Input.ReadLine()!="ready")throw new Stop("Сервер не подтвердил задание.");
+        }
         double last=r.Elapsed;
         bool warned=false;
         r.Checkpoint=(seconds,disk)=>{
             if(seconds-last<15||seconds>TestProgress.LastPoint(r.Plan)||r.Samples.Count==0||!TestProgress.Safe(r))return;
+            // Never replace a resumable save with a tail that the server
+            // cannot reconcile after a network outage or a process crash.
+            if(online){
+                var ack=ProgressStore.Read<Bridge.Confirmed>(slot+"/ack");
+                if(ack==null||seconds-ack.Seconds>(r.Plan.Kind is "ssd" or "hdd"&&r.Plan.Level==3?60:19.9))return;
+            }
             last=seconds;
             var cp=new TestProgress(r.Plan,device,r.Started,DateTimeOffset.UtcNow,seconds,r.Passes,r.Results,r.Samples.ToArray(),disk?.Save());
             if(!ProgressStore.Write(slot,cp)&&!warned){warned=true;Send(new{type="saveWarning"});}
@@ -21,10 +32,12 @@ internal sealed partial class Worker {
     }
 }
 sealed partial class MainForm {
-    string Scope(string kind)=>Wire.Hash(((kind=="laptop"?launch.Notebook:launch.Pages)?.Id??"local")+"/"+kind);
+    bool restoredServer;
+    bool ServerProgress=>assignment?.Live==true&&!Slots.Portable;
+    string Scope(string kind)=>ServerProgress?Bridge.Scope(assignment!,bridge.Origin):Wire.Hash(((kind=="laptop"?launch.Notebook:launch.Pages)?.Id??"local")+"/"+kind);
     bool OfflineProgress=>assignment==null&&launch.Ticket==null&&!Slots.Portable;
     TestProgress? Pending(string kind){
-        if(!OfflineProgress)return null;
+        if(!OfflineProgress&&(!ServerProgress||assignment?.Kind!=kind))return null;
         var data=ProgressStore.Read<TestProgress>(Scope(kind));
         return data!=null&&data.Plan.Valid()&&data.Plan.Kind==kind&&data.Fresh(DateTimeOffset.UtcNow)?data:null;
     }

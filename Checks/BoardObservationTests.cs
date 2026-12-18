@@ -15,13 +15,13 @@ static class BoardObservationTests {
         }
         static Report Make(int level=1)=>new(new Plan("mb",Plan.Levels["mb"][level-1]){Level=level});
         static Device[] Devices(int code=0)=>[new("PRIVATE-PCI-ID",code,true),new("PRIVATE-USB-ID",0,true)];
-        static BoardObservation Simulate(Report report,Device[]? transient=null){
+        static BoardObservation Simulate(Report report,Device[]? transient=null,Device[]? final=null){
             var observation=new BoardObservation(report);
             observation.Scan(Devices());
             observation.Tick(0);
             for(int step=1;!observation.Ended;step++){
                 observation.Tick(step*1.003);
-                if(observation.Due)observation.Scan(transient!=null&&report.Results["boardPnpScans"]==1?transient:Devices());
+                if(observation.Due)observation.Scan(observation.Ended&&final!=null?final:transient!=null&&report.Results["boardPnpScans"]==1?transient:Devices());
             }
             return observation;
         }
@@ -51,6 +51,10 @@ static class BoardObservationTests {
         Require(changes.Results["boardPnpAdded"]==2&&changes.Results["boardPnpRemoved"]==2,"case insensitive sets, hotplug is not a fault");
         Require(!changes.Results.ContainsKey("wheaEvents")&&!changes.Results.ContainsKey("boardPnpEvents")&&
             changes.Missing.Any(s=>s.Contains("WHEA")),"missing log is not zero issues");
+        var unplugged=Make();
+        Simulate(unplugged,final:[new("PRIVATE-PCI-ID",0,true)]).Complete((0,0));
+        Require(unplugged.Facts["Опрошено устройств PnP"]=="1"&&unplugged.Results["boardPnpDevices"]==1&&
+            unplugged.Results["boardPnpRemoved"]==1,"latest count reflects hotplug, retaining disconnect evidence");
         var bad=Make();
         var failed=Simulate(bad,[new("a",22,true),new("b",28,false),new("c",0,false)]);
         Reject(()=>failed.Complete((0,0)),"prior device issue despite healthy final poll");

@@ -9,6 +9,8 @@ static IEnumerable<PagesJob> Drafts(string seed){
     }
 }
 if(args.Length==1){
+    var server=ProgressStore.ServerRecords<ServerFixture>(v=>"seller/online-"+v.Job).Single(v=>v.Job==args[0]);
+    if(server.SigningKey!=Wire.Hash(args[0]))throw new InvalidDataException();
     var found=ProgressStore.Sellers().ToArray();
     foreach(var draft in Drafts(args[0])){
         var item=found.Single(x=>(x.Start.Pages??x.Start.Notebook)?.Id==draft.Id);
@@ -34,6 +36,7 @@ if(args.Length==1){
 string scope=Guid.NewGuid().ToString("N");
 string? key=null;
 try{
+    if(!ProgressStore.Write("seller/online-"+scope,new ServerFixture(scope,Wire.Hash(scope))))throw new IOException();
     foreach(var draft in Drafts(scope))if(!ProgressStore.Remember(draft,"Edge"))throw new IOException();
     if(ProgressStore.Remember(PagesJob.ForNotebookHistory(),"Edge")||
        ProgressStore.Remember(PagesJob.LaptopJob(scope,Wire.Hash(scope),true),"Edge"))throw new InvalidDataException();
@@ -54,6 +57,7 @@ try{
     if(!ProgressStore.Write(scope+"/book",cycle.Capture(new()))||!ProgressStore.Write(key,point))throw new IOException();
     using var child=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,scope){UseShellExecute=false})!;
     if(!child.WaitForExit(20000)||child.ExitCode!=0)throw new Exception("Recovery failed");
-}finally{foreach(var draft in Drafts(scope))ProgressStore.Clear("seller/"+draft.Id);ProgressStore.Clear(scope);ProgressStore.Clear(scope+"/book");if(key!=null)ProgressStore.Clear(key);}
+}finally{ProgressStore.Clear("seller/online-"+scope);foreach(var draft in Drafts(scope))ProgressStore.Clear("seller/"+draft.Id);ProgressStore.Clear(scope);ProgressStore.Clear(scope+"/book");if(key!=null)ProgressStore.Clear(key);}
 if(ProgressStore.Read<TestProgress>(scope)!=null)throw new Exception("Cleanup failed");
-Console.WriteLine("Windows encrypted checkpoint survived process restart");
+Console.WriteLine("Windows encrypted checkpoint and server binding survived process restart");
+sealed record ServerFixture(string Job,string SigningKey);

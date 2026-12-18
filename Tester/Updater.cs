@@ -116,7 +116,7 @@ sealed partial class MainForm {
         if(IsDisposed)return;
         if(restartKey==null&&LocalOnly&&launch.Notebook==null&&!Slots.Portable)await OfferRecovery();
         if(IsDisposed)return;
-        if(launch.Ticket!=null)assignment=await bridge.Claim(launch.Ticket);
+        if(launch.Ticket!=null&&assignment==null)assignment=await bridge.Claim(launch.Ticket);
         var formFactor=LocalOnly && launch.Notebook==null?Task.Run(DetectNotebook):Task.FromResult(false);
         bool notebookDetected=false;
         try{notebookDetected=await formFactor.WaitAsync(TimeSpan.FromSeconds(2));}

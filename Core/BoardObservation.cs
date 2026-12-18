@@ -44,6 +44,9 @@ public sealed class BoardObservation {
         var results=report.Results;
         results["boardPnpScans"]=++scans;
         results["boardPnpDevices"]=ids.Count;
+        // The passport validates this count against the most recent poll.
+        // Keep the add/remove counters and peak error history across scans.
+        report.Field("Опрошено устройств PnP",ids.Count);
         results["boardPnpAdded"]=results.GetValueOrDefault("boardPnpAdded")+
             (previous==null?0:ids.Count(id=>!previous.Contains(id)));
         results["boardPnpRemoved"]=results.GetValueOrDefault("boardPnpRemoved")+

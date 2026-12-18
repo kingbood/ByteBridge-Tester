@@ -38,6 +38,13 @@ static class TabTests {
             buyer.Comparison("not-base64",hash)!=null)throw new Exception("Card binding failed");
         tag[0]^=1;
         if(buyer.Comparison(Convert.ToBase64String([..nonce,..cipher,..tag]),hash)!=null)throw new Exception("Card authentication failed");
+        var notebook=PagesJob.LaptopJob(id,key);
+        const string pilot="https://beta.example.invalid";
+        var pilotTask=TabReturn.SendAsync(notebook,PagesJob.Site+"#laptop/fixture",lifetime.Token,notebookSite:new Uri(pilot));
+        try{await Request("GET",site,proof);throw new Exception("Pilot report reached Pages");}
+        catch(HttpRequestException){}
+        if(await Request("GET",pilot,proof)!="#laptop/fixture"||!await pilotTask)throw new Exception("Pilot notebook return");
+        Console.WriteLine("Pilot notebook handoff restricted to configured origin passed");
         Console.WriteLine("Comparison authentication and report binding passed");
         Console.WriteLine("Original tab handoff, wrong origin, wrong job and preflight passed");
     }

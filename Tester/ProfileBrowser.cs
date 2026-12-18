@@ -49,8 +49,11 @@ sealed partial class MainForm {
         menu.Closed+=(_,_)=>BeginInvoke(new Action(menu.Dispose));
         menu.Show(this,new Point(Math.Max(0,ClientSize.Width-menu.PreferredSize.Width-24),48));
     }
+    static Uri? NotebookSite(PagesJob? job)=>job is {Kind:"laptop",History:false}&&
+        Uri.TryCreate(Slots.Origin,UriKind.Absolute,out var site)&&site.Scheme==Uri.UriSchemeHttps?site:null;
     static bool LaunchIn(string family,string url){
-        if(!url.StartsWith(PagesJob.Site,StringComparison.Ordinal))return false;
+        if(!url.StartsWith(PagesJob.Site,StringComparison.Ordinal)&&
+            !(Slots.Origin.StartsWith("https://",StringComparison.Ordinal)&&Slots.Origin.EndsWith('/')&&url.StartsWith(Slots.Origin,StringComparison.Ordinal)))return false;
         ProcessStartInfo info;
         if(family=="По умолчанию")info=new(url){UseShellExecute=true};
         else {
@@ -78,7 +81,7 @@ sealed partial class MainForm {
                 if(tabOpened||submitted||IsDisposed)return;
             }finally{openingProfile=false;}
         }
-        OpenInBrowser(PagesJob.Site+"#profile",choose);
+        OpenInBrowser((NotebookSite(launch.Notebook)?.AbsoluteUri??PagesJob.Site)+"#profile",choose);
     }
     bool tabOpened;
     async Task ConnectTab(PagesJob job,bool profile=false){
@@ -87,7 +90,7 @@ sealed partial class MainForm {
         lifetime.CancelAfter(TimeSpan.FromSeconds(profile?12:90));
         tabOpened=false;
         try{
-            tabOpened=await TabReturn.SendAsync(job,PagesJob.Site+(profile?job.ProfileFragment:"#bb-connect"),lifetime.Token,onBrowser:RememberBrowser);
+            tabOpened=await TabReturn.SendAsync(job,PagesJob.Site+(profile?job.ProfileFragment:"#bb-connect"),lifetime.Token,onBrowser:RememberBrowser,notebookSite:NotebookSite(job));
         }catch(Exception ex) when(ex is OperationCanceledException or SocketException or IOException){}
         finally{connecting=null;}
     }

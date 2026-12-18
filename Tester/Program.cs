@@ -46,7 +46,7 @@ static class Program {
     }
 }
 sealed record Assignment(string Job,string Challenge,string Kind,int Seconds,string Listing,bool Live=false,string Purpose="sale",Plan? SellerPlan=null);
-sealed class Bridge : IDisposable {
+sealed partial class Bridge : IDisposable {
     readonly HttpClient client;
     readonly ECDsa key=ECDsa.Create(ECCurve.NamedCurves.nistP256);
     public string Origin=>client.BaseAddress!.GetLeftPart(UriPartial.Authority);
@@ -75,16 +75,21 @@ sealed class Bridge : IDisposable {
         try {
             string nonce=previous==null?a.Challenge:await previous;
             if(nonce.Length!=64)return "";
-            var bytes=JsonSerializer.SerializeToUtf8Bytes(new{a.Job,seq=index,nonce,samples},Wire.Opt);
+            var bytes=JsonSerializer.SerializeToUtf8Bytes(new{a.Job,seq=index,nonce,samples,binding},Wire.Opt);
             var signature=key.SignData(bytes,HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
             using var response=await client.PostAsJsonAsync("v1/checkpoint",new {payload=Convert.ToBase64String(bytes),signature=Convert.ToBase64String(signature)});
             if(!response.IsSuccessStatusCode)return "";
-            return (await response.Content.ReadFromJsonAsync<Ack>())?.Nonce??"";
+            var ack=(await response.Content.ReadFromJsonAsync<Ack>())?.Nonce;
+            if(ack?.Length!=64)return "";
+            if(binding!=null&&!Mark(a,samples[^1].GetProperty("sec").GetDouble()))return "";
+            return ack;
         } catch {return "";}
     }
     // Never block the thermal controller on a network round trip.
     public void Observe(Assignment a,JsonElement sample) {
         if(!a.Live)return;
+        if(Lost)
+            throw new Stop("Пропала связь с сервером. Восстановите интернет и снова откройте тестер.");
         batch.Add(sample.Clone());
         var sec=sample.GetProperty("sec").GetDouble();
         if(sec<next)return;
@@ -94,6 +99,7 @@ sealed class Bridge : IDisposable {
     }
     public async Task<JsonElement?> Submit(Assignment a,JsonElement report) {
         var last=pending==null?a.Challenge:await pending;
+        if(Lost)throw new Stop("Сервер не подтвердил контрольный замер. Снова откройте тестер для продолжения.");
         var data=JsonSerializer.SerializeToUtf8Bytes(new{a.Job,a.Challenge,report,last,seq},Wire.Opt);
         var signature=key.SignData(data,HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         using var resp=await client.PostAsJsonAsync("v1/reports",new{payload=Convert.ToBase64String(data),signature=Convert.ToBase64String(signature)});
@@ -317,10 +323,17 @@ sealed partial class MainForm : Form {
                     LaunchIn(sourceBrowser,returnLink);
                 if(!IsDisposed)Send(new{type="transfer",state=delivered?"browser":"manualTab",comparison});
             } else {
-                var card=await bridge.Submit(assignment!,saved!.Value);submitted=true;Send(new{type="transfer",state="sent",comparison=card});
+                var card=await bridge.Submit(assignment!,saved!.Value);
+                ProgressStore.Clear(Bridge.RecordKey(assignment!));
+                ProgressStore.Clear(Scope(assignment!.Kind));
+                ProgressStore.Clear(Scope(assignment.Kind)+"/ack");
+                submitted=true;Send(new{type="transfer",state="sent",comparison=card});
             }
         }
-        catch {Send(new{type="transfer",state="retry"});}
+        catch {
+            bool paused=ServerProgress&&bridge.Lost&&assignment!=null&&Pending(assignment.Kind)!=null;
+            Send(new{type="transfer",state=paused?"paused":"retry"});
+        }
     }
     void StopWorker() {
         var current=worker;worker=null;
@@ -346,7 +359,19 @@ sealed partial class MainForm : Form {
             }:null;
             string command=pin==null?Wire.Json(plan):$"pinned:{pin}:{Wire.Json(plan)}";
             bool automatic=plan.Kind=="gpu"&&!Buyer&&!laptop&&!plan.Scenario&&!plan.DxProbe&&!plan.Combined;
-            if(OfflineProgress&&laptop){
+            if(ServerProgress&&!plan.Write&&!plan.Scenario&&!plan.DxProbe&&plan.Seconds>0){
+                string key=Scope(plan.Kind);
+                var prior=Pending(plan.Kind);
+                bool resume=prior!=null;
+                if(prior!=null){
+                    if(prior.Plan!=plan&&(!automatic||prior.Plan!=(plan with {GpuMode=prior.Plan.GpuMode})))
+                        throw new Stop("Выберите сохранённые настройки. Чтобы начать заново, создайте новое задание на сайте.");
+                    command=Wire.Json(prior.Plan);
+                }else if(bridge.Started||restoredServer)throw new Stop("Откройте объявление или заказ и запросите новую проверку.");
+                else if(automatic)command="automatic:"+command;
+                if(!bridge.Save(assignment!))throw new Stop("Не удалось сохранить привязку к серверу. Проверьте свободное место.");
+                command=$"online:{key}:{(resume?"yes":"no")}:{command}";
+            }else if(OfflineProgress&&laptop){
                 command=$"cycle:{progressNotebook!.StageKey}:{(resumeStage?"yes":"no")}:{command}";
             }else if(OfflineProgress&&!plan.Scenario&&!plan.DxProbe&&!plan.Write&&plan.Seconds>0){
                 string key=Scope(plan.Kind);
@@ -387,6 +412,14 @@ sealed partial class MainForm : Form {
                     loading=true;
                     continue;
                 }
+                if(type=="serverAttach"){
+                    if(!ServerProgress||assignment==null||worker!=p)throw new Stop("Параметры задания не совпали.");
+                    var prior=Pending(plan.Kind);
+                    await bridge.Attach(assignment,message.GetProperty("binding").GetString()!,prior);
+                    if(worker!=p)return;
+                    p.StandardInput.WriteLine("ready");
+                    continue;
+                }
                 journal.Observe(message);
                 if(type=="pick") waiting=true;
                 if(type=="sample") {
@@ -422,6 +455,13 @@ sealed partial class MainForm : Form {
             if(!laptop&&!plan.Scenario)Send(new{type="done",report=saved});
         } finally {waiting=false; StopWorker();currentLog=null;}
         if(laptop)return;
+        if(ServerProgress&&assignment!=null&&saved is {} report){
+            if(report.GetProperty("state").GetString()=="incomplete"&&Pending(plan.Kind)!=null){
+                Send(new{type="transfer",state="paused"});return;
+            }
+            if(report.GetProperty("state").GetString()=="fault"||report.GetProperty("severity").GetString()=="critical")
+                ProgressStore.Clear(Scope(plan.Kind));
+        }
         if(launch.Pages is {Buyer:false} seller&&saved is {} result&&!plan.Scenario){
             if(result.GetProperty("state").GetString()=="incomplete"&&Pending(plan.Kind)!=null){
                 Send(new{type="transfer",state="paused"});return;

@@ -319,7 +319,7 @@ function render(){
  $('memoryDiagnostic').hidden=!(local()&&kind==='ram'&&state==='idle')
  const point=conf.progress?.find(x=>x.plan.kind===kind)
  $('resumeInfo').hidden=!point||state!=='idle'
- if(point)setText('resumeInfo','Сохранено '+time(point.at)+' из '+time(point.plan.seconds)+'. Нажмите «Начать проверку», чтобы продолжить или начать заново.')
+ if(point)setText('resumeInfo','Сохранено '+time(point.at)+' из '+time(point.plan.seconds)+(conf.live?'. Продолжить можно с интернетом. Для нового теста запросите задание на сайте.':'. Нажмите «Начать проверку», чтобы продолжить или начать заново.'))
  $('safety').innerHTML=icon('shield',17)+(kind==='mb'?'Наблюдение без нагрузки. Настройки BIOS не меняются.':disk()&&level?(level===3?'Без записи. Полное чтение может занять до 24 часов.':'Без записи. Тест охватывает выборку участков диска.'):extended()?'Без записи. За час может быть прочитана только часть диска.':kind==='hdd'?'Без записи на диск. Тест охватывает только выборку секторов.':kind==='ssd'?'Пробная запись включается только с вашего согласия.':kind==='ram'?'Тест охватывает только выделенную память.':'Контроль температуры и автоматическая остановка нагрузки.')
  if(kind==='gpu'&&!demo&&(run||end)){
    const v=end?result.results||{}:gpuStats
@@ -762,7 +762,7 @@ function report(){
    (!r.plan?.dxProbe&&r.elapsed>0?'<span>Выполнено '+time(r.elapsed)+(disk()&&(level===3||!level)?' · лимит ':' из ')+time(seconds)+'</span>':'')+'</div>'
  const followup=next?'<p><b>'+esc(next.steps[0])+'</b><br>'+helpLink(next)+'</p>':''
  const archiveNotice={archiving:'Сохраняем в «Мои тесты». Оставьте тестер и вкладку открытыми.',archived:'Сохранено в «Мои тесты» в браузере.',archiveRetry:'Сохранение не подтверждено. Повторите попытку или сохраните JSON.'}[transfer]
- const transport=transfer==='paused'?'<p>Прогресс сохранён. Откройте тестер, чтобы продолжить проверку из этого черновика.</p>':
+ const transport=transfer==='paused'?'<p>Прогресс сохранён. Откройте тестер, чтобы продолжить проверку.</p>':
    transfer==='reopened'?'<p>Проверьте черновик в исходном профиле браузера. <button class="link" id="manualReturn">Скопировать адрес отчёта</button></p>':
    archiveNotice?'<p role="status">'+archiveNotice+'</p>':transfer==='retry'?'<p>Отправка не удалась. Сохраните локальный отчёт перед повторной отправкой. '+helpLink(BBRecovery.byId(conf.pages?'return':'send'))+'</p>':
    conf.pages&&['browser','copied','waitingTab','manualTab'].includes(transfer)?'<p>'+({browser:'Отчёт передан. Вернитесь во вкладку ByteBridge.',waitingTab:'Вернитесь во вкладку ByteBridge и оставьте тестер открытым. Разрешите сайту доступ к локальной сети для получения отчёта.',manualTab:'Вкладка не ответила.',copied:'Ссылка скопирована. Вставьте её в адресную строку исходного браузера.'}[transfer])+(transfer==='copied'?'':' Если открылся другой браузер, <button class="link" id="manualReturn">скопируйте адрес</button> и вставьте его в браузере, где начали проверку.')+'</p>':''
@@ -951,7 +951,7 @@ function offerRecovery(items){
   const stage=item.kind==='laptop'?'Ноутбук · '+item.index+' из '+item.total+' этапов · ':''
   return stage+label+(item.level?' · '+levelNames[item.level]:'')
  }
- const detail=item=>(item.draft?'Черновик № '+item.draft:'Локальная проверка')+
+ const detail=item=>(item.server?(item.buyer?'Заказ № ':'Объявление № ')+item.draft:item.draft?'Черновик № '+item.draft:'Локальная проверка')+
    (item.seconds?' · '+time(item.at)+' из '+time(item.seconds):'')
  const one=items.length===1
  const list=items.map((item,i)=>'<button type="button" class="secondary recoveryItem" data-index="'+i+'" aria-pressed="'+(i===0)+'"><b>'+esc(describe(item))+'</b><small>'+esc(detail(item))+'</small></button>').join('')

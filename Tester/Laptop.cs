@@ -116,11 +116,11 @@ sealed partial class MainForm {
         try{
             if((basic||restoredDraft)&&!job.Buyer&&!job.History){
                 var transport=job.NotebookRecovery();
-                var sending=TabReturn.SendAsync(transport,transport.LaptopLink(result),updateCancel.Token);
+                var sending=TabReturn.SendAsync(transport,transport.LaptopLink(result),updateCancel.Token,notebookSite:NotebookSite(job));
                 if(!sending.IsCompleted)
-                    OpenInBrowser(PagesJob.Site+"?bbResume=1#product/"+Guid.ParseExact(job.Id,"N"),choose:basic&&sourceBrowser==null);
+                    OpenInBrowser((NotebookSite(job)?.AbsoluteUri??PagesJob.Site)+"?bbResume=1#product/"+Guid.ParseExact(job.Id,"N"),choose:basic&&sourceBrowser==null);
                 delivered=await sending;
-            }else delivered=await TabReturn.SendAsync(job,job.LaptopLink(result),updateCancel.Token,onBrowser:RememberBrowser);
+            }else delivered=await TabReturn.SendAsync(job,job.LaptopLink(result),updateCancel.Token,onBrowser:RememberBrowser,notebookSite:NotebookSite(job));
         }catch{}
         if(!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type=basic?"basicReturn":"laptopReturn",delivered});
     }

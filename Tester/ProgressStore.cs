@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace ByteBridge;
 
-// Per-Windows-user local recovery, never a source of signed/online test evidence.
+// Per-Windows-user recovery. Server evidence is checked separately against signed checkpoints.
 internal static class ProgressStore {
     static readonly string Folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ByteBridge","Hardware Tester","Progress");
     static string FileAt(string scope)=>Path.Combine(Folder,scope.StartsWith("seller/")?
@@ -27,6 +27,19 @@ internal static class ProgressStore {
                 if(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-data.Saved is <0 or >=172800000)continue;
             }catch{continue;}
             yield return (start,data);
+        }
+    }
+    internal static IEnumerable<T> ServerRecords<T>(Func<T,string> scope) where T:class {
+        string[] paths;
+        try{paths=Directory.GetFiles(Folder,"seller-*.bbp");}catch{yield break;}
+        foreach(var path in paths){
+            T? data;
+            try{
+                if(new FileInfo(path).Length>8192)continue;
+                data=ReadAt<T>(path,Encoding.UTF8.GetBytes("ByteBridge progress 1/"+Path.GetFileName(path)));
+                if(data==null||FileAt(scope(data))!=path)continue;
+            }catch{continue;}
+            yield return data;
         }
     }
     public static void Clear(string scope){

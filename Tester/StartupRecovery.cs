@@ -8,7 +8,7 @@ sealed partial class MainForm {
         if(OfflineProgress&&(launch.Pages??launch.Notebook) is {Buyer:false,History:false} job&&
             !ProgressStore.Remember(job,sourceBrowser))Send(new{type="saveWarning"});
     }
-    sealed record Offer(Launch Start,string? Browser,string Kind,long Saved,object Card);
+    sealed record Offer(Launch Start,string? Browser,string Kind,long Saved,object Card,Bridge.Session? Server=null);
     List<Offer> Discover(){
         ProgressStore.Prune();
         var offers=new List<Offer>();
@@ -36,6 +36,16 @@ sealed partial class MainForm {
             try{Add(new Launch(null,null),null,kind);}catch{/* Ignore unusable checkpoints. */}
         foreach(var (start,data) in ProgressStore.Sellers())
             try{Add(start,data.Browser,(start.Pages??start.Notebook)!.Kind);}catch{/* One bad entry must not block startup. */}
+        foreach(var record in ProgressStore.ServerRecords<Bridge.Session>(x=>Bridge.RecordKey(x.Job))){
+            try{
+                var a=record.Job;
+                if(record.Origin!=bridge.Origin||!a.Live||!Guid.TryParse(a.Job,out _)||a.Listing.Length!=36)continue;
+                var cp=ProgressStore.Read<TestProgress>(Bridge.Scope(a,record.Origin));
+                if(cp==null||cp.Plan.Kind!=a.Kind||!cp.Plan.Valid()||!cp.Fresh(DateTimeOffset.UtcNow)||cp.Seconds<=0)continue;
+                offers.Add(new(new Launch("restored",null),null,a.Kind,cp.Written.ToUnixTimeMilliseconds(),
+                    new{kind=a.Kind,draft=a.Listing[..8],server=true,buyer=a.Purpose=="recheck",at=cp.Seconds,cp.Plan.Seconds,cp.Plan.Level},record));
+            }catch{/* Corrupt recovery files are ignored. */}
+        }
         return offers.OrderByDescending(x=>x.Saved).ToList();
     }
     async Task OfferRecovery(){
@@ -48,6 +58,11 @@ sealed partial class MainForm {
         resumeChoice=null;
         if(index<0||index>=offers.Count)return;
         var item=offers[index];
+        if(item.Server is {} record){
+            bridge.Restore(record);
+            assignment=record.Job;
+            restoredServer=true;
+        }
         launch=item.Start;
         resumeKind=item.Kind;
         restoredDraft=launch.Pages!=null||launch.Notebook!=null;
