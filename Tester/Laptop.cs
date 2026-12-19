@@ -143,13 +143,14 @@ sealed partial class MainForm {
             if(b==null)return null;
             progressNotebook=LaptopProgress.Open(b,launch.Notebook,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             if(progressNotebook==null)return null;
-            var at=StageSeconds(progressNotebook);
+            var checkpoint=StageCheckpoint(progressNotebook);
+            var at=checkpoint?.Seconds??0;
             if(progressNotebook.Next==0&&at==0){progressNotebook=null;return null;}
-            return new{at,index=progressNotebook.Next,level=b.Plans[0].Level,mode=b.Plans[^1].GpuMode,
+            return new{at,dxWarmupSec=checkpoint?.Values.GetValueOrDefault("dxWarmupSec")??0,index=progressNotebook.Next,level=b.Plans[0].Level,mode=b.Plans[^1].GpuMode,renderWidth=b.Plans[^1].RenderWidth,
                 disk=b.Plans.Length==6?"both":b.Plans[1].Kind,manual=b.Manual,archive=b.History};
         }catch{return null;}
     }
-    async Task<string> ProbeNotebookDevice(string? pin,CancellationToken cancel,int selected=0,Plan? disk=null,bool paired=false){
+    async Task<string> ProbeNotebookDevice(string? pin,CancellationToken cancel,int selected=0,Plan? disk=null,bool paired=false,int width=640){
         using var p=new System.Diagnostics.Process{StartInfo=new(Environment.ProcessPath!,"--worker"){
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
             StandardInputEncoding=new System.Text.UTF8Encoding(false),StandardOutputEncoding=System.Text.Encoding.UTF8
@@ -160,7 +161,7 @@ sealed partial class MainForm {
         worker=p;
         try{
             job.Assign(p);
-            var plan=disk??Laptop.Plans(1,"ssd")[^1];
+            var plan=disk??(Laptop.ProbePlan with{RenderWidth=paired?640:width});
             var command=disk!=null?"probe":paired?"paired":"preflight";
             p.StandardInput.WriteLine($"{command}:{pin}:{Wire.Json(plan)}");
             while(true){
@@ -220,12 +221,14 @@ sealed partial class MainForm {
     }
     async Task StartLaptop(JsonElement request){
         if(request.GetProperty("consent").ValueKind!=JsonValueKind.True||!OnAC())throw new Stop("Подключите зарядное устройство и подтвердите условия.");
+        var width=request.TryGetProperty("renderWidth",out var size)?size.GetInt32():Plan.DefaultRenderWidth;
         var plans=Laptop.Plans(request.GetProperty("level").GetInt32(),request.GetProperty("disk").GetString()??"",
-            request.TryGetProperty("gpuMode",out var mode)?mode.GetInt32():1);
+            request.TryGetProperty("gpuMode",out var mode)?mode.GetInt32():1,width);
         var manual=Laptop.ReadChecks(request.GetProperty("manual"));
         if(manual["charger"]!="ok")throw new Stop("Сначала проверьте зарядное устройство в сервисе.");
         bool resume=request.TryGetProperty("resume",out var flag)&&flag.ValueKind==JsonValueKind.True;
         var prior=resume?progressNotebook:null;
+        if(!resume&&!Plan.SelectableRenderWidths.Contains(width))throw new Stop("Выберите Full HD, 2K или 4K для нового теста.");
         if(resume&&prior==null)throw new Stop("Проверьте уровень и тип диска.");
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(updateCancel.Token);
         bool unplugged=false;
@@ -250,7 +253,7 @@ sealed partial class MainForm {
             if(notebookGpuKey==null)throw new Stop("Проверьте режим нагрузки GPU.");
             bool paired=!resume&&request.TryGetProperty("paired",out var pairFlag)&&pairFlag.ValueKind==JsonValueKind.True;
             Send(new{type="cpuProbe"});
-            try{await ProbeNotebookDevice(notebookGpuKey,cancel.Token,plans[^1].GpuMode);}
+            try{await ProbeNotebookDevice(notebookGpuKey,cancel.Token,plans[^1].GpuMode,width:plans[^1].RenderWidth);}
             catch(MissingCpuTemperature e) when(!cancel.IsCancellationRequested){
                 prompted=true;SensorHelp(e.Pawn,e.Sensor,e.Firmware);
                 return;
@@ -308,8 +311,9 @@ sealed partial class MainForm {
                 saved=null;
                 var key=cycle.StageKey;
                 if(restartStage){ProgressStore.Clear(key);restartStage=false;}
-                double at=StageSeconds(cycle);
-                Send(new{type="laptopStep",index=i,plan,at});
+                var checkpoint=StageCheckpoint(cycle);
+                double at=checkpoint?.Seconds??0;
+                Send(new{type="laptopStep",index=i,plan,at,dxWarmupSec=checkpoint?.Values.GetValueOrDefault("dxWarmupSec")??0});
                 await Run(plan,true,at>0);
                 cancel.Token.ThrowIfCancellationRequested();
                 if(saved is not JsonElement report)throw new Stop("Нет отчёта этапа.");
@@ -348,7 +352,11 @@ sealed partial class MainForm {
             reason=phase+" · "+(unplugged?"Отключено питание от сети.":cancel.IsCancellationRequested?"Проверка отменена.":e is Stop?e.Message:"Проверка прервана. "+e.GetType().Name);
         }finally{
             watchdog.Stop();StopWorker();saved=null;scenarioCancel=null;busy=false;
-            if(!prompted&&!IsDisposed&&!updateCancel.IsCancellationRequested)Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,resumeIndex=progressNotebook?.Next,at=StageSeconds(progressNotebook),mode=progressNotebook?.Current?.GpuMode});
+            if(!prompted&&!IsDisposed&&!updateCancel.IsCancellationRequested){
+                var checkpoint=StageCheckpoint(progressNotebook);
+                Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,resumeIndex=progressNotebook?.Next,at=checkpoint?.Seconds??0,
+                    dxWarmupSec=checkpoint?.Values.GetValueOrDefault("dxWarmupSec")??0,mode=progressNotebook?.Current?.GpuMode});
+            }
             if(notebookArchive!=null&&laptopFile.HasValue)_=SaveToHistory(laptopFile.Value,notebookArchive);
         }
     }

@@ -12,7 +12,9 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
      localStorage.setItem('bb.tester.presentation.v1','1')
      if(location.hash==='#demo')return
      window.actions=[]
-     window.chrome.webview={addEventListener:(type,fn)=>window.dispatchNative=data=>fn({data}),postMessage:m=>window.actions.push(m)}
+     const host=window.chrome.webview=new EventTarget()
+     window.dispatchNative=data=>host.dispatchEvent(new MessageEvent('message',{data}))
+     host.postMessage=m=>window.actions.push(m)
    })
    const init=async(extra={})=>{
      await p.goto(url);await p.waitForFunction(()=>window.actions?.[0]?.action==='ready')
@@ -35,8 +37,10 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    assert(await p.isDisabled('#sb-start'))
    assert.equal(await rows.count(),2)
    await select('preset','gaming')
-   assert.match(await p.innerText('#sb-total'),/32 мин/)
+   assert.match(await p.innerText('#sb-total'),/33 мин с прогревом GPU/)
    await rows.last().locator('[data-action=select]').click()
+   assert.equal(await p.inputValue('#sb-renderWidth'),'1920')
+   assert.deepEqual(await p.locator('#sb-renderWidth option').evaluateAll(nodes=>nodes.map(n=>+n.value)),[1920,2560,3840])
    await select('renderWidth',3840);await select('gpuMode',3)
    await size(1200,820);await shot('gaming')
    await select('pause',30)
@@ -95,17 +99,17 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    // duration to a valid GPU time. Never launch a silently truncated plan.
    const store=plans=>p.evaluate(plans=>localStorage.setItem('bb.tester.scenario.v1',JSON.stringify({plans,restSeconds:60})),plans)
    for(const retired of [{kind:'gpu',seconds:60,combined:true},{kind:'combined',seconds:60},{kind:'ram',seconds:300,level:1},
-       {kind:'gpu',seconds:1200,combined:true,gpuMode:1,renderWidth:640}]){
+       {kind:'gpu',seconds:1200,combined:true,gpuMode:1,renderWidth:1920},{kind:'gpu',seconds:1200,gpuMode:1,renderWidth:640}]){
      await store([{kind:'ssd',seconds:60},retired])
      await click('#builder')
      assert.match(await p.innerText('#sb-message'),/Не удалось/)
      assert.equal(await p.inputValue('#sb-preset'),'quick')
-     assert(await p.locator('#sb-preset option[value=saved]').isDisabled())
+     assert(await p.locator('#sb-preset option[value=saved]').evaluate(o=>o.disabled))
      assert(await p.isDisabled('#sb-start'))
      await click('#sb-close')
    }
-   await store([{kind:'gpu',seconds:1800,gpuMode:1,renderWidth:640},{kind:'gpu',seconds:1200,gpuMode:1,renderWidth:640},
-     {kind:'ram',seconds:300},{kind:'cpu',seconds:120,cpuProfile:'auto',cpuThreads:0}])
+   await store([{kind:'gpu',seconds:1800,gpuMode:1,renderWidth:1920},{kind:'gpu',seconds:1200,gpuMode:1,renderWidth:2560},
+     {kind:'ram',seconds:300},{kind:'mb',seconds:0}])
    await click('#builder')
    assert.equal(await p.inputValue('#sb-preset'),'saved')
    assert.match(await p.innerText('#sb-total'),/60 мин/)

@@ -11,7 +11,15 @@ public static class Laptop {
         if(ids.Any(n=>n is 3 or 4 or 5 or 6 or 7 or 13 or 15 or 16 or 17 or 23 or 24 or 30))return false;
         return type==2 || battery && type is 0 or 8;
     }
-    public static Plan[] Plans(int level,string disk,int gpuMode=1) {
+    public static readonly Plan ProbePlan=new("gpu",Plan.Levels["gpu"][0]){Level=1,GpuMode=1,RenderWidth=640};
+    // Allocate the actual graphics buffers before committing to the
+    // preceding laptop stages. The paired *load* probe stays at 640.
+    public static bool ValidProbe(Plan plan,bool paired)=>plan==ProbePlan||
+        !paired&&Plan.SelectableRenderWidths.Contains(plan.RenderWidth)&&
+        plan==(ProbePlan with{RenderWidth=plan.RenderWidth});
+    public static Plan[] Plans(int level,string disk,int gpuMode=1,int renderWidth=Plan.DefaultRenderWidth) {
+        if(!Plan.SelectableRenderWidths.Contains(renderWidth)&&renderWidth!=640)
+            throw new Stop("Проверьте разрешение 3D-теста.");
         if(gpuMode is <1 or >3)throw new Stop("Проверьте режим нагрузки GPU.");
         if(level is not (1 or 2)||disk is not ("ssd" or "hdd" or "both"))throw new Stop("Проверьте уровень и тип диска.");
         var kinds=new List<string>{"mb"};
@@ -19,7 +27,7 @@ public static class Laptop {
         if(disk!="ssd")kinds.Add("hdd");
         kinds.AddRange(["cpu","ram","gpu"]);
         return kinds.Select(k=>new Plan(k,Plan.Levels[k][level-1]){
-            Level=level,GpuMode=k=="gpu"?gpuMode:0,RenderWidth=k=="gpu"?640:0
+            Level=level,GpuMode=k=="gpu"?gpuMode:0,RenderWidth=k=="gpu"?renderWidth:0
         }).ToArray();
     }
     public static readonly string[] Manual=["screen","keyboard","touchpad","camera","mic","speakers","ports","wifi","bluetooth","hinges","charger"];
@@ -38,6 +46,7 @@ public static class Laptop {
            report.GetProperty("severity").GetString() is not ("ok" or "warning")||
            report.GetProperty("errors").GetInt64()!=0)return false;
         var values=report.GetProperty("results");
+        if(!GpuTiming.Complete(expected,report,values))return false;
         foreach(var k in new[]{"thermalFlags","sensorLosses","slowdownFlags","wheaEvents","displayResets","diskEvents","pnpGroupErrors","boardPnpErrors","boardPnpEvents","readErrors","pending","uncorrectable","reallocated","mediaErrors","criticalWarning"})
             if(values.TryGetProperty(k,out var n)&&n.GetDouble()!=0)return false;
         return true;

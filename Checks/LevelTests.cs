@@ -9,6 +9,25 @@ static class LevelTests {
             if(!pass)throw new Exception("Test level #"+checks);
             checks++;
         }
+        Require(Plan.SelectableRenderWidths.SequenceEqual(new[]{1920,2560,3840}));
+        foreach(var w in Plan.SelectableRenderWidths){
+            var probe=Laptop.ProbePlan with{RenderWidth=w};
+            Require(Laptop.ValidProbe(probe,false)&&!Laptop.ValidProbe(probe,true)&&!Laptop.ValidProbe(probe with{GpuMode=3},false));
+        }
+        Require(Laptop.ValidProbe(Laptop.ProbePlan,true));
+        Require(Laptop.Plans(1,"ssd")[^1].RenderWidth==1920&&Laptop.ProbePlan.RenderWidth==640&&Laptop.ProbePlan.Valid());
+        foreach(int width in Plan.RenderWidths){
+            var locked=PagesJob.Parse($"bytebridge://order/gpu/{id}/{key}/1200/2/{width}/1")?.SellerPlan;
+            Require(locked?.RenderWidth==width&&locked.Height==width*9/16);
+            if(width!=640&&!Plan.SelectableRenderWidths.Contains(width))continue;
+            var plans=Laptop.Plans(1,"ssd",2,width);
+            Require(plans[^1]==locked&&plans.SkipLast(1).All(p=>p.RenderWidth==0));
+            var cycle=new LaptopProgress(plans,"gpu",null,"machine",1000);
+            var point=JsonSerializer.Deserialize<BookPoint>(Wire.Json(cycle.Capture(new())),Wire.Opt)!;
+            var resumed=LaptopProgress.Open(point,null,1200);
+            Require(resumed?.Matches(plans,"gpu","machine",1200)==true);
+            Require(resumed?.Matches(Laptop.Plans(1,"ssd",2,width==1920?3840:1920),"gpu","machine",1200)==false);
+        }
         foreach(var (kind,times) in Plan.Levels){
             Require(times.Length==3&&times[0]<times[1]&&times[1]<times[2]);
             for(int i=1;i<=3;i++){

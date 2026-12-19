@@ -25,12 +25,13 @@ public static class GpuLoadEvidence {
         var seconds=report.Plan.Seconds;
         if(seconds is not (1200 or 1800 or 2700 or 5400))return;
         var schedule=RenderControl.Schedule(seconds);
-        var start=schedule.Vram+schedule.Compute;
+        var warmup=GpuTiming.Warmup(report);
+        var start=schedule.Vram+schedule.Compute+warmup;
         var count=(schedule.Render+59)/60;
         var clocks=new (double sum,int count)[count];
-        var peaks=new int[seconds/60];
+        var peaks=new int[(int)Math.Ceiling((seconds+warmup)/60)];
         foreach(var s in report.Samples){
-            if(!double.IsFinite(s.Sec)||s.Sec<0||s.Sec>seconds||s.Phase=="idle")continue;
+            if(!double.IsFinite(s.Sec)||s.Sec<0||s.Sec>seconds+warmup||s.Phase=="idle")continue;
             int k=Math.Min(peaks.Length-1,(int)(s.Sec/60));
             if(s.Temp is >0 and <=255)peaks[k]=Math.Max(peaks[k],(int)Math.Round(s.Temp.Value));
             double t=s.Sec-start;
@@ -97,10 +98,13 @@ public static class GpuLoadEvidence {
         long observed=0,busy=0,target=0,longest=0,streak=0;
         long previous=-1,latest=-1;
         double previousLoad=0;
+        var warmup=GpuTiming.Warmup(report);
+        bool timed=values.ContainsKey("dxWarmupSec");
+        long begin=plan.Seconds*300L+(long)Math.Round(warmup*1000),end=begin+plan.Seconds*500L;
         foreach(var sample in report.Samples) {
             // Samples use millisecond timestamps. Subtract integer ticks so
             // that a gap of precisely two seconds is handled consistently.
-            if(!double.IsFinite(sample.Sec)||sample.Sec<0||sample.Sec>plan.Seconds+3){
+            if(!double.IsFinite(sample.Sec)||sample.Sec<0||sample.Sec>plan.Seconds+warmup+3){
                 previous=-1;streak=run=0;
                 continue;
             }
@@ -114,6 +118,7 @@ public static class GpuLoadEvidence {
             double load=sample.Load.Value;
             long dt=now-previous;
             if(previous>=0&&dt is >0 and <=MaxGapMs) {
+                if(timed)dt=Math.Max(0,Math.Min(end,now)-Math.Max(begin,previous));
                 observed+=dt;
                 // Require both endpoints. Never interpolate a threshold
                 // crossing or bridge across missing/out-of-phase readings.

@@ -1,0 +1,29 @@
+using System.Text.Json;
+
+namespace ByteBridge;
+
+// The requested duration stays in the signed plan. Warm-up advances the
+// sample clock but cannot replace any of the measured Direct3D window.
+public static class GpuTiming {
+    public const int MaxWarmupSec=60;
+    public static int Maximum(Plan p)=>p.Seconds+(p.Kind=="gpu"&&!p.DxProbe&&!p.Combined?MaxWarmupSec:0);
+    public static bool ValidWarmup(double value)=>value is >=0 and <=MaxWarmupSec && Math.Round(value,2)==value;
+    public static double Warmup(Report r) {
+        double seconds=r.Results.GetValueOrDefault("dxWarmupSec");
+        return r.Plan.Kind=="gpu"&&ValidWarmup(seconds)?seconds:0;
+    }
+
+    // A final sensor read can overrun the deadline by at most the watchdog interval.
+    static bool Complete(Plan p,double elapsed,double extra)=>p.Kind=="gpu"&&ValidWarmup(extra)&&
+        elapsed>=p.Seconds+extra&&elapsed<=p.Seconds+extra+3;
+    public static bool Complete(Report r){
+        bool timed=r.Results.TryGetValue("dxWarmupSec",out double extra);
+        if(extra==0&&r.Samples.Any(s=>s.Phase=="gpuWarmup"))return false;
+        return !timed||Complete(r.Plan,r.Elapsed,extra);
+    }
+    public static bool Complete(Plan p,JsonElement report,JsonElement counters)=>
+        !counters.TryGetProperty("dxWarmupSec",out var extra)||
+        (extra.ValueKind==JsonValueKind.Number&&extra.TryGetDouble(out double seconds)&&
+         report.TryGetProperty("elapsed",out var elapsed)&&elapsed.ValueKind==JsonValueKind.Number&&
+         elapsed.TryGetDouble(out double t)&&Complete(p,t,seconds));
+}

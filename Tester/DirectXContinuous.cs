@@ -15,6 +15,11 @@ internal sealed unsafe partial class DirectXStress {
     int head,pending,drawCount=1;
     bool sampling,timerSet,streamStarted;
     uint drawScene;
+    bool preheating;
+    double nextSample;
+    // A slow comparison is not a reason to idle the GPU. Sample the full
+    // scene periodically, leaving time for draws without staging copies.
+    double sampleInterval;
     uint[]? pixelsA,pixelsB;
     Task<Checked>? comparison;
     Pair cpuPair;
@@ -67,6 +72,7 @@ internal sealed unsafe partial class DirectXStress {
             Render(first[slot]);
             Render(second[slot]);
             sampling=true;
+            nextSample=elapsed3D.Elapsed.TotalSeconds+sampleInterval;
         }else{
             for(int i=0;i<drawCount;i++){
                 SetScene(unchecked(scene+(uint)i*997u),iterations);
@@ -77,6 +83,7 @@ internal sealed unsafe partial class DirectXStress {
         ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx); // Flush
         ring[slot]=new(pair,sample);
         pending++;
+        if(preheating)return;
         var v=report.Results;
         v["dxQueueDepth"]=Math.Max(pending,v.GetValueOrDefault("dxQueueDepth"));
         v["dxMaxIterations"]=Math.Max(iterations,v.GetValueOrDefault("dxMaxIterations"));
@@ -129,9 +136,14 @@ internal sealed unsafe partial class DirectXStress {
             sampling=false;
             StartComparison(pair);
             pairSeconds=cost;
+            // Keep at least one requested pair per second even on a
+            // slow adapter. Fast adapters retain frequent preview frames.
+            sampleInterval=Math.Clamp(cost*3,.033,.75);
+            nextSample=Math.Max(nextSample,now+Math.Max(0,sampleInterval-cost));
         }else{
             var v=report.Results;
-            v["dxStressDraws"]=v.GetValueOrDefault("dxStressDraws")+pair.Extra;
+            string key=preheating?"dxWarmupDraws":"dxStressDraws";
+            v[key]=v.GetValueOrDefault(key)+pair.Extra;
             // Adjust only after the driver has confirmed a bounded batch.
             if(cost>.020)drawCount=1;
             else if(cost<.003)drawCount=Math.Min(8,drawCount+1);
@@ -163,9 +175,36 @@ internal sealed unsafe partial class DirectXStress {
         return true;
     }
 
+    // One load-only event at a time during calibration. Never submit
+    // checked work here or count these draws in the measured window.
+    internal bool Warmup(double duty,bool drain) {
+        if(!streamStarted){
+            if(drain)return true;
+            BeginStream();
+            preheating=true;
+        }
+        if(!preheating)throw new InvalidOperationException();
+        double now=elapsed3D.Elapsed.TotalSeconds;
+        budget.Advance(now,pending>0,duty);
+        if(pending>0)PollGraphics();
+        if(drain&&pending==0){
+            preheating=false;
+            budget.RebaseClock();
+            previousTick=precedingEnd=0;
+            drawCount=1;
+            elapsed3D.Restart();
+            return true;
+        }
+        if(!drain&&pending==0&&budget.CanSubmit(0,false)&&elapsed3D.Elapsed.TotalSeconds-now<.05)
+            Dispatch(96,false);
+        else Thread.Sleep(1);
+        return false;
+    }
+
     // One bounded poll. A verified result always returns to the engine before
     // issuing another command, so its FPS bin and checkpoint change together.
     internal RenderTick Pump(double duty,bool overlap,int iterations,bool drain,bool allowLoad=true) {
+        if(preheating)throw new InvalidOperationException();
         if(!streamStarted){
             if(drain)return new(false,true);
             BeginStream();
@@ -187,9 +226,12 @@ internal sealed unsafe partial class DirectXStress {
         }
         // After a slow driver call return to the sensor loop first.
         if(elapsed3D.Elapsed.TotalSeconds-now>.05)return new(false,StreamEmpty);
-        if(!overlap)drawCount=1;
-        bool canSample=!sampling&&(comparison==null||overlap&&!allowLoad);
-        bool workOnly=overlap&&allowLoad&&!canSample;
+        // With only 11–13 C of stable reserve, submit at most one
+        // render instead of a second (heavier) readback pair. No batch
+        // growth and no bypass of the wall-time budget or thermal cap.
+        if(!overlap||!allowLoad)drawCount=1;
+        bool canSample=!sampling&&comparison==null&&(!overlap||now>=nextSample);
+        bool workOnly=overlap&&!canSample;
         if(!drain && (canSample||workOnly) && budget.CanSubmit(pending,overlap)){
             Dispatch(iterations,canSample);
         }else{

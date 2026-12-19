@@ -56,7 +56,7 @@ internal sealed partial class Worker(Report r) {
         }
         if(JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()||((probe||pin!=null)&&plan.Kind is not ("gpu" or "ssd" or "hdd"))) return;
         if(automatic&&(probe||pin!=null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
-        if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||plan!=Laptop.Plans(1,"ssd")[^1]))return;
+        if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||!Laptop.ValidProbe(plan,paired)))return;
         using Mutex single=new(false,@"Local\ByteBridge.Tester.Stress.v2");
         try { if(!single.WaitOne(0)) throw new Stop("Другая проверка уже идёт."); }
         catch(AbandonedMutexException) { }

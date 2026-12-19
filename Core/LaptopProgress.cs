@@ -20,7 +20,8 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
         if(now<b.Started||now-b.Started>=86400000||b.Plans.Length is not (5 or 6)||b.Stages.Length>b.Plans.Length||
            (b.History?launch!=null||b.Ticket==null:b.Ticket!=launch?.Id)||launch?.Buyer==true)return null;
         var disk=b.Plans.Length==6?"both":b.Plans[1].Kind;
-        if(!b.Plans.SequenceEqual(Laptop.Plans(b.Plans[0].Level,disk,b.Plans[^1].GpuMode)))return null;
+        var width=b.Plans[^1].RenderWidth;
+        if(!b.Plans[^1].Valid()||!b.Plans.SequenceEqual(Laptop.Plans(b.Plans[0].Level,disk,b.Plans[^1].GpuMode,width)))return null;
         var cycle=new LaptopProgress(b.Plans,b.Gpu,b.History?PagesJob.ForNotebookHistory(b.Ticket):launch,b.Identity,b.Started);
         cycle.Cooling=b.Cooling;
         foreach(var (k,v) in b.Disks)cycle.Disks[k]=v;
@@ -28,6 +29,7 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
             var p=b.Plans[cycle.Next];
             if(s.GetProperty("kind").GetString()!=p.Kind||s.GetProperty("seconds").GetInt32()!=p.Seconds||
                 s.GetProperty("state").GetString()!="completed"||s.GetProperty("errors").GetInt64()!=0)return null;
+            if(p.Kind=="gpu"&&(!s.TryGetProperty("values",out var values)||!GpuTiming.Complete(p,s,values)))return null;
             cycle.stages.Add(s.Clone());
         }
         // Never skip the cooling interval when the wall clock changes.
@@ -40,7 +42,7 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
         Next,Current,disks=Disks.OrderBy(x=>x.Key)}));
     public bool CanResume(TestProgress cp,DateTimeOffset now)=>Current==cp.Plan&&
         now.ToUnixTimeMilliseconds()-Started is >=0 and <86400000&&cp.Started.ToUnixTimeMilliseconds()>=Started&&
-        cp.Fresh(now)&&cp.Seconds>0&&cp.Seconds<=TestProgress.LastPoint(cp.Plan);
+        cp.Fresh(now)&&cp.WithinWindow();
     public int Next=>stages.Count;
     public bool Complete=>Next==plans.Length;
     long cooledAt;

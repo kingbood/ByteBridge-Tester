@@ -24,5 +24,8 @@ public sealed class RenderBudget {
     }
     public bool CanSubmit(int pending,bool overlap) =>
         pending==0 ? owed<=0 : pending==1&&overlap&&owed<.018;
+    // The FPS stopwatch starts at zero after warm-up. Never forgive the
+    // cooling time owed by a draw just because the clock origin changed.
+    public void RebaseClock()=>last=0;
     public double Remaining=>owed;
 }

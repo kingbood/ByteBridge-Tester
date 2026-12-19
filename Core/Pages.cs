@@ -137,7 +137,7 @@ public sealed class PagesJob {
         var peaks=new Dictionary<string,double>();
         foreach(var sample in r.GetProperty("samples").EnumerateArray()) {
             foreach(var k in Channels) {
-                if(k=="rate"&&sample.GetProperty("phase").GetString()=="render")continue;
+                if(k=="rate"&&sample.GetProperty("phase").GetString() is "render" or "gpuWarmup")continue;
                 if(sample.TryGetProperty(k,out var v)&&v.ValueKind==JsonValueKind.Number&&v.TryGetDouble(out var n)&&double.IsFinite(n))
                     peaks[k]=Math.Max(peaks.GetValueOrDefault(k,double.MinValue),Math.Round(n,2));
             }
@@ -186,7 +186,7 @@ public sealed class PagesJob {
             plain=Pack(JsonSerializer.SerializeToUtf8Bytes(new{
                 v=2,version=r.GetProperty("version").GetString(),truncated,unit,buyer=Buyer,kind=Kind,level=plan.Level,seconds=plan.Seconds,model,state,reason=state=="completed"?"":reason,
                 finished=r.GetProperty("finished").GetDateTimeOffset().ToUnixTimeMilliseconds(),
-                elapsed=Math.Round(r.GetProperty("elapsed").GetDouble(),1),
+                elapsed=Math.Round(r.GetProperty("elapsed").GetDouble(),values.ContainsKey("dxWarmupSec")?2:1),
                 errors=r.GetProperty("errors").GetInt64(),passes=r.GetProperty("passes").GetInt64(),
                 values,packed,peaks,facts,absent,missingCount
             },Compact));

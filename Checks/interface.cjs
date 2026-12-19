@@ -197,6 +197,8 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  assert.match(await n.innerText('#modeHint'),/до 100%/)
  assert.match(await n.innerText('#modeHint'),/Hotspot/)
  await n.selectOption('#gpuMinutes','1800');await n.check('#allowTest')
+ assert.equal(await n.inputValue('#gpuSize'),'1920')
+ assert.deepEqual(await n.locator('#gpuSize option').allTextContents(),['Full HD · 1920 × 1080','2K · 2560 × 1440','4K · 3840 × 2160'])
  await n.selectOption('#gpuSize','3840')
  assert.match(await n.innerText('#gpuHint'),/DirectX 11 15 мин/)
  assert(!await n.isChecked('#allowTest'))
@@ -204,10 +206,10 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  assert.deepEqual((await action()).plan,{kind:'gpu',seconds:1800,write:false,renderWidth:3840,gpuMode:1})
  await deliver({type:'cancelled'})
  await start()
- assert.deepEqual((await action()).plan,{kind:'gpu',seconds:1200,write:false,renderWidth:640,gpuMode:1})
+ assert.deepEqual((await action()).plan,{kind:'gpu',seconds:1200,write:false,renderWidth:1920,gpuMode:1})
  assert(await n.isDisabled('#logs'))
  const samples=[{phase:'vram',sec:30},{phase:'stress',sec:240,rate:5432},{phase:'render',sec:495,rate:37}]
- const limits={stopC:73,hotspotStopC:86,vramStopC:82}
+ const limits={stopC:73,hotspotStopC:86,vramStopC:82,dxCooling:1}
  for(const sample of samples)await deliver({type:'sample',sample:{...sample,temp:68},counters:limits})
  assert.equal(await n.locator('#gpuHud button').count(),0)
  assert(await n.isVisible('#gpuReadings'))
@@ -233,7 +235,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  await start()
  samples.push({phase:'warmVram',sec:691},{phase:'bench',sec:890,rate:6200})
  for(const sample of samples)await deliver({type:'sample',sample})
- assert.match(await n.innerText('.step.live'),/Бенчмарк OpenCL/)
+ assert.match(await n.innerText('.step.live'),/Бенчмарки OpenCL и 3D/)
  await deliver({type:'done',report:{state:'completed',reason:'Завершено',model:'GPU',elapsed:900,errors:0,samples,
    results:{...gpu,vramWarmRounds:14,checkedGflops:6200,clockChangePct:-5}}})
  assert.equal(await n.locator('#steps .ok').count(),6)
@@ -273,7 +275,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  }
  await reload()
  const selectLevel=i=>n.check('input[name=testLevel][value="'+i+'"]')
- const expectedPlan=(kind,level)=>({kind,level,seconds:levels[kind][level-1],...(kind==='gpu'?{gpuMode:1,renderWidth:640}:{})})
+ const expectedPlan=(kind,level)=>({kind,level,seconds:levels[kind][level-1],...(kind==='gpu'?{gpuMode:1,renderWidth:1920}:{})})
  for(const kind of Object.keys(levels)){
    await n.click('#tabs [data-kind='+kind+']')
    assert.equal(await n.inputValue('#duration'),'level2')

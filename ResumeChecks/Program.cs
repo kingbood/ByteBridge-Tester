@@ -29,8 +29,8 @@ if(args.Length==1){
     if(cycle.Next!=4||!cycle.CanResume(inside,DateTimeOffset.UtcNow))throw new InvalidDataException();
     var gpu=new Report(cycle.Current!){Model="GPU"};
     inside.Apply(gpu,"fixture",DateTimeOffset.UtcNow);
-    if(gpu.Elapsed!=2070||gpu.Results["resumeCount"]!=1)throw new InvalidDataException();
-    Console.WriteLine("Recovered notebook GPU at 34:30 in second Windows process");
+    if(gpu.Elapsed!=2082.34||GpuTiming.Warmup(gpu)!=12.34||gpu.Results["resumeCount"]!=1)throw new InvalidDataException();
+    Console.WriteLine("Recovered notebook GPU at 34:42.34 including 12.34s warm-up in second Windows process");
     return;
 }
 string scope=Guid.NewGuid().ToString("N");
@@ -44,7 +44,7 @@ try{
     var plan=new Plan("gpu",1200){Level=1,GpuMode=1,RenderWidth=640};
     var state=new TestProgress(plan,"fixture",t.AddMinutes(-3),t,120,16,new(),[new Sample(120,"stress",48)],null);
     if(!ProgressStore.Write(scope,state)||!ProgressStore.Write(scope,state))throw new IOException();
-    var suite=Laptop.Plans(2,"ssd");
+    var suite=Laptop.Plans(2,"ssd",2);
     var cycle=new LaptopProgress(suite,"GPU",PagesJob.ForNotebookHistory(),"device",t.AddHours(-6).ToUnixTimeMilliseconds());
     foreach(var stage in suite.SkipLast(1)){
         var r=new Report(stage){Model="Fixture",Elapsed=stage.Seconds};
@@ -57,8 +57,8 @@ try{
         if(!cycle.Accept(stage,System.Text.Json.JsonSerializer.SerializeToElement(r,Wire.Opt)))throw new InvalidDataException();
     }
     key=cycle.StageKey;
-    var at=TestProgress.LastPoint(suite[^1]);
-    var point=new TestProgress(suite[^1],"fixture",t.AddMinutes(-40),t.AddMinutes(-6),at,20,new(),[new Sample(at,"render",61)],null);
+    var at=TestProgress.LastPoint(suite[^1],12.34);
+    var point=new TestProgress(suite[^1],"fixture",t.AddMinutes(-42),t.AddMinutes(-6),at,20,new(){["dxWarmupSec"]=12.34},[new Sample(816,"gpuWarmup",58),new Sample(at,"render",61)],null);
     if(!ProgressStore.Write(scope+"/book",cycle.Capture(new()))||!ProgressStore.Write(key,point))throw new IOException();
     using var child=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,scope){UseShellExecute=false})!;
     if(!child.WaitForExit(20000)||child.ExitCode!=0)throw new Exception("Recovery failed");

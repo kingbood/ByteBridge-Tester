@@ -248,6 +248,8 @@ sealed partial class MainForm : Form {
                         (launch.Pages!=null&&(plan.Kind!=launch.Pages.Kind||(plan.Level==0&&plan.Kind!="gpu"&&plan.Seconds!=launch.Pages.Seconds)||!m.GetProperty("share").GetBoolean()))||
                         (launch.Ticket!=null&&(assignment==null||plan.Kind!=assignment.Kind||(plan.Level==0&&plan.Kind!="gpu"&&plan.Seconds!=assignment.Seconds)||!m.GetProperty("share").GetBoolean())))
                         throw new Stop("Параметры задания не совпали.");
+                    if(!Buyer&&plan.Kind=="gpu"&&!plan.DxProbe&&!Plan.SelectableRenderWidths.Contains(plan.RenderWidth)&&
+                        Pending(plan.Kind)?.Plan!=plan)throw new Stop("Выберите Full HD, 2K или 4K для нового теста.");
                     if(LocalOnly&&plan.Kind=="mb")plan=plan with{LocalSensors=true};
                     scenarioFile=null;scenarioReports.Clear();
                     var previousHistory=historySend;historySend=null;previousHistory?.Cancel();
@@ -386,12 +388,15 @@ sealed partial class MainForm : Form {
                 bool resume=false;
                 if(Pending(plan.Kind) is {} prior){
                     bool matches=prior.Plan==plan || (automatic && prior.Plan==(plan with {GpuMode=prior.Plan.GpuMode}));
-                    var answer=MessageBox.Show(this,matches
+                    bool oldSize=automatic&&!Plan.SelectableRenderWidths.Contains(plan.RenderWidth);
+                    var answer=MessageBox.Show(this,oldSize
+                        ? "Продолжить сохранённый тест в прежнем разрешении? Для нового теста выберите Full HD, 2K или 4K."
+                        : matches
                         ? $@"Пройдено {TimeSpan.FromSeconds(prior.Seconds):hh\:mm\:ss}. Продолжить с сохранённой точки? Кнопка «Нет» начнёт проверку заново."
                         : "Для этого компонента сохранена проверка с другими настройками. Заменить её новой?",
-                        "ByteBridge · Сохранённая проверка",matches?MessageBoxButtons.YesNoCancel:MessageBoxButtons.YesNo,
+                        "ByteBridge · Сохранённая проверка",matches&&!oldSize?MessageBoxButtons.YesNoCancel:MessageBoxButtons.YesNo,
                         MessageBoxIcon.Question, matches?MessageBoxDefaultButton.Button1:MessageBoxDefaultButton.Button2);
-                    if(answer==DialogResult.Cancel||!matches&&answer!=DialogResult.Yes){Send(new{type="cancelled"});return;}
+                    if(answer==DialogResult.Cancel||(!matches||oldSize)&&answer!=DialogResult.Yes){Send(new{type="cancelled"});return;}
                     resume=matches&&answer==DialogResult.Yes;
                 }
                 if(!resume)ProgressStore.Clear(key);
@@ -412,7 +417,7 @@ sealed partial class MainForm : Form {
                 var message=packet.RootElement;
                 var type=message.GetProperty("type").GetString();
                 if(type=="heartbeat"&&plan.Level>0&&(plan.Kind is "mb" or "ssd" or "hdd")){
-                    if(start.Elapsed.TotalSeconds>plan.Seconds+300)throw new Stop("Превышено время проверки.");
+                    if(start.Elapsed.TotalSeconds>GpuTiming.Maximum(plan)+300)throw new Stop("Превышено время проверки.");
                     if(message.TryGetProperty("sec",out var elapsedSec)){
                         if(laptop)Send(new{type="laptopTick",sec=elapsedSec});
                         else Send(message);
@@ -434,7 +439,7 @@ sealed partial class MainForm : Form {
                     loading=true;
                     if(assignment!=null)bridge.Observe(assignment,message.GetProperty("sample"));
                 }
-                if(start.Elapsed.TotalSeconds>plan.Seconds+300) throw new Stop("Превышено время проверки.");
+                if(start.Elapsed.TotalSeconds>GpuTiming.Maximum(plan)+300) throw new Stop("Превышено время проверки.");
                 if(type=="preview"){
                     // Never queue previews behind a slow or suspended WebView.
                     // Keep consuming worker output so checks and safety can run.
@@ -454,7 +459,8 @@ sealed partial class MainForm : Form {
                     if(type=="saveWarning")Send(message);
                     if(type=="pick")Send(new{type="laptopPick",names=message.GetProperty("names")});
                     if(type=="sample")Send(new{type="laptopSample",sample=message.GetProperty("sample"),
-                        sceneFps=message.TryGetProperty("counters",out var counters)&&counters.TryGetProperty("sceneFps",out var fps)?fps:(JsonElement?)null});
+                        sceneFps=message.TryGetProperty("counters",out var counters)&&counters.TryGetProperty("sceneFps",out var fps)?fps:(JsonElement?)null,
+                        dxWarmupSec=counters.ValueKind==JsonValueKind.Object&&counters.TryGetProperty("dxWarmupSec",out var warmup)?warmup:(JsonElement?)null});
                 }else Send(message);
                 if(type=="problem") return;
             }

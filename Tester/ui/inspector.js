@@ -145,7 +145,7 @@ const InspectorUI=(()=>{
      row('cpuC','Температура CPU','°C',s.cpuC,'Процессор')
      row('cpuLoad','Загрузка CPU','%',s.cpuLoad,'Процессор')
    }
-   if(kind==='gpu'&&s.phase!=='render'&&s.phase!=='combined')row('opencl','Вычисления OpenCL','GFLOP/s',s.rate)
+   if(kind==='gpu'&&s.phase!=='gpuWarmup'&&s.phase!=='render'&&s.phase!=='combined')row('opencl','Вычисления OpenCL','GFLOP/s',s.rate)
    if(kind==='ram'||disk())row('rate',disk()?'Чтение':'Обход буфера','МиБ/с',s.rate)
    add(s.sec,rows)
  }

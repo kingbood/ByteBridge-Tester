@@ -7,7 +7,7 @@ namespace ByteBridge;
 public sealed class TestScenario {
     public IReadOnlyList<Plan> Plans {get;}
     public int RestSeconds {get;}
-    public int Duration=>Plans.Sum(p=>p.Seconds)+(Plans.Count-1)*RestSeconds;
+    public int Duration=>Plans.Sum(GpuTiming.Maximum)+(Plans.Count-1)*RestSeconds;
     public static string[] AvailableProfiles()=>new[]{"auto","fpu","avx","avx2","avx512"}.Where(CpuProfiles.Supported).ToArray();
 
     TestScenario(Plan[] plans,int rest) {
@@ -37,7 +37,7 @@ public sealed class TestScenario {
             if(input==null)return null;
             Plan plan=input with{Scenario=true};
             if(!plan.Valid()||!CpuProfiles.Supported(plan.CpuProfile))return null;
-            if(plan.Kind=="gpu"&&(plan.GpuMode==0||plan.RenderWidth==0))return null;
+            if(plan.Kind=="gpu"&&(plan.GpuMode==0||!Plan.SelectableRenderWidths.Contains(plan.RenderWidth)))return null;
             list.Add(plan);
         }
         var result=new TestScenario(list.ToArray(),rest);
@@ -50,7 +50,8 @@ public sealed class TestScenario {
             !result.TryGetProperty("state",out var state)||state.GetString()!="completed"||
             !result.TryGetProperty("severity",out var severity)||severity.GetString() is not ("ok" or "warning")||
             !result.TryGetProperty("errors",out var errors)||errors.GetInt64()!=0||
-            !result.TryGetProperty("results",out var counters)||counters.ValueKind!=JsonValueKind.Object)return false;
+            !result.TryGetProperty("results",out var counters)||counters.ValueKind!=JsonValueKind.Object||
+            !GpuTiming.Complete(expected,result,counters))return false;
         foreach(var name in new[]{"thermalFlags","sensorLosses","slowdownFlags","wheaEvents","displayResets","diskEvents","pnpGroupErrors"})
             if(counters.TryGetProperty(name,out var value)&&value.GetDouble()!=0)return false;
         return true;

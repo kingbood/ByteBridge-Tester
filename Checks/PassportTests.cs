@@ -10,7 +10,7 @@ static class PassportTests {
             ["gpu"]=new(){["hotspotStopC"]=86,["vramStopC"]=82,["vramRetentionRounds"]=48,["vramHostCoverageKiB"]=16384,
                 ["vramAddressRounds"]=32,["vramWalkingRounds"]=24,
                 ["dxObservedSec"]=598.93,["dxHighSec"]=530.41,["dxLongestHighSec"]=218.35,
-                ["dxTargetSec"]=405.24,["dxCoolingSec"]=27.08,
+                ["dxWarmupSec"]=12.34,["dxTargetSec"]=405.24,["dxCoolingSec"]=27.08,
                 ["gpuComputeUnits"]=24,["gpuPcieMaxGen"]=4,["gpuPcieMaxWidth"]=16,
                 ["gpuPciePeakGen"]=3,["gpuPciePeakWidth"]=8,["gpuMemoryBusBits"]=192,["gpuVramPeakUsedMiB"]=7204.35,
                 ["gpuMemoryBusyPeakPct"]=99,["gpuCorePeakMv"]=1087.25},
@@ -33,6 +33,7 @@ static class PassportTests {
             // Deliberately exceed a typical report's entropy to test trimming.
             for(int i=1;i<=64;i++)r.Field("Модуль "+i,Convert.ToHexString(RandomNumberGenerator.GetBytes(64)));
             if(kind=="gpu"){
+                r.Elapsed=job.Seconds+12.34;
                 foreach(string k in new[]{"Производитель","OpenCL · драйвер","Датчик температуры","Контроль троттлинга",
                     "Глобальная память OpenCL, МиБ","Порог драйвера NVML, °C","Предел NVIDIA, °C","Шина памяти, бит",
                     "Память по справочнику NVIDIA (не замер)","Direct3D","Память GPU","PawnIO"})
@@ -56,6 +57,8 @@ static class PassportTests {
             if(!root.GetProperty("truncated").GetBoolean()||root.GetProperty("packed")[0].GetDouble()!=20)throw new Exception("Legacy dictionary or truncation changed");
             if(kind=="gpu")foreach(string k in new[]{"Источник отпечатка","PCI ID","VBIOS","VRAM, МиБ","Тип видеопамяти"})
                 if(root.GetProperty("facts").GetProperty(k).GetString()!=r.Facts[k])throw new Exception("Missing identity field "+k);
+            if(kind=="gpu"&&(root.GetProperty("elapsed").GetDouble()!=r.Elapsed||root.GetProperty("seconds").GetInt32()!=job.Seconds))
+                throw new Exception("GPU warm-up changed the job or lost precision");
             var sent=root.GetProperty("values");
             foreach(var pair in values)
                 if(sent.GetProperty(pair.Key).GetDouble()!=pair.Value)throw new Exception("Missing metric "+pair.Key);

@@ -14,6 +14,7 @@ GraphicsInfoTests.Run();
 GpuThermalTests.Run();
 ContinuousTests.Run();
 GpuLoadTests.Run();
+GpuTimingTests.Run();
 GraphicsBenchmarkTests.Run();
 BoardReportTests.Run();
 ScenarioTests.Run().GetAwaiter().GetResult();

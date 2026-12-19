@@ -61,8 +61,10 @@ public static class Diagnostics {
             }
             if(!values.ContainsKey("clockChangePct"))r.Miss("Динамика частоты · нужны два интервала по 60 с с 20 замерами в каждом");
         }
-        for(int i=0;i<Math.Min(30,(r.Plan.Seconds+59)/60);i++) {
-            var peak=rows.Where(s=>s.Sec>=i*60&&(s.Sec<(i+1)*60||i==(r.Plan.Seconds-1)/60)).Max(s=>s.Temp);
+        int minutes=(int)Math.Ceiling((r.Plan.Seconds+GpuTiming.Warmup(r))/60);
+        // Long profiles also have packed temperature bins for the full run.
+        for(int i=0;i<Math.Min(r.Plan.Seconds==1800?31:30,minutes);i++) {
+            var peak=rows.Where(s=>s.Sec>=i*60&&(s.Sec<(i+1)*60||i==minutes-1)).Max(s=>s.Temp);
             if(peak.HasValue)values["minute"+(i+1)]=Math.Round(peak.Value,1);
         }
     }

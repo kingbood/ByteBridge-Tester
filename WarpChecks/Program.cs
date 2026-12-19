@@ -27,6 +27,13 @@ bool Tick(bool drain) {
     return tick.Empty;
 }
 
+while(Metric("dxWarmupDraws")==0){
+    Require(timer.Elapsed<TimeSpan.FromSeconds(10),"warmup deadline");
+    dx.Warmup(.5,false);
+}
+while(!dx.Warmup(.5,true)){}
+Require(Metric("dxFrames")==0&&Metric("sceneFrames")==0&&Metric("dxStressDraws")==0&&Metric("dxPixels")==0,
+    "warmup must not grant frame or measured draw credit");
 Require(!Tick(false)&&verified==0,"submission must not grant frame credit");
 bool blocked=false;
 try { dx.Benchmark(1); }

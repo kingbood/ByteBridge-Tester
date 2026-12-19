@@ -5,8 +5,29 @@ namespace ByteBridge;
 // and full comparison. Interrupted runs replay the whole benchmark.
 public sealed class GraphicsBenchmark(Report report) {
     double? start;
+    double lastPair;
     uint pairs;
+    public bool Finished { get; private set; }
+
+    // Observe the same clock during paced waits as during draws. A final
+    // cooling slice belongs in the FPS denominator, never in the frame count.
+    // Don't stretch an old result over a stalled watchdog or a long pause.
+    public void Observe(double now) {
+        if(Finished||start is not double begin||!double.IsFinite(now)||now-begin<30)return;
+        Finished=true;
+        if(pairs>=30 && now-lastPair<=3)Record(now-begin);
+    }
+
+    void Record(double seconds) {
+        var m=report.Results;
+        m["gfxPairs"]=pairs;
+        m["gfxSec"]=Math.Floor(seconds*1e6)/1e6;
+        m["gfxFps"]=Math.Round(2*pairs/seconds,2);
+    }
+
     public void Step(double t,Func<uint,double> draw,Func<double> clock) {
+        Observe(t);
+        if(Finished)return;
         var m=report.Results;
         if(start==null){
             start=t;
@@ -14,13 +35,13 @@ public sealed class GraphicsBenchmark(Report report) {
             m["gfxIterations"]=96;
             m["gfxErrors"]=0;
         }
-        if(m.GetValueOrDefault("gfxSec")>=30)return;
         draw(pairs+1);
-        double seconds=clock()-start.Value;
-        if(!double.IsFinite(seconds)||seconds<=0)throw new Stop("Нет времени измерения графической сцены DirectX.");
-        m["gfxPairs"]=++pairs;
-        m["gfxSec"]=Math.Floor(seconds*1e6)/1e6;
-        m["gfxFps"]=Math.Round(2*pairs/seconds,2);
+        lastPair=clock();
+        double seconds=lastPair-start.Value;
+        if(!double.IsFinite(seconds)||seconds<=0||lastPair<=t)throw new Stop("Нет времени измерения графической сцены DirectX.");
+        ++pairs;
+        Record(seconds);
+        Finished=seconds>=30;
     }
 
     public static string? Missing(Report r) {

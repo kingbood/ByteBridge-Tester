@@ -18,7 +18,7 @@ internal sealed partial class Worker {
         double last=r.Elapsed;
         bool warned=false;
         r.Checkpoint=(seconds,disk)=>{
-            if(seconds-last<15||seconds>TestProgress.LastPoint(r.Plan)||r.Samples.Count==0||!TestProgress.Safe(r))return;
+            if(seconds-last<15||seconds>TestProgress.LastPoint(r.Plan,GpuTiming.Warmup(r))||r.Samples.Count==0||!TestProgress.Safe(r))return;
             // Never replace a resumable save with a tail that the server
             // cannot reconcile after a network outage or a process crash.
             if(online){
@@ -39,15 +39,15 @@ sealed partial class MainForm {
     TestProgress? Pending(string kind){
         if(!OfflineProgress&&(!ServerProgress||assignment?.Kind!=kind))return null;
         var data=ProgressStore.Read<TestProgress>(Scope(kind));
-        return data!=null&&data.Plan.Valid()&&data.Plan.Kind==kind&&data.Fresh(DateTimeOffset.UtcNow)?data:null;
+        return data!=null&&data.WithinWindow()&&data.Plan.Kind==kind&&data.Fresh(DateTimeOffset.UtcNow)?data:null;
     }
-    double StageSeconds(LaptopProgress? cycle){
-        if(!OfflineProgress||cycle==null||cycle.Complete)return 0;
+    TestProgress? StageCheckpoint(LaptopProgress? cycle){
+        if(!OfflineProgress||cycle==null||cycle.Complete)return null;
         var cp=ProgressStore.Read<TestProgress>(cycle.StageKey);
-        return cp!=null&&cycle.CanResume(cp,DateTimeOffset.UtcNow)?cp.Seconds:0;
+        return cp!=null&&cycle.CanResume(cp,DateTimeOffset.UtcNow)?cp:null;
     }
     object[] AvailableProgress(){
         ProgressStore.Prune();
-        return Plan.Options.Keys.Select(Pending).OfType<TestProgress>().Select(p=>(object)new{plan=p.Plan,at=p.Seconds}).ToArray();
+        return Plan.Options.Keys.Select(Pending).OfType<TestProgress>().Select(p=>(object)new{plan=p.Plan,at=p.Seconds,dxWarmupSec=p.Values.GetValueOrDefault("dxWarmupSec")}).ToArray();
     }
 }

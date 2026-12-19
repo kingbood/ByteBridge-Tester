@@ -1,15 +1,24 @@
 'use strict'
+// Shared by the standalone, scenario and notebook selectors. An obsolete size
+// may only be displayed as a locked checkpoint, never offered as a fresh size.
+const gpuWidths=[1920,2560,3840],gpuWarmupMax=60
+const gpuSizeLabel=w=>(({1920:'Full HD',2560:'2K',3840:'4K'})[w]||'Сохранено')+' · '+w+' × '+w*9/16
+function gpuSizeOptions(current=1920){
+ const widths=gpuWidths.includes(current)?gpuWidths:[current,...gpuWidths]
+ return widths.map(w=>'<option value="'+w+'"'+(w===current?' selected':'')+(gpuWidths.includes(w)?'':' disabled')+'>'+gpuSizeLabel(w)+'</option>').join('')
+}
+const warmupSeconds=x=>Number.isFinite(x)&&x>=0&&x<=gpuWarmupMax?x:0
 // The editor stores only a validated plan. Consent never leaves the open dialog.
 const Builder=(()=>{
  const key='bb.tester.scenario.v1',limit=6,budget=3600
  const titles={cpu:'Процессор',gpu:'Видеокарта',ram:'Оперативная память',ssd:'SSD',hdd:'HDD',mb:'Материнская плата'}
  const durations={cpu:[120,300,600,900],gpu:[1200,1800],ram:[300,600,900],ssd:[60],hdd:[120],mb:[0]}
  const kinds=Object.keys(titles)
- const widths=[640,960,1280,1600,1920,2560,3840],pauses=[30,60,120]
+ const pauses=[30,60,120]
  const cpuNames={auto:'Авто',fpu:'FPU',avx:'AVX',avx2:'AVX2',avx512:'AVX-512'}
  const cpuModes=()=>Object.keys(cpuNames).filter(m=>m==='auto'||(conf.cpuProfiles||['fpu']).includes(m))
  const maxThreads=()=>Number.isInteger(conf.maxCpuThreads)&&conf.maxCpuThreads>0?conf.maxCpuThreads:0
- const fresh=k=>({kind:k,seconds:durations[k][0],...k==='gpu'?{gpuMode:1,renderWidth:640}:k==='cpu'?{cpuProfile:'auto',cpuThreads:0}:{}})
+ const fresh=k=>({kind:k,seconds:durations[k][0],...k==='gpu'?{gpuMode:1,renderWidth:1920}:k==='cpu'?{cpuProfile:'auto',cpuThreads:0}:{}})
  const templates={
    quick:()=>[fresh('mb'),fresh('cpu')],
    gaming:()=>[{...fresh('cpu'),seconds:300},fresh('ram'),fresh('gpu')],
@@ -17,7 +26,7 @@ const Builder=(()=>{
    custom:()=>[fresh('cpu')]
  }
  const duration=s=>s===0?'Без нагрузки':[(s>=60?Math.floor(s/60)+' мин':''),(s%60?s%60+' с':'')].filter(Boolean).join(' ')
- const total=(ps,rest)=>ps.reduce((s,p)=>s+p.seconds,0)+(ps.length-1)*rest
+ const total=(ps,rest)=>ps.reduce((s,p)=>s+p.seconds+(p.kind==='gpu'?gpuWarmupMax:0),0)+(ps.length-1)*rest
  // Only recognised fields are allowed through to the local runner, including
  // when the configuration came from an older or edited localStorage entry.
  function validate(ps,rest){
@@ -34,7 +43,7 @@ const Builder=(()=>{
        step.cpuProfile=p.cpuProfile;step.cpuThreads=p.cpuThreads
      }
      if(k==='gpu'){
-       if(!widths.includes(p.renderWidth)||![1,2,3].includes(p.gpuMode))return null
+       if(!gpuWidths.includes(p.renderWidth)||![1,2,3].includes(p.gpuMode))return null
        step.renderWidth=p.renderWidth;step.gpuMode=p.gpuMode
      }
      clean.push(step)
@@ -137,7 +146,7 @@ const Builder=(()=>{
    allow.checked=false
    const rest=+pause.value,seconds=total(plans,rest)
    el('count').textContent=plans.length+' / '+limit+' · до '+duration(budget)
-   el('total').textContent=seconds?'По плану · '+duration(seconds):'Только сбор сведений'
+   el('total').textContent=seconds?'До '+duration(seconds)+(plans.some(p=>p.kind==='gpu')?' с прогревом GPU':''):'Только сбор сведений'
    el('rest').textContent=plans.length>1?'Из них на паузы · '+duration((plans.length-1)*rest):'Без пауз'
    const valid=!!validate(plans,rest)
    el('error').textContent=valid?'':seconds>budget?'Предел с паузами — 60 мин. Сократите серию на '+duration(seconds-budget)+'.':'Проверьте параметры этапов.'
@@ -169,7 +178,7 @@ const Builder=(()=>{
      (k==='cpu'?field('cpuProfile','Инструкции CPU',cpuModes(),p.cpuProfile,v=>cpuNames[v])+
        field('cpuThreads','Потоки',Array.from({length:maxThreads()+1},(_,i)=>i),p.cpuThreads,v=>v||'Авто'):
      k==='gpu'?field('gpuMode','Цель в DirectX 11',[1,2,3],p.gpuMode,v=>modeLabels[v]+' · '+modeTargets[v])+
-       field('renderWidth','Разрешение',widths,p.renderWidth,v=>v+' × '+v*9/16):'')
+       field('renderWidth','Разрешение',gpuWidths,p.renderWidth,gpuSizeLabel):'')
    el('tip').textContent={
      cpu:'«Авто» доверяет тестеру выбор инструкций или числа потоков. Для первого запуска оставьте оба параметра в этом режиме.',
      gpu:p.gpuMode===3?'Интенсивный режим требует датчиков загрузки, Hotspot и видеопамяти. Для ноутбука начните с режима «Слабый».':'Цель относится к этапу DirectX 11. При нагреве нагрузка снижается. Разрешение экрана не изменится.',

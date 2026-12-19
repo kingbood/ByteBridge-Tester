@@ -98,7 +98,9 @@ internal sealed partial class Worker {
             if(r.Plan.Width>640){
                 GpuMemoryBudget.Check(initial.AvailableMiB-renderMiB,initial.CommitMiB-renderMiB,true);
                 if(ml.Free is long room && room<renderMiB+128)
-                    throw new Stop("Недостаточно свободной видеопамяти. Уменьшите разрешение DirectX.");
+                    throw new Stop(r.Plan.Width>Plan.DefaultRenderWidth?
+                        "Недостаточно свободной видеопамяти. Уменьшите разрешение DirectX.":
+                        "Недостаточно свободной видеопамяти. Закройте другие программы, использующие GPU.");
             }
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
@@ -284,7 +286,7 @@ internal sealed partial class Worker {
                 r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
             }
             Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n,
-                enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark,dx.Pump);
+                enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark,dx.Pump,dx.Warmup);
         } finally {comp.Close();}
     }
 }

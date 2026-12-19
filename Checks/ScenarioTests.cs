@@ -9,12 +9,15 @@ static class ScenarioTests {
             checks++;
         }
         var cpu=new {kind="cpu",seconds=120,cpuProfile="auto",cpuThreads=0};
-        var gpu=new {kind="gpu",seconds=1800,gpuMode=2,renderWidth=1280};
+        var gpu=new {kind="gpu",seconds=1800,gpuMode=2,renderWidth=1920};
         var both=new {kind="gpu",seconds=60,combined=true};
         var ram=new {kind="ram",seconds=300};
         TestScenario? Parse(object?[] plans,int restSeconds=60,bool local=true,bool consent=true,bool share=false,bool combinedConsent=false)=>
             TestScenario.Parse(JsonSerializer.SerializeToElement(new{plans,restSeconds,consent,share,combinedConsent}),local);
-        Require(Parse([cpu,ram,gpu])?.Duration==2340);
+        Require(Parse([cpu,ram,gpu])?.Duration==2400);
+        // 3540 s on paper would exceed the 1 h limit with two warm-ups.
+        var shorter=gpu with{seconds=1200};
+        Require(Parse([cpu with{seconds=900},shorter,shorter],120)==null);
         Require(Parse([both],combinedConsent:true)==null);
         Require(Parse([both])==null&&Parse([both,both],combinedConsent:true)==null);
         Require(Parse([cpu],local:false)==null&&Parse([cpu],share:true)==null&&Parse([cpu],consent:false)==null);
@@ -25,6 +28,8 @@ static class ScenarioTests {
         Require(Parse([new{kind="gpu",seconds=0,dxProbe=true}])==null);
         Require(Parse([new{kind="mb",seconds=0,stopC=120}])==null);
         Require(Parse([cpu with {cpuThreads=CpuProfiles.MaxThreads+1}])==null&&Parse([cpu with {cpuProfile="overclock"}])==null);
+        foreach(int width in Plan.RenderWidths)
+            Require((Parse([gpu with{renderWidth=width}])!=null)==Plan.SelectableRenderWidths.Contains(width));
         Require(Parse([gpu with{renderWidth=4096}])==null&&Parse([gpu with{gpuMode=4}])==null);
         Require(!new Plan("cpu",120){CpuProfile="fpu"}.Valid()&&!new Plan("gpu",1200){LocalSensors=true}.Valid());
         Require(!Wire.Json(new Plan("cpu",120)).Contains("cpuProfile")&&!Wire.Json(new Plan("gpu",1200)).Contains("scenario"));

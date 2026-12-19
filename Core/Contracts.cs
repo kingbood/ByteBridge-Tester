@@ -29,6 +29,10 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     public bool Combined {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool DxProbe {get;init;}
+    // New tests use one of three 16:9 sizes. Keep older plans valid for
+    // buyer retests, encrypted checkpoints and the small diagnostic probe.
+    public const int DefaultRenderWidth=1920;
+    public static readonly int[] SelectableRenderWidths=[DefaultRenderWidth,2560,3840];
     public static readonly int[] RenderWidths=[640,960,1280,1600,1920,2560,3840];
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int RenderWidth {get;init;}
@@ -148,7 +152,8 @@ public class Report(Plan plan) {
         if(Plan.Kind=="ram" && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
         if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
         if(state=="completed" && Errors==0 && Plan.Kind=="gpu" && !Plan.DxProbe && !Plan.Combined && Plan.Valid()) {
-            string? missing=Results.ContainsKey("gpuProof")?GraphicsBenchmark.Missing(this):null;
+            string? missing=!GpuTiming.Complete(this)?"Не подтверждена полная длительность проверки после прогрева.":
+                Results.ContainsKey("gpuProof")?GraphicsBenchmark.Missing(this):null;
             if(missing!=null){
                 state="incomplete";
                 reason=missing;

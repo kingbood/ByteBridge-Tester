@@ -7,6 +7,7 @@
  <div class="head"><h1>Проверка ноутбука</h1><div class="nbOptions">
  <label hidden style="display:none"><select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · ${modeTargets[i]}</option>`).join('')}</select></label>
  <label>Накопители <select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
+ <label>3D <select id="nbSize" aria-label="Разрешение 3D-теста">${gpuSizeOptions()}</select></label>
  <label>Уровень <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div></div>
  <small id="nbCpuModel"></small>
  <div id="nbProbe"><span id="nbModeHint" role="status"></span>
@@ -96,11 +97,12 @@
   setText('nbPercent',n+'%');$('nbBar').style.width=n+'%'
   $('nbBar').parentElement.setAttribute('aria-valuenow',n)
  }
+ let warmup=0,resumeWarmup=0,preparing=false
  const stageClock=displayClock(t=>{
-  const limit=secondsFor(sequence[i]),sec=Math.min(t,limit)
+  const measured=secondsFor(sequence[i]),limit=measured+warmup,sec=Math.min(t,limit)
   setText('nbElapsed',clock(sec))
-  progress(Math.min(99,Math.floor((i+sec/limit)*100/sequence.length)))
-  status(names[sequence[i]]+' · '+clock(sec)+' / '+clock(limit))
+  progress(Math.min(99,Math.floor((i+Math.max(0,sec-warmup)/measured)*100/sequence.length)))
+  status(preparing?'Прогрев 3D · до 1 мин':names[sequence[i]]+' · '+clock(sec)+' / '+clock(limit))
  })
  let restSeconds=120,resumeIndex=0,resumeAt=0,resumeMode=0
  const continuingCycle=()=>resumeIndex>0||resumeAt>0
@@ -116,7 +118,7 @@
    const row=document.createElement('div'),n=secondsFor(k)/60
    min+=n;row.className='step';row.innerHTML=`<span>${j+1}</span>${names[k]}<small>${n} мин</small>`;return row
   }))
-  setText('nbTime',min+' мин');progress(0);setText('nbTitle','Этапы проверки')
+  setText('nbTime',min+' мин + до 1 мин прогрева 3D');progress(0);setText('nbTitle','Этапы проверки')
   setText('nbPhase','Ожидание запуска')
   for(const key of ['nbStage','nbTemp','nbElapsed'])setText(key,'—')
  }
@@ -133,23 +135,25 @@
   $('nbKept').hidden=$('nbResetCycle').hidden=!continuing||running
   $('nbResetCycle').disabled=scanning
   if(continuing)$('nbDisk').dataset.chosen='1'
-  $('nbDisk').disabled=$('nbLevel').disabled=$('nbArchive').disabled=running||continuing
+  $('nbSize').disabled=$('nbDisk').disabled=$('nbLevel').disabled=$('nbArchive').disabled=running||continuing
   $('nbStart').innerHTML=icon('play',16)+(!ready?'Начать проверку':resumeAt?'Продолжить с '+clock(resumeAt):continuing?'Продолжить · '+(names[sequence[resumeIndex]]||'Паспорт'):'Начать проверку')
   if(!continuing)return
-  const detail=changed?'Повторите опрос датчиков или начните этап GPU заново.':at?names[part]+' · '+clock(at)+' из '+clock(secondsFor(part))+'. При продолжении в паспорте будет отмечен перерыв.':''
+  const detail=changed?'Повторите опрос датчиков или начните этап GPU заново.':at?names[part]+' · '+clock(at)+' из '+clock(secondsFor(part)+resumeWarmup)+'. При продолжении в паспорте будет отмечен перерыв.':''
   setText('nbKept','Готово этапов — '+resumeIndex+' из '+sequence.length+'. '+detail+' Срок сохранения — сутки с начала теста.')
   for(let n=0;n<resumeIndex;n++)$('nbSteps').children[n].className='step ok'
   if(sequence[resumeIndex]){
    setText('nbStage',names[sequence[resumeIndex]])
    setText('nbElapsed',clock(at))
   }
-  progress(Math.floor(100*(resumeIndex+(at?at/secondsFor(sequence[resumeIndex]):0))/sequence.length))
+  progress(Math.floor(100*(resumeIndex+(at?Math.max(0,at-resumeWarmup)/secondsFor(sequence[resumeIndex]):0))/sequence.length))
  }
  $('nbResetCycle').onclick=()=>{
   if(running||scanning)return
   modal('Начать весь тест ноутбука заново?','<p>При запуске все сохранённые этапы этого цикла будут заменены. Проверка начнётся с материнской платы.</p>',[
    ['Отмена',null,'secondary'],['Начать заново',()=>{
-    resumeIndex=resumeAt=resumeMode=0;plan();showProgress()
+    resumeIndex=resumeAt=resumeMode=resumeWarmup=0
+    if(!gpuWidths.includes(+$('nbSize').value))$('nbSize').innerHTML=gpuSizeOptions()
+    plan();showProgress()
     if(ready)setTimeout(()=>begin(false),0)
     else status('Проверьте датчики перед запуском.')
    }]
@@ -226,6 +230,7 @@
  }
  $('nbDisk').onchange=()=>{$('nbDisk').dataset.chosen='1';plan()}
  $('nbLevel').onchange=plan
+ $('nbSize').onchange=()=>{$('nbConsent').checked=false}
  $('nbReset').onclick=()=>{zoom=false;render?.view('front')}
  $('nbZoom').onclick=()=>{render?.zoom(zoom?1/1.35:1.35);zoom=!zoom}
  function hideFrame(){
@@ -244,7 +249,7 @@
   $('nbMode').disabled=value||!ready
   $('nbStart').disabled=value||comparing||scanning
   $('nbRefresh').hidden=value
-  $('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
+  $('nbSize').disabled=$('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
   $('nbSetup').hidden=$('nbStart').hidden=value
   $('nbStop').hidden=!value;$('nbPick').replaceChildren()
   $('tabs').inert=value||comparing||scanning
@@ -374,7 +379,7 @@
   $('nbConsent').checked=false;setText('nbTitle','Идёт проверка')
   window.scrollTo(0,0)
   if(!continuingCycle())setText('nbCooling','')
-  send('laptop',{paired:!continuingCycle()&&$('nbPair').checked,resume:continuingCycle(),restartStage,gpuMode:+$('nbMode').value,level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
+  send('laptop',{paired:!continuingCycle()&&$('nbPair').checked,resume:continuingCycle(),restartStage,renderWidth:+$('nbSize').value,gpuMode:+$('nbMode').value,level:+$('nbLevel').value,disk:$('nbDisk').value,consent:true,manual,archive:!!conf.history&&!conf.laptopId&&$('nbArchive').checked})
   $('nbPair').checked=false
  }
  $('nbRetry').onclick=()=>{send('retryNotebookHistory')}
@@ -505,7 +510,8 @@
     setText('nbPower',(a.online?'От сети':'Подключите зарядку')+' · '+(a.batteries.map(b=>'Ёмкость '+Math.round(b.full/b.design*100)+'%').join(', ')||'Нет данных батареи'))
     if(m.cycle&&!continuingCycle()){
      const c=m.cycle
-     resumeAt=c.at||0;resumeMode=c.mode;resumeIndex=c.index
+     resumeAt=c.at||0;resumeMode=c.mode;resumeIndex=c.index;resumeWarmup=warmupSeconds(c.dxWarmupSec)
+     $('nbSize').innerHTML=gpuSizeOptions(c.renderWidth||640)
      $('nbDisk').dataset.chosen='1';$('nbDisk').value=c.disk
      $('nbLevel').value=String(c.level);$('nbMode').value=String(c.mode)
      $('nbArchive').checked=c.archive
@@ -520,14 +526,14 @@
      if($('nbLive').hidden){
       $('nbLive').hidden=false
       panel.classList.add('rendering')
-      setText('nbPhase','DirectX 11 · сверка кадров')
+      setText('nbPhase',preparing?'Прогрев 3D · вне зачёта':'DirectX 11 · сверка кадров')
      }
     }
     break
    case 'laptopStep':
     status('');$('nbPick').replaceChildren()
     hideFrame()
-    stopClocks();i=m.index
+    stopClocks();i=m.index;warmup=warmupSeconds(m.dxWarmupSec);preparing=false
     $('nbSteps').children[i].classList.add('live')
     setText('nbPhase','Измерение показателей');setText('nbStage',names[sequence[i]])
     setText('nbElapsed','0:00');setText('nbTemp','—')
@@ -537,9 +543,11 @@
     m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();stageClock.start();send('choose',{index})};$('nbPick').append(b)});break
    case 'laptopTick':if(running)stageClock.sync(m.sec);break
    case 'laptopSample':
-    if(m.sample.phase!=='render')hideFrame()
-    else if(!$('nbLive').hidden&&Number.isFinite(m.sceneFps))
-     setText('nbPhase','DirectX 11 · '+Math.round(m.sceneFps)+' FPS')
+    preparing=m.sample.phase==='gpuWarmup'
+    warmup=warmupSeconds(m.dxWarmupSec)
+    if(preparing)setText('nbPhase','Прогрев 3D · вне зачёта')
+    else if(m.sample.phase==='render')setText('nbPhase',Number.isFinite(m.sceneFps)?'DirectX 11 · '+Math.round(m.sceneFps)+' FPS':'DirectX 11 · сверка кадров')
+    else {hideFrame();setText('nbPhase','Измерение показателей')}
     if(running)stageClock.sync(m.sample.sec)
     setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');break
    case 'laptopStage':
@@ -561,7 +569,7 @@
     hideFrame()
     stopClocks()
     if(m.type==='laptopEnd'){
-     resumeIndex=m.resumeIndex||0;resumeAt=m.at||0;resumeMode=m.mode||0
+     resumeIndex=m.resumeIndex||0;resumeAt=m.at||0;resumeMode=m.mode||0;resumeWarmup=warmupSeconds(m.dxWarmupSec)
     }
     const success=m.type==='laptopEnd'&&!m.reason&&m.canSave
     if(!success&&typeof i==='number'&&$('nbSteps').children[i])$('nbSteps').children[i].classList.remove('live')

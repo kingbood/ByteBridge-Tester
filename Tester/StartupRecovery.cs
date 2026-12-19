@@ -21,15 +21,15 @@ sealed partial class MainForm {
                 if(book==null)return;
                 var cycle=LaptopProgress.Open(book,start.Notebook,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 if(cycle==null)return;
-                double at=StageSeconds(cycle);
+                var stage=StageCheckpoint(cycle);
+                double at=stage?.Seconds??0;
                 if(cycle.Next==0&&at==0)return;
                 offers.Add(new(start,browser,kind,cycle.Started,new{kind,draft,at,level=book.Plans[0].Level,
-                    index=cycle.Next,total=book.Plans.Length,stage=cycle.Current?.Kind,seconds=cycle.Current?.Seconds}));
+                    index=cycle.Next,total=book.Plans.Length,stage=cycle.Current?.Kind,seconds=cycle.Current?.Seconds+(stage?.Values.GetValueOrDefault("dxWarmupSec")??0)}));
             }else{
                 var cp=ProgressStore.Read<TestProgress>(scope);
-                if(cp==null||cp.Plan.Kind!=kind||!cp.Plan.Valid()||!cp.Fresh(DateTimeOffset.UtcNow)||
-                    cp.Seconds<=0||cp.Seconds>TestProgress.LastPoint(cp.Plan))return;
-                offers.Add(new(start,browser,kind,cp.Written.ToUnixTimeMilliseconds(),new{kind,draft,at=cp.Seconds,cp.Plan.Seconds,cp.Plan.Level}));
+                if(cp==null||cp.Plan.Kind!=kind||!cp.WithinWindow()||!cp.Fresh(DateTimeOffset.UtcNow))return;
+                offers.Add(new(start,browser,kind,cp.Written.ToUnixTimeMilliseconds(),new{kind,draft,at=cp.Seconds,seconds=cp.Plan.Seconds+cp.Values.GetValueOrDefault("dxWarmupSec"),cp.Plan.Level}));
             }
         }
         foreach(var kind in Plan.Options.Keys.Append("laptop"))
@@ -41,9 +41,9 @@ sealed partial class MainForm {
                 var a=record.Job;
                 if(record.Origin!=bridge.Origin||!a.Live||!Guid.TryParse(a.Job,out _)||a.Listing.Length!=36)continue;
                 var cp=ProgressStore.Read<TestProgress>(Bridge.Scope(a,record.Origin));
-                if(cp==null||cp.Plan.Kind!=a.Kind||!cp.Plan.Valid()||!cp.Fresh(DateTimeOffset.UtcNow)||cp.Seconds<=0)continue;
+                if(cp==null||cp.Plan.Kind!=a.Kind||!cp.WithinWindow()||!cp.Fresh(DateTimeOffset.UtcNow))continue;
                 offers.Add(new(new Launch("restored",null),null,a.Kind,cp.Written.ToUnixTimeMilliseconds(),
-                    new{kind=a.Kind,draft=a.Listing[..8],server=true,buyer=a.Purpose=="recheck",at=cp.Seconds,cp.Plan.Seconds,cp.Plan.Level},record));
+                    new{kind=a.Kind,draft=a.Listing[..8],server=true,buyer=a.Purpose=="recheck",at=cp.Seconds,seconds=cp.Plan.Seconds+cp.Values.GetValueOrDefault("dxWarmupSec"),cp.Plan.Level},record));
             }catch{/* Corrupt recovery files are ignored. */}
         }
         return offers.OrderByDescending(x=>x.Saved).ToList();
