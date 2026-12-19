@@ -84,6 +84,56 @@ static class GpuThermalTests {
         Require(fresh.CanOverlap(1,.70,14),"queue eligible after four retired pairs");
         fresh.PairCompleted(.20);
         Require(!fresh.CanOverlap(1,.70,14),"unstable latency drops queued work");
+        // A recovered single reading at 55 -> 58 -> 55 must not ratchet
+        // down either governor. Repeated sustained heat must still back off.
+        var mobileRamp=new AdaptiveDuty(true);
+        var mobileRender=new RenderControl(2);
+        void Tick(int sec,int temp){
+            mobileRamp.Observe(sec,73-temp,true);
+            mobileRender.Observe(new Sample(sec,"render",temp,Load:22),73,mobile);
+            mobileRender.PairCompleted(.145);
+        }
+        for(int t=0;t<120;t++){
+            bool jump=t%7==4;
+            Tick(t,jump?58:55);
+            if(jump)Require(mobileRamp.Watching&&mobileRamp.Cooling&&mobileRamp.Budget<=.55&&
+                mobileRender.Cooling&&!mobileRender.CanOverlap(t,.9,15),"immediate temporary cut on isolated rise");
+            else Require(!mobileRamp.Cooling&&!mobileRender.Cooling,"isolated rise resolves on fresh rebound");
+        }
+        Require(mobileRamp.Budget>.9&&mobileRender.Duty==.9,"three-degree oscillation can still recover");
+        Tick(120,58);Tick(121,58);
+        Require(!mobileRamp.Watching&&mobileRamp.Cooling&&mobileRamp.Budget<=.55&&
+            mobileRender.Cooling&&mobileRender.Duty<=.4,"sustained rise locks in the cut");
+        Tick(122,55);
+        Require(mobileRamp.Cooling&&mobileRender.Cooling,"confirmed heat keeps five second hold");
+        for(int t=123;t<180;t++)Tick(t,55);
+        Tick(180,59);Tick(181,62);
+        Require(mobileRamp.Cooling&&!mobileRamp.Watching&&mobileRamp.Budget<=.31&&
+            mobileRender.Cooling,"second jump compounds cut");
+        for(int t=182;t<260;t++)Tick(t,55);
+        Tick(260,58);Tick(264,55);
+        Require(mobileRamp.Cooling&&!mobileRamp.Watching&&mobileRender.Cooling,"gap cannot clear pending heat");
+        for(int t=265;t<330;t++)Tick(t,55);
+        Tick(330,60);
+        Require(!mobileRamp.Watching&&mobileRamp.Cooling&&mobileRender.Cooling,"large jump bypasses watch");
+        for(int t=331;t<400;t++)Tick(t,58);
+        Tick(400,61);
+        Require(!mobileRamp.Watching&&mobileRamp.Cooling&&mobileRender.Cooling,"no watch at twelve-degree reserve");
+        var nonRender=new AdaptiveDuty(true);
+        nonRender.Observe(0,18);nonRender.Observe(1,15);nonRender.Observe(2,18);
+        Require(!nonRender.Watching&&nonRender.Cooling,"compute still holds on any rapid rise");
+        var pacer=new RenderPacing();
+        for(int i=0;i<8;i++)Require(pacer.ExtraDelay(.135,.60,false)==0,"single pair uses ordinary wait");
+        double Slot(double cost)=>cost/.6+pacer.ExtraDelay(cost,.60,true);
+        Require(Math.Abs(Slot(.042)-.225)<1e-8,"fast retire cannot triple queue submission rate");
+        pacer.Observe(true);
+        Require(Math.Abs(Slot(.020)-.225)<1e-8,"one low sensor sample cannot erase pacing");
+        pacer.Observe(true);
+        Require(Math.Abs(Slot(.020)-.225*.97)<1e-8,"pace eases once per low reading");
+        pacer.Observe(false);
+        Require(Math.Abs(Slot(.020)-.225*.97)<1e-8,"no faster submissions without fresh headroom");
+        Require(Slot(.205)>=.205/.6,"slow step never gets a shortened wait");
+        Require(pacer.ExtraDelay(.002,.60,false)==0&&Slot(.020)>.2,"drain is not a cheap ordinary pair");
         for(int i=1;i<=200;i++){
             var budget=GpuThermals.DutyCeiling(i/10d,true);
             Require(budget>=GpuThermals.DutyCeiling((i-1)/10d,true)&&budget<=1&&

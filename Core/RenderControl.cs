@@ -1,13 +1,20 @@
 namespace ByteBridge;
 
-// A constant 11–12 °C reserve previously renewed both governors’ holds
-// forever. Allow slow recovery only after fresh, stable observations. Keep
-// the old cut on the first dip, on renewed heating and close to any limit.
+enum ThermalResponse { Stable, Watch, Hold, Cut }
+
+// Both graphics governors use the nearest limit (core, hotspot or memory).
+// A 3–4 C jump far from any limit gets an immediate, temporary cut. Only
+// a fresh return to within one degree can cancel the pending escalation.
 sealed class RenderReserve {
     double last=double.NaN,baseline=double.NaN,coolSince=double.NaN,coolMargin,holdUntil;
-    public bool Hold(double sec,double margin,bool rising) {
+    double beforeJump=double.NaN;
+    public ThermalResponse Observe(double sec,double margin,double rise) {
         bool gap=!double.IsFinite(last)||sec<=last||sec-last>2;
         last=sec;
+        bool rising=rise>=3;
+        bool confirmed=double.IsFinite(beforeJump)&&(gap||margin<beforeJump-1);
+        bool watch=rising&&rise<5&&margin>12&&!gap&&!confirmed;
+        beforeJump=watch?margin+rise:double.NaN;
         bool trend=baseline-margin>=2;
         // A single cooler reading must not re-arm the same two-degree
         // peak. Rebase immediately on heating, but only after five seconds
@@ -27,8 +34,10 @@ sealed class RenderReserve {
                 coolSince=double.NaN;
             }
         }
-        if(rising||margin<=9||(margin<=12&&(gap||trend)))holdUntil=sec+5;
-        return sec<holdUntil;
+        if(watch)return ThermalResponse.Watch;
+        if(confirmed||rising||margin<=9||(margin<=12&&(gap||trend)))holdUntil=sec+5;
+        if(confirmed||rising)return ThermalResponse.Cut;
+        return sec<holdUntil?ThermalResponse.Hold:ThermalResponse.Stable;
     }
 }
 
@@ -42,7 +51,7 @@ public sealed class RenderControl {
     public int Iterations {get;private set;}=96;
     public bool Cooling {get;private set;}
     double lastAdjustment=double.NegativeInfinity;
-    double previousMargin=double.PositiveInfinity;
+    double previousMargin=double.NaN;
     readonly RenderReserve reserve=new();
     bool shaderHeadroom;
     bool slow, paced, stalled;
@@ -114,9 +123,10 @@ public sealed class RenderControl {
         Guard.Check(s,limit);
         CheckSensors(mode,s);
         double margin=limits?.Margin(s)??Math.Min(limit-s.Temp!.Value,Math.Min(92-(s.Hotspot??0),88-(s.MemoryC??0)));
-        bool rising=double.IsFinite(previousMargin)&&previousMargin-margin>=3;
+        var action=reserve.Observe(s.Sec,margin,previousMargin-margin);
         previousMargin=margin;
-        Cooling=reserve.Hold(s.Sec,margin,rising);
+        Cooling=action!=ThermalResponse.Stable;
+        bool rising=action==ThermalResponse.Cut;
         shaderHeadroom=margin>=14&&!Cooling;
         if(!shaderHeadroom){Iterations=96;ExtraDraws=0;}
         Duty=Math.Min(Duty,GpuThermals.DutyCeiling(margin,true));

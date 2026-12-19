@@ -22,6 +22,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         var pulse=control!=null && gpuLimits!=null && report.Plan.SelectedMode==2 &&
             report.Results.ContainsKey("dxPulseCount") ? new GpuPulse(last.Temp):null;
         double previousPulses=report.Results.GetValueOrDefault("dxPulseCount");
+        var pacing=new RenderPacing();
+        double paceSeconds=report.Results.GetValueOrDefault("dxPacingSec");
         var adaptive=report.Plan.Kind=="cpu" || control!=null ? new AdaptiveDuty(control!=null):null;
         if(control!=null && report.Plan.SelectedMode==3)report.Results["dxAdaptive"]=1;
         report.Samples.Add(last); notify(last); checkPower();
@@ -82,6 +84,11 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 }
                 if(control!=null && phase=="render"){
                     control.Observe(current,limit,gpuLimits);
+                    pacing.Observe(control.CanCreditSleep && !adaptive!.Cooling && !powerLimited &&
+                        report.Results.GetValueOrDefault("thermalFlags")==0 &&
+                        report.Results.GetValueOrDefault("slowdownFlags")==0);
+                    if(adaptive!.Watching)
+                        report.Results["dxWatchSamples"]=report.Results.GetValueOrDefault("dxWatchSamples")+1;
                     if(pulse!=null){
                         pulse.Observe(current,gpuLimits!,control.Duty,control.PulseBlocked(sec)||
                             adaptive!.Cooling||powerLimited);
@@ -156,6 +163,16 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 activity+=cost;
                 // CPU verification may overlap GPU work; never subtract it from the duty budget.
                 waitCredit+=Math.Max(gentle?.020:0,Math.Max(cost,.0001)*(1/duty-1));
+                if(measuredPhase=="render" && control!=null) {
+                    if(canOverlap&&!pacing.Queued) {
+                        report.Results.TryAdd("dxFirstOverlapSec",Math.Round(begin,3));
+                        report.Results["dxQueueStarts"]=report.Results.GetValueOrDefault("dxQueueStarts")+1;
+                    }
+                    double extra=pacing.ExtraDelay(cost,duty,canOverlap);
+                    waitCredit+=extra;
+                    paceSeconds+=extra;
+                    report.Results["dxPacingSec"]=Math.Round(paceSeconds,3);
+                }
             } finally {
                 Account(measuredPhase,begin);
             }
