@@ -55,6 +55,7 @@ internal sealed partial class Worker(Report r) {
             line=parts[2];
         }
         if(JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()||((probe||pin!=null)&&plan.Kind is not ("gpu" or "ssd" or "hdd"))) return;
+        if(plan.Flow99&&(!automatic||scope!=null||online||cycle||resume))return;
         if(automatic&&(probe||pin!=null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
         if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||!Laptop.ValidProbe(plan,paired)))return;
         using Mutex single=new(false,@"Local\ByteBridge.Tester.Stress.v2");
@@ -76,6 +77,8 @@ internal sealed partial class Worker(Report r) {
             if(string.IsNullOrWhiteSpace(report.Model))throw new Stop("Не удалось определить модель устройства.");
             SystemIncidents.Review(report);
             if(plan.DxProbe) report.Finish("diagnostic","Три пары кадров совпали и прошли проверку правил. Длительная нагрузка и проверка видеопамяти не выполнялись. Оценка и паспорт не выдаются.");
+            else if(report.Results.GetValueOrDefault("dxFlow99")==1)
+                report.Finish("diagnostic","Локальная проверка 3D завершена. Отчёт без оценки и паспорта.");
             else report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
         } catch(MissingCpuTemperature e) when(preflight){
             Send(new{type="cpuUnavailable",reason=e.Message,sensor=e.Sensor,pawn=new Worker(report).PawnStatus(),firmware=BoardSensors.FirmwareTemperatures()});return;

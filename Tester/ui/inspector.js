@@ -219,7 +219,7 @@ const InspectorUI=(()=>{
      p.remove.setAttribute('aria-label','Убрать график «'+p.title.textContent+'»')
    })
    el('insp-note').textContent=selected.some(c=>c.id==='dxLoad')&&!probing&&modeRanges[gpuMode]?
-     'Полоса на графике показывает цель '+modeTargets[gpuMode]+' в DirectX 11. При нагреве тестер снижает нагрузку.':
+     'Полоса на графике показывает цель '+gpuTargetLabel()+' в DirectX 11. При нагреве тестер снижает нагрузку.':
      'Выберите до четырёх датчиков в списке. Пробелы означают, что в это время показаний не было.'
    draw()
  }
@@ -267,7 +267,7 @@ const InspectorUI=(()=>{
      ctx.fillStyle=line;ctx.fillRect(left,y(v),right-left,1)
    }
    if(dx&&!probing&&modeRanges[gpuMode]){
-     const [lo,hi]=modeRanges[gpuMode]
+     const [lo,hi]=isFlow99Run()?[99,100]:modeRanges[gpuMode]
      ctx.fillStyle=blue;ctx.globalAlpha=.18;ctx.fillRect(left,y(hi),right-left,y(lo)-y(hi));ctx.globalAlpha=1
    }
    const gradient=ctx.createLinearGradient(0,0,0,bottom)

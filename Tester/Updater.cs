@@ -9,6 +9,7 @@ namespace ByteBridge;
 // after its WebView reports ready, before the one-shot ticket is consumed.
 internal static partial class Slots {
     public static readonly bool Portable=typeof(Slots).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Any(x=>x.Key=="PortableDiagnostics"&&x.Value=="true");
+    public static readonly bool Flow99=Portable&&typeof(Slots).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Any(x=>x.Key=="Flow99Diagnostics"&&x.Value=="true");
     public static readonly string Origin=typeof(Slots).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(x=>x.Key=="BridgeOrigin").Value!;
     public static readonly string Current=typeof(Slots).Assembly.GetName().Version!.ToString(3);
     static readonly DirectoryInfo Here=new(AppContext.BaseDirectory);
@@ -126,7 +127,7 @@ sealed partial class MainForm {
         booting=false;
         if(!restoredDraft&&(launch.Pages??launch.Notebook) is {Buyer:false} draft)connection=ConnectTab(draft);
         else if(launch.Pages is {Buyer:true} order)connection=ConnectTab(order);
-        Send(new{type="init",resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,updateStatus,build=Slots.Current,automatic=Slots.Auto,
+        Send(new{type="init",resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,flow99=Slots.Flow99,flowOption=!Slots.Portable&&LocalOnly&&launch.Notebook==null,updateStatus,build=Slots.Current,automatic=Slots.Auto,
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
             origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,

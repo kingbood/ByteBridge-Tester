@@ -9,6 +9,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
     readonly DriverReasons driver=new(gpu);
     readonly HashSet<string> loadSources=[];
     public GpuLink? Link {get;init;}
+    public GpuCoreReadings? CrossCheck {get;init;}
     public bool Dedicated {get;init;}
 
     public Sample Read() {
@@ -28,6 +29,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         double? wddm=watch.Track("WDDM · GPU",windows.Temp);
         memory=ThermalWatch.Maximum(memory,watch.Track("NVML · VRAM",ml.MemoryTemperature()));
         watch.Complete();
+        CrossCheck?.Observe(core,nvC,wddm);
         var names=new List<string>();
         if(core.HasValue)names.Add("LibreHardwareMonitor");
         if(nvC.HasValue)names.Add("NVML");
@@ -66,12 +68,12 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         // memory controller channel is comparable with NVML memory utilization.
         GraphicsInfo.RecordPeaks(report,usage.Memory??Measure(SensorType.Load,"GPU Memory Controller",100),
             Measure(SensorType.Voltage,"GPU Core Voltage",2.5)??Measure(SensorType.Voltage,"GPU Core",2.5));
-        return new(0,"",temp,hot,memory,
+        return new Sample(0,"",temp,hot,memory,
             ml.Clock(0)??Measure(SensorType.Clock,"GPU Core",30000),
             ml.Clock(2)??Measure(SensorType.Clock,"GPU Memory",100000)??windows.MemoryMhz,
             ml.Watts()??Measure(SensorType.Power,"GPU Total",3000)??Measure(SensorType.Power,"GPU Package",3000)
                 ??Measure(SensorType.Power,"GPU Power",3000)??Measure(SensorType.Power,"GPU PPT",3000)??Measure(SensorType.Power,"GPU Core",3000),
             ThermalWatch.Metric(sensors,SensorType.Fan,_=>true,30000)??windows.Rpm,
-            load);
+            load){CoreSources=CrossCheck==null?null:new CoreChannels(core,nvC,wddm)};
     }
 }

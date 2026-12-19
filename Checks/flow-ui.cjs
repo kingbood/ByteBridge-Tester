@@ -59,11 +59,40 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    assert.match(await p.innerText('#flowStats'),/FPS/)
    assert.match(await p.innerText('#flowState'),/не удалось удержать/)
    assert.match(await p.innerText('#flowSteps'),nb?/Видеокарта|Графика/:/DirectX 11/)
+   assert.equal(await p.textContent('#flowUsage'),'74%')
+   assert.equal(await p.textContent('#flowCelsius'),'58 °C')
+   const path=field=>p.getAttribute('#flow'+field+'Line','d')
+   assert(!/L/.test(await path('Usage')),'warm-up excluded')
+   await msg({type,sample:{...sample('render',424),load:null},counters})
+   assert.equal(await p.textContent('#flowUsage'),'—')
+   await msg({type,sample:sample('render',425),counters})
+   assert.equal((await path('Usage')).match(/M/g).length,2)
+   assert.equal((await path('Temp')).match(/M/g).length,1)
+   await msg({type,sample:sample('render',429),counters})
+   assert.equal((await path('Temp')).match(/M/g).length,2)
+   assert.equal((await path('Usage')).match(/M/g).length,3)
+   await p.evaluate(({nb,v})=>{
+    const canvas=document.getElementById(nb?'nbLive':'dxLive')
+    for(let i=0;i<164;i++){
+     const sample={phase:'render',sec:430+i*.75,load:Math.round(75+6*Math.cos(i/15)+5*Math.sin(i/4)+2*Math.cos(i*3)),temp:Math.round(53+.03*i+Math.sin(i/8)),mhz:924,memoryMhz:800,rate:11,watts:20,rpm:1600}
+     FlowHUD.sample(canvas,sample,v,2560,'Пример показателей')
+    }
+   },{nb,v:counters})
+   assert.equal((await path('Temp')).match(/L/g).length,160)
+   assert.equal(await p.textContent('#flowAxis span:last-child'),'02:09')
    for(const [width,height] of [[1440,900],[360,720],[800,610],[1366,768]]){
     await p.setViewportSize({width,height})
     const data=await p.locator('#flowData').boundingBox(),cycle=await p.locator('#flowCycle').boundingBox(),stop=await p.locator('#flowStop').boundingBox()
     assert(data.x+data.width<=cycle.x&&cycle.x+cycle.width<=width)
     assert(data.y+data.height<=stop.y&&stop.y+stop.height<=height)
+    const chart=await p.locator('#flowChart').boundingBox()
+    const plot=await p.locator('#flowPlot').boundingBox()
+    assert(plot.width>120&&plot.height>15)
+    assert(chart.y+chart.height<=height&&chart.x>=0&&chart.x+chart.width<=width)
+    for(const id of ['#flowExit','#flowStop','#flowTheme','#flowCycle','#flowData']){
+     const box=await p.locator(id).boundingBox()
+     assert(chart.x>=box.x+box.width||chart.x+chart.width<=box.x||chart.y>=box.y+box.height||chart.y+chart.height<=box.y,'chart overlaps '+id+' at '+width)
+    }
     for(const theme of ['night','day']){
      if(fixture)await p.evaluate(()=>{document.getElementById('flowBrand').textContent='ByteBridge / Flow · демо'})
      if(fixture)await p.waitForTimeout(280)
@@ -71,6 +100,12 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
      await p.click('#flowTheme')
     }
    }
+   if(!nb) {
+    await msg({type,sample:sample('render',554),counters:{...counters,dxFlow99:1,gpuRestC:75,gpuResting:1,stopC:100}})
+    assert.match(await p.innerText('#flowStats'),/75 \/ 69 °C/)
+    assert.match(await p.innerText('#flowState'),/Пауза охлаждения.*69 °C/)
+   }
+   const beforeExit=await path('Temp')
    await p.keyboard.down('Escape');await p.keyboard.down('Escape');await p.keyboard.up('Escape')
    assert(!(await visible()))
    assert.equal(await p.evaluate(()=>window.actions.filter(m=>m.action==='cancel').length),0)
@@ -78,6 +113,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    assert(!(await visible()))
    await p.click('#flowExpand')
    assert(await visible())
+   assert.equal(beforeExit,await path('Temp'))
    assert.deepEqual(await action(),{action:'flowFullscreen',active:true})
    await msg({type:'flowClose'})
    assert(!(await visible()))

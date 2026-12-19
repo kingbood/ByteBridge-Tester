@@ -74,3 +74,13 @@ Console.WriteLine($"D3D11 WARP passed: {verified} verified pairs, {Metric("dxStr
 using var second=new DirectXStress(new Report(report.Plan));
 second.BlockedVerifier();
 Console.WriteLine("D3D11 independent draws and fail-closed CPU verifier passed");
+foreach(bool draining in new[]{false,true}){
+    using var refill=new DirectXStress(new Report(report.Plan));
+    refill.VerifyRefill(draining);
+}
+using var calibration=new DirectXStress(new Report(report.Plan));
+calibration.VerifyWarmupDrain();
+Console.WriteLine("D3D11 full-budget refill, headroom and warmup drain passed");
+using var rest=new DirectXStress(new Report(report.Plan));
+rest.VerifyRest();
+Console.WriteLine("D3D11 thermal rest blocks submissions and drains checked pairs");

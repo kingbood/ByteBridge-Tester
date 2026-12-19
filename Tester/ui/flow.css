@@ -63,3 +63,44 @@ body.flowOpen #saveWarning:not([hidden]){position:fixed;z-index:99;inset:auto 10
  #flowState{margin-top:.7em}
  #flowStats small{margin-top:.5em}
 }
+/* The history strip shares the controls' baseline without intercepting input. */
+#flowScene{--graph:clamp(78px,11vh,132px);--heat:#ac4700;--util:#106ab2}
+.dark #flowScene{--heat:#ffaf60;--util:#6ac5ff}
+#flowFrame{bottom:calc(var(--graph) + var(--pad) - 3vh)}
+#flowFrame :is(#dxLive,#nbLive){width:min(91vh,65vw);height:min(91vh,65vw);max-height:100%}
+#flowChart{
+ position:absolute;bottom:var(--pad);left:calc(var(--pad) + 16em);right:calc(var(--pad) + 12em);
+ height:var(--graph);display:flex;align-items:center;gap:12px;padding:10px 14px;
+ font-size:clamp(12px,.93vw,16px);font-variant-numeric:tabular-nums;
+ border:1px solid var(--line);border-radius:12px;background:rgba(var(--surface),.84);pointer-events:none
+}
+.flowHeat{color:var(--heat)}
+.flowUtil{color:var(--util)}
+#flowLegend{display:grid;gap:.45em;font-weight:650}
+#flowLegend>div{display:flex;gap:.6em;align-items:center;white-space:nowrap}
+#flowLegend>div:before{content:"";width:.65em;height:.65em;border-radius:50%;background:currentColor}
+#flowLegend b{margin-left:auto;text-align:right;min-width:4.7em;font-weight:800}
+#flowPlot{position:relative;flex:1;align-self:stretch;margin:1px 2px 14px 28px;color:var(--muted);font-size:.84em;line-height:1}
+#flowPlot svg{display:block;width:100%;height:100%;overflow:visible}
+#flowPlot path{fill:none;stroke:currentColor;vector-effect:non-scaling-stroke;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#flowPlot .flowGrid{stroke-width:1;opacity:.22}
+.flowScale{position:absolute;inset:-.5em calc(100% + 8px) -.5em auto;display:flex;flex-direction:column;justify-content:space-between;text-align:right}
+#flowAxis{position:absolute;top:calc(100% + .45em);width:100%;display:flex;justify-content:space-between}
+@media(min-width:1001px){
+ #flowScene .flowPanel{max-height:calc(100% - var(--pad)*2.5 - var(--graph))}
+}
+@media(max-width:1000px){
+ #flowChart{bottom:calc(var(--pad) + 48px);left:var(--pad);right:var(--pad)}
+ #flowScene .flowPanel{max-height:calc(100% - var(--pad)*3 - var(--graph) - 48px)}
+ #flowFrame{bottom:calc(var(--graph) + 42px)}
+ #flowFrame :is(#dxLive,#nbLive){width:min(74vh,66vw);height:min(74vh,66vw)}
+}
+@media(max-width:680px){
+ #flowScene{--graph:100px}
+ #flowScene .flowPanel{max-height:min(45%,calc(100% - 184px))}
+ #flowChart{display:grid;grid-template-rows:auto 1fr;padding:8px 10px;gap:10px}
+ #flowLegend{display:flex;justify-content:space-between;font-size:11px}
+ #flowLegend>div{gap:.3em}
+ #flowLegend b{min-width:0}
+ #flowFrame :is(#dxLive,#nbLive){width:min(40vh,90vw);height:min(40vh,90vw)}
+}

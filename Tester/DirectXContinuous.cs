@@ -119,7 +119,8 @@ internal sealed unsafe partial class DirectXStress {
         comparison=Task.Run(()=>CompareCopy(pair.Scene,a,b,w,h));
     }
 
-    void PollGraphics() {
+    // Return true if we used this poll's single submission before the CPU copy.
+    bool PollGraphics(double pollStart,bool refill,int iterations) {
         var batch=ring[head];
         var pair=batch.Pair;
         int done=0;
@@ -127,19 +128,28 @@ internal sealed unsafe partial class DirectXStress {
             (ctx,events[head],&done,4,1); // GetData, DONOTFLUSH
         Check(hr,"Событие Direct3D");
         if(hr!=0||done==0){ // S_FALSE is pending, not completion
-            if(Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds<1.5)return;
+            if(Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds<1.5)return false;
             CheckDevice();
             throw new Stop("Direct3D 11 · Превышено время ожидания кадра. Нагрузка снята.",protection:true);
         }
-        if(batch.Sample&&comparison!=null)return;
+        if(batch.Sample&&comparison!=null)return false;
         double now=elapsed3D.Elapsed.TotalSeconds;
         double latency=Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds;
         double cost=Math.Min(latency,now-precedingEnd);
         precedingEnd=now;
         head=1-head;
         pending--;
+        bool submitted=false;
         if(batch.Sample){
             sampling=false;
+            // Both staging surfaces are complete. Keep the card busy during
+            // both Map/copy operations (16 MiB per pair at 1080p). A draw-only
+            // submission can reuse the retired EVENT but never the surfaces.
+            if(refill&&now-pollStart<.05&&budget.Remaining==0&&budget.CanSubmit(pending,true)){
+                drawCount=headroom?flow!.Batch:1;
+                Dispatch(headroom?Math.Max(iterations,flow!.Iterations):iterations,false);
+                submitted=true;
+            }
             StartComparison(pair);
             pairSeconds=cost;
             // Keep at least one requested pair per second even on a
@@ -161,6 +171,7 @@ internal sealed unsafe partial class DirectXStress {
                 v["dxCalLatencyMs"]=Math.Round(flow.Milliseconds,3);
             }
         }
+        return submitted;
     }
 
     bool PollComparison(){
@@ -197,9 +208,10 @@ internal sealed unsafe partial class DirectXStress {
         return true;
     }
 
-    // Calibrate on isolated draws with periodic control pairs for display.
+    // Start with isolated draws. Only overlap after a bounded latency
+    // measurement and an explicit full-duty grant with thermal headroom.
     // Always drain both GPU and CPU before the timed window.
-    internal bool Warmup(double duty,bool drain,bool allowBatch=false) {
+    internal bool Warmup(double duty,bool drain,bool allowBatch=false,bool allowPair=false) {
         if(!streamStarted){
             if(drain)return true;
             BeginStream();
@@ -207,10 +219,13 @@ internal sealed unsafe partial class DirectXStress {
         }
         if(!preheating)throw new InvalidOperationException();
         double now=elapsed3D.Elapsed.TotalSeconds;
-        headroom=allowBatch&&!drain;
-        budget.Advance(now,pending>0,duty);
-        if(pending>0)PollGraphics();
+        bool resting=duty==0;
+        headroom=allowBatch&&!drain&&!resting;
+        budget.Advance(now,pending>0,resting?1:duty);
+        bool overlap=!drain&&!resting&&(headroom||allowPair)&&duty==1&&flow!.Milliseconds is >0 and <=200&&budget.Remaining==0;
+        bool submitted=pending>0&&PollGraphics(now,overlap,96);
         PollComparison();
+        if(submitted)return false;
         if(drain&&StreamEmpty){
             preheating=false;
             budget.RebaseClock();
@@ -220,8 +235,8 @@ internal sealed unsafe partial class DirectXStress {
             return true;
         }
         drawCount=headroom?flow!.Batch:1;
-        if(!drain&&pending==0&&budget.CanSubmit(0,false)&&elapsed3D.Elapsed.TotalSeconds-now<.05){
-            bool previewPair=Present!=null&&comparison==null&&now>=nextCalibrationPreview&&
+        if(!drain&&!resting&&budget.CanSubmit(pending,overlap)&&elapsed3D.Elapsed.TotalSeconds-now<.05){
+            bool previewPair=Present!=null&&!sampling&&comparison==null&&now>=nextCalibrationPreview&&
                 report.Results.GetValueOrDefault("dxWarmupDraws")>=3;
             if(previewPair)nextCalibrationPreview=now+.25;
             Dispatch(headroom?flow!.Iterations:96,previewPair);
@@ -249,9 +264,11 @@ internal sealed unsafe partial class DirectXStress {
             pendingSeconds+=span;
             v["dxPendingSec"]=Math.Round(pendingSeconds,6);
         }
-        headroom=overlap&&allowLoad&&!drain;
-        budget.Advance(now,pending>0,drain?1:duty);
-        if(pending>0)PollGraphics();
+        bool resting=duty==0;
+        headroom=overlap&&allowLoad&&!drain&&!resting;
+        budget.Advance(now,pending>0,drain||resting?1:duty);
+        bool submitted=pending>0&&PollGraphics(now,!drain&&overlap&&duty==1,iterations);
+        if(submitted)budgetPause=false;
         if(PollComparison()){
             if(drain&&StreamEmpty)EndStream();
             return new(true,StreamEmpty,pairSeconds);
@@ -261,7 +278,7 @@ internal sealed unsafe partial class DirectXStress {
             return new(false,true);
         }
         // After a slow driver call return to the sensor loop first.
-        if(elapsed3D.Elapsed.TotalSeconds-now>.05)return new(false,StreamEmpty);
+        if(submitted||elapsed3D.Elapsed.TotalSeconds-now>.05)return new(false,StreamEmpty);
         // With only 11–13 C of stable reserve, submit at most one
         // render instead of a second (heavier) readback pair. No batch
         // growth and no bypass of the wall-time budget or thermal cap.
@@ -269,7 +286,7 @@ internal sealed unsafe partial class DirectXStress {
         if(headroom)iterations=Math.Max(iterations,flow!.Iterations);
         bool canSample=!sampling&&comparison==null&&(!overlap||now>=nextSample);
         bool workOnly=overlap&&!canSample;
-        if(!drain && (canSample||workOnly) && budget.CanSubmit(pending,overlap)){
+        if(!drain && !resting && (canSample||workOnly) && budget.CanSubmit(pending,overlap)){
             budgetPause=false;
             Dispatch(iterations,canSample);
         }else{

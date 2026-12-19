@@ -9,10 +9,27 @@ public enum GpuPlatform { Unknown, Desktop, Mobile }
 public sealed class GpuThermals {
     public GpuPlatform Platform {get;}
     public int Core {get;}
+    readonly int conservativeControl;
+    public GpuCoreReadings? CoreReadings {get;set;}
+    public bool Tracked {get;private set;}
+    public int RegulationC=>Tracked?Core:conservativeControl;
+    readonly int? normalRest;
+    public int? RestC=>Tracked?Math.Min(Core-6,EmergencyC-10):normalRest;
+    readonly int startLimit;
+    public bool Resting {get;private set;}
+    double pauseSince,pauseTemperature;
+    bool graphics;
     public int Hotspot {get;}
     public int Memory {get;}
     public string Source {get;}
     public const int Reserve=5;
+    // Independent last line of defence in the parent. Never promote a
+    // lower board-specific limit to this absolute ceiling.
+    public const int EmergencyC=100;
+    public static void CheckSupervisor(double core) {
+        if(!double.IsFinite(core)||core>=EmergencyC)
+            throw new Stop($"Аварийная остановка GPU · температура ядра {core:0.#} °C, предел {EmergencyC} °C.",protection:true);
+    }
     public static GpuPlatform Detect(string name,int systemType,IEnumerable<int> chassis,bool battery) {
         var cases=chassis.Select(t=>t&127).ToArray();
         if(battery||systemType is 2 or 8||cases.Any(t=>t is 8 or 9 or 10 or 11 or 14 or 30 or 31 or 32)||
@@ -25,7 +42,9 @@ public sealed class GpuThermals {
     public static int? DeciC(uint raw)=>raw is >=400 and <=1450?(int)(raw/10):null;
 
     public GpuThermals(Report r,GpuPlatform platform,int? warning=null,int? damage=null,
-        uint? nvCore=null,uint? nvMemory=null) {
+        uint? nvCore=null,uint? nvMemory=null,bool localSaturation=false) {
+        if(localSaturation&&(r.Plan is not {Kind:"gpu",Level:1,Seconds:1200,Combined:false,Scenario:false,DxProbe:false}
+           ||r.Resume!=null))throw new ArgumentException("Only a new standalone Basic diagnostic");
         Platform=platform;
         bool compact=platform!=GpuPlatform.Desktop, dual=r.Plan.Combined;
         int cap=dual?(compact?70:72):(compact?75:80);
@@ -50,11 +69,25 @@ public sealed class GpuThermals {
             memory=Math.Min(memory,(int)nvMemory-(compact?10:7));
         }
         Memory=memory;
-        if(!bounds.Any(x=>x.source!="Предельная температура WDDM"))
-            bounds.Add((compact?73:76,"Резервный порог"));
+        // Preserve the cold-start envelope. Only the separate portable
+        // diagnostic uses a cooling band instead of a fixed fallback trip.
+        bool fallback=!bounds.Any(x=>x.source!="Предельная температура WDDM");
+        startLimit=Math.Min(cap,fallback?(compact?73:76):cap);
+        if(localSaturation){
+            bounds.Add((EmergencyC,"Аварийный предел ядра"));
+            cap=EmergencyC;
+        }else if(fallback)bounds.Add((compact?73:76,"Резервный порог"));
         var lowest=bounds.MinBy(x=>x.stop);
         Core=Math.Min(cap,lowest.stop);
         Source=lowest.stop<=cap?lowest.source:"Ограничение ByteBridge";
+        conservativeControl=localSaturation?Math.Min(Core,compact?81:84):Core;
+        if(localSaturation){
+            // The fan and clock controllers remain entirely under the OEM.
+            // Back off before this point and stop dispatching work here.
+            normalRest=conservativeControl-6;
+            r.Results["gpuRestC"]=normalRest.Value;
+            r.Field("Пауза охлаждения GPU","Применяем фактические границы этапа. После снижения на 6 °C нагрузка возвращается постепенно.");
+        }
         var profile=platform switch {GpuPlatform.Mobile=>"Ноутбук",GpuPlatform.Desktop=>"Стационарный ПК",_=>"Тип ПК неизвестен · щадящие пороги"};
         r.Field("Термозащита GPU",profile+" · "+Source);
         r.Field("Остановка GPU / Hotspot / VRAM, °C",$"{Core} / {Hotspot} / {Memory}");
@@ -63,7 +96,58 @@ public sealed class GpuThermals {
         r.Results["vramStopC"]=Memory;
     }
 
-    public double Margin(Sample s)=>Math.Min(Core-(s.Temp??double.PositiveInfinity),
+    // A hold never extends the measured window. Poll the sensors and
+    // retire pending work, but submit nothing until the board cools.
+    public bool VerifyingRise {get;private set;}
+    double verifySince,returnBelow,verifyPeak,lastCheck;
+    int stableChecks;
+    public void ObserveRest(Sample s,Sample? prior=null) {
+        if(normalRest==null)return;
+        // Only the explicit 3D diagnostic can enter this envelope. Require
+        // working, consistent core telemetry, utilization and clock. If
+        // confidence falls, contain the next dispatch on the same poll.
+        // Never raise a rest threshold while waiting for recovery.
+        bool nowGraphics=s.Phase is "render" or "gpuWarmup";
+        if(nowGraphics&&!graphics)CoreReadings?.ResetWindow();
+        graphics=nowGraphics;
+        bool eligible=graphics&&CoreReadings?.Consistent==true&&
+            s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000;
+        Tracked=eligible&&(!Resting||Tracked);
+        int threshold=RestC!.Value;
+        if(s.Temp is not double t||!double.IsFinite(t))throw new Stop("Потерян датчик GPU.",protection:true);
+        // A single abrupt core change is untrusted. Suspend submissions first.
+        // Never defer an auxiliary, near-limit, untracked or repeated jump.
+        if(prior!=null && t-prior.Temp>=12 && Tracked && !Resting &&
+           prior.Phase is ("render" or "gpuWarmup") && s.Sec-prior.Sec is >0 and <=1.5 &&
+           t-prior.Temp<16 && Margin(s)>12 && t<threshold-4){
+            VerifyingRise=Resting=true;
+            pauseSince=lastCheck=s.Sec;
+            pauseTemperature=verifyPeak=t;
+            returnBelow=Math.Min(threshold-6,prior.Temp!.Value+2);
+            stableChecks=0;
+        }else if(VerifyingRise){
+            if(!Tracked||s.Sec-lastCheck is <=0 or >1.5||t>=threshold||Margin(s)<=12||
+               t>=verifyPeak+4||s.Sec-pauseSince>=15||prior==null||t-prior.Temp>=12)
+                throw new Stop("После скачка температуры безопасное продолжение не подтверждено. Нагрузка снята.",protection:true);
+            lastCheck=s.Sec;
+            if(t<=returnBelow && Math.Abs(t-prior.Temp!.Value)<=2){
+                if(stableChecks++==0)verifySince=s.Sec;
+                if(stableChecks>=3&&s.Sec-verifySince>=1.5)VerifyingRise=Resting=false;
+            }else stableChecks=0;
+            return;
+        }
+        if(VerifyingRise)return;
+        if(!Resting){
+            if(t<threshold)return;
+            Resting=true;
+            pauseSince=s.Sec;pauseTemperature=t;
+        }
+        if(t>=pauseTemperature+4||s.Sec-pauseSince>=30)
+            throw new Stop("GPU не остывает при снятой нагрузке. Проверьте охлаждение.",protection:true);
+        if(t<=threshold-6)Resting=false;
+    }
+
+    public double Margin(Sample s)=>Math.Min(RegulationC-(s.Temp??double.PositiveInfinity),
         Math.Min(Hotspot-(s.Hotspot??0),Memory-(s.MemoryC??0)));
 
     public void Check(Sample s,bool idle=false) {
@@ -75,7 +159,7 @@ public sealed class GpuThermals {
         Verify("Hotspot",s.Hotspot,Hotspot);
         Verify("VRAM",s.MemoryC,Memory);
         Guard.Check(s,Core,idle);
-        if(idle&&Margin(s)<=8)throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
+        if(idle&&(Margin(s)<=8||s.Temp>=startLimit-8))throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }
 
     // Hard stops and preflight margins apply independently. Only a stable
@@ -89,7 +173,7 @@ public sealed class GpuThermals {
         return Math.Min(1,.95+(margin-12)*.05);
     }
     public void CheckRise(Sample before,Sample now) {
-        if(Margin(now)<=12&&(now.Temp-before.Temp>=12||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12))
-            throw new Stop("Быстрый рост температуры у порога остановки.",protection:true);
+        if((Margin(now)<=12||RestC!=null)&&((now.Temp-before.Temp>=12&&!VerifyingRise)||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12))
+            throw new Stop("Резкий скачок температуры GPU, Hotspot или памяти. Нагрузка снята.",protection:true);
     }
 }

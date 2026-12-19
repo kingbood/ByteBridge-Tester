@@ -243,6 +243,7 @@ sealed partial class MainForm : Form {
                     inspector?.Cancel();
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
                     if(plan==null||plan.Scenario||plan.LocalSensors||!MatchesOrder(plan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
+                        (plan.Flow99&&(!LocalOnly||launch.Notebook!=null||Buyer||!m.TryGetProperty("flowConsent",out var optIn)||optIn.ValueKind!=JsonValueKind.True))||
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
                         ((plan.Extended||plan.Level==3&&(plan.Kind is "ssd" or "hdd"))&&((plan.Extended&&!LocalOnly)||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
                         (launch.Local!=null&&plan.Kind!=launch.Local)||
@@ -254,7 +255,7 @@ sealed partial class MainForm : Form {
                     if(LocalOnly&&plan.Kind=="mb")plan=plan with{LocalSensors=true};
                     scenarioFile=null;scenarioReports.Clear();
                     var previousHistory=historySend;historySend=null;previousHistory?.Cancel();
-                    archiveRequested=LocalOnly&&!Slots.Portable&&plan.Level>0&&!plan.DxProbe&&
+                    archiveRequested=LocalOnly&&!plan.Flow99&&!Slots.Portable&&plan.Level>0&&!plan.DxProbe&&
                         m.TryGetProperty("archive",out var archive)&&archive.ValueKind==JsonValueKind.True;
                     busy=true;saved=null;returnLink=null;
                     try {if(await DrainInspector())await Run(plan); else Send(new{type="cancelled"});} finally {busy=false;}
@@ -384,7 +385,7 @@ sealed partial class MainForm : Form {
                 command=$"online:{key}:{(resume?"yes":"no")}:{command}";
             }else if(OfflineProgress&&laptop){
                 command=$"cycle:{progressNotebook!.StageKey}:{(resumeStage?"yes":"no")}:{command}";
-            }else if(OfflineProgress&&!plan.Scenario&&!plan.DxProbe&&!plan.Write&&plan.Seconds>0){
+            }else if(OfflineProgress&&!plan.Flow99&&!plan.Scenario&&!plan.DxProbe&&!plan.Write&&plan.Seconds>0){
                 string key=Scope(plan.Kind);
                 bool resume=false;
                 if(Pending(plan.Kind) is {} prior){
@@ -438,6 +439,9 @@ sealed partial class MainForm : Form {
                 if(type=="pick") waiting=true;
                 if(type=="sample") {
                     loading=true;
+                    if(plan.Kind=="gpu"&&message.GetProperty("sample").TryGetProperty("temp",out var coreTemp)
+                        &&coreTemp.ValueKind==JsonValueKind.Number)
+                        GpuThermals.CheckSupervisor(coreTemp.GetDouble());
                     if(assignment!=null)bridge.Observe(assignment,message.GetProperty("sample"));
                 }
                 if(start.Elapsed.TotalSeconds>GpuTiming.Maximum(plan)+300) throw new Stop("Превышено время проверки.");

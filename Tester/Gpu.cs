@@ -129,10 +129,14 @@ internal sealed partial class Worker {
                     r.Results["vramTotalMiB"]=mib.Value;
                 } else r.Miss("VRAM, МиБ");
             }
+            bool saturation=(Slots.Flow99||r.Plan.Flow99)&&automatic&&!restoring&&!online&&!cycle&&
+                r.Plan is {Level:1,Seconds:1200,Scenario:false,Combined:false,DxProbe:false};
             var caps=DirectXStress.WindowsLimits(dx.Luid??card.Luid);
-            var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC);
+            var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:saturation);
+            if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
             Identify();
             var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
+                CrossCheck=limits.CoreReadings,
                 Dedicated=!shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
             };
             double? Free() {
@@ -247,7 +251,15 @@ internal sealed partial class Worker {
                 if(mode<3)r.Field("Автоматическая нагрузка",mode==1?
                     "Загрузка GPU доступна не на всех замерах. Ограничиваем нагрузку.":
                     "Для полной нагрузки недостаточно данных о нагреве или температурного запаса.");
-                Send(new{type="gpuSelected",mode});
+                if(saturation){
+                    if(shared||mode<2||samples.Any(s=>s.Mhz is not (>0 and <=30000)))
+                        throw new Stop("Для проверки 99–100% нужны выделенная видеокарта, частота, температура и загрузка GPU.",protection:true);
+                    r.Results["dxFlow99"]=1;
+                    r.Results["gpuEmergencyC"]=GpuThermals.EmergencyC;
+                    r.Field("Автоматическая нагрузка","Локальная диагностика · цель 99–100% на 600 с. При нагреве или ограничениях драйвера нагрузка снижается.");
+                    r.Field("Термозащита GPU",$"{r.Facts["Термозащита GPU"]} · остановка при {limits.Core} °C, аварийная отсечка {GpuThermals.EmergencyC} °C");
+                }
+                Send(new{type="gpuSelected",mode,flow99=saturation});
             }
             if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
             if(r.Plan.DxProbe){
@@ -329,7 +341,7 @@ internal sealed partial class Worker {
             WarmSensors(comp);
             bool allowPulses=(automatic||cycle&&!restoring||restoring&&r.Results.ContainsKey("dxPulseCount")) &&
                 !shared && r.Plan.SelectedMode==2 && (idle.Hotspot==null||idle.MemoryC==null);
-            if(allowPulses){
+            if(allowPulses&&!saturation){
                 r.Results.TryAdd("dxPulseCount",0);
                 r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
             }

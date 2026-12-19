@@ -41,7 +41,10 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int GpuMode {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] public int SelectedMode=>GpuMode==0?1:GpuMode;
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Flow99 {get;init;}
     public bool Valid() {
+        if(Flow99&&(Kind!="gpu"||Level!=1||Seconds!=1200))return false;
         if(Combined)return false;
         if(Level!=0){
             if(Level is <1 or >3 || Kind==null || !Levels.TryGetValue(Kind,out var levels) || Seconds!=levels[Level-1] ||
@@ -82,7 +85,12 @@ public class Stop(string text, bool fault=false,bool protection=false) : Excepti
 public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspot=null, double? MemoryC=null,
     double? Mhz=null, double? MemoryMhz=null, double? Watts=null, double? Rpm=null, double? Load=null, double? Rate=null,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? CpuC=null,
-    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? CpuLoad=null);
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] double? CpuLoad=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool GpuCooling=false) {
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CoreChannels? CoreSources {get;init;}
+}
+public record CoreChannels(double? Lhm,double? Nvml,double? Wddm);
 public class Report(Plan plan) {
     [System.Text.Json.Serialization.JsonIgnore] public TestProgress? Resume {get;set;}
     [System.Text.Json.Serialization.JsonIgnore] public Action<double,DiskReadProfile?>? Checkpoint {get;set;}
