@@ -69,6 +69,16 @@ static class GpuLoadTests {
         Check(Read(0,At(0,0),At(1,0)).Results["dxHighSec"]==0,"measured zero is data");
         Check(!Read(1,At(0,null),At(1,91),At(2,null)).Results.ContainsKey("dxObservedSec"),"isolated sample");
 
+        foreach(var (load,expected) in new[]{(32d,"incomplete"),(75d,"completed")}) {
+            var report=new Report(new Plan("gpu",1200){GpuMode=2});
+            for(int i=360;i<=960;i++)report.Samples.Add(At(i,load));
+            report.Results["dxFrames"]=100;
+            report.Results["dxErrors"]=0;
+            report.Finish("completed","В выполненных тестах ошибок не обнаружено.");
+            Check(report.State==expected,"a completed run requires measured GPU load");
+            if(load==32)Check(report.Reason.Contains("стресс-тест"),"explain incomplete load evidence");
+        }
+
         foreach(var gap in new[]{At(2,null),At(2,double.NaN),At(2,double.PositiveInfinity),At(2,-1),
                                   At(2,100.1),At(2,98,"stress"),At(2,98,"idle"),At(double.NaN,98)}) {
             var broken=Read(3,At(0,98),At(1,98),gap,At(3,98),At(4,98)).Results;
