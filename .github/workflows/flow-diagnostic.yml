@@ -25,7 +25,8 @@ jobs:
           Copy-Item Licenses out/Flow99/Licenses -Recurse
           node Checks/inspect-windows.cjs out/Flow99/ByteBridge.exe
           if ($LASTEXITCODE) {throw 'Windows checks failed'}
-          Compress-Archive -Path out/Flow99 -DestinationPath out/ByteBridge-Flow99-win-x64.zip
+          Copy-Item docs/Flow99.md out/Flow99/Flow99.md
+          [System.IO.Compression.ZipFile]::CreateFromDirectory("$PWD/out/Flow99", "$PWD/out/ByteBridge-Flow99-win-x64.zip", [System.IO.Compression.CompressionLevel]::Optimal, $true)
           Get-FileHash out/ByteBridge-Flow99-win-x64.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -33,3 +34,34 @@ jobs:
           path: out/ByteBridge-Flow99-win-x64.zip
           retention-days: 7
           if-no-files-found: error
+  prerelease:
+    if: github.repository == 'kingbood/ByteBridge-Tester' && github.ref == 'refs/heads/feature/flow-99' && github.event.head_commit.message == 'Publish v1.6.32-flow99 portable diagnostics only'
+    needs: portable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Publish the tested portable ZIP as a prerelease without changing the stable feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          grep -q '<Version>1.6.32</Version>' Tester/Tester.csproj
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/feature/flow-99" --jq .object.sha)" = "$GITHUB_SHA"
+          gh run download "$GITHUB_RUN_ID" --name Flow99 --dir out
+          cd out
+          zip=ByteBridge-Flow99-win-x64.zip
+          unzip -tq "$zip"
+          unzip -Z1 "$zip" > inventory.txt
+          grep -Fx 'Flow99/ByteBridge.exe' inventory.txt
+          grep -Fx 'Flow99/Flow99.md' inventory.txt
+          sha256sum "$zip" | tee SHA256SUMS.txt
+          sed "s/RUN_ID/$GITHUB_RUN_ID/" ../docs/flow99/notes.md > release.md
+          gh release create v1.6.32-flow99 --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title 'ByteBridge Flow 99 · 1.6.32 · диагностика Windows x64' \
+            --notes-file release.md "$zip" SHA256SUMS.txt ../docs/flow99/demo-day.png ../docs/flow99/demo-night.png
