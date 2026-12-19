@@ -146,6 +146,15 @@ public class Report(Plan plan) {
         if(Plan.Kind=="cpu" && Results.GetValueOrDefault("cpuIntegerChecks")==0) Miss("Целочисленная сверка CPU");
         if(Plan.Kind=="ram" && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
         if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
+        if(state=="completed" && Plan.Kind=="gpu" && !Plan.DxProbe && !Plan.Combined && Plan.Valid()) {
+            double planned=RenderControl.Schedule(Plan.Seconds).Render;
+            if(!Results.TryGetValue("dxObservedSec",out var observed) || observed<planned*.9 ||
+               !Results.TryGetValue("dxTargetSec",out var target) || target<planned*.1) {
+                state="incomplete";
+                reason="Целевая загрузка видеокарты не подтверждена. Проверка памяти и сверка кадров выполнены, но стресс-тест под заявленной нагрузкой не пройден.";
+                Miss("Подтверждённая нагрузка GPU в выбранном диапазоне");
+            }
+        }
         if(state!="completed") Miss("Полный цикл выбранного профиля");
         // An identical pair violating a model rule is inconclusive. Keep
         // the evidence and error count, never certify or resume this run.
