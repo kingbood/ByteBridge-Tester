@@ -169,14 +169,16 @@ public sealed class GpuThermals {
         // Never defer an auxiliary, near-limit, untracked or repeated jump.
         if(prior!=null && t-prior.Temp>=12 && Tracked && !Resting &&
            prior.Phase is ("render" or "gpuWarmup") && s.Sec-prior.Sec is >0 and <=1.5 &&
-           t-prior.Temp<16 && Margin(s)>12 && t<threshold-4){
+           t-prior.Temp<16 && Margin(s)>12 &&
+           (t<threshold-4 || (t<=threshold-3 && CoreReadings is {Spread:<=1,Channels:>=2}))){
             VerifyingRise=Resting=true;
             pauseSince=lastCheck=s.Sec;
+            verifyMask=CoreReadings!.Mask;
             pauseTemperature=verifyPeak=t;
             returnBelow=Math.Min(threshold-6,prior.Temp!.Value+2);
             stableChecks=0;
         }else if(VerifyingRise){
-            if(!Tracked||s.Sec-lastCheck is <=0 or >1.5||t>=threshold||Margin(s)<=12||
+            if(!Tracked||CoreReadings?.Mask!=verifyMask||s.Sec-lastCheck is <=0 or >1.5||t>=threshold||Margin(s)<=12||
                t>=verifyPeak+4||s.Sec-pauseSince>=15||prior==null||t-prior.Temp>=12)
                 throw new Stop("После скачка температуры безопасное продолжение не подтверждено. Нагрузка снята.",protection:true);
             lastCheck=s.Sec;

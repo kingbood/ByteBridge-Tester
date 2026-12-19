@@ -10,7 +10,7 @@ public readonly record struct RenderTick(bool Verified,bool Empty,double PairSec
 public sealed class RenderBudget {
     double last,owed,previousDuty=1;
     bool started;
-    public void Advance(double now,bool pending,double duty) {
+    public void Advance(double now,bool pending,double duty,bool continuousClearance=false) {
         if(!double.IsFinite(now)||now<last||!double.IsFinite(duty)||duty is <=0 or >1)
             throw new ArgumentOutOfRangeException();
         double dt=now-last;
@@ -18,6 +18,9 @@ public sealed class RenderBudget {
         // A sharp thermal/power cut must take effect before issuing another
         // full pair, even when the previous budget allowed continuous work.
         if(started&&previousDuty-duty>=.15)owed=Math.Max(owed,.12);
+        // A fresh full clearance supersedes pacing from a previous ramp.
+        // Pausing/draining also passes duty=1 but never receives clearance.
+        if(continuousClearance&&duty==1)owed=0;
         started=true;
         previousDuty=duty;
         last=now;

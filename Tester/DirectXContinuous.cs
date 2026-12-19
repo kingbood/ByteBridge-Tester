@@ -221,7 +221,7 @@ internal sealed unsafe partial class DirectXStress {
         double now=elapsed3D.Elapsed.TotalSeconds;
         bool resting=duty==0;
         headroom=allowBatch&&!drain&&!resting;
-        budget.Advance(now,pending>0,resting?1:duty);
+        budget.Advance(now,pending>0,resting?1:duty,report.Plan.DxOnly&&headroom&&!resting&&!drain);
         bool overlap=!drain&&!resting&&(headroom||allowPair)&&duty==1&&flow!.Milliseconds is >0 and <=200&&budget.Remaining==0;
         bool submitted=pending>0&&PollGraphics(now,overlap,96);
         PollComparison();
@@ -266,7 +266,7 @@ internal sealed unsafe partial class DirectXStress {
         }
         bool resting=duty==0;
         headroom=overlap&&allowLoad&&!drain&&!resting;
-        budget.Advance(now,pending>0,drain||resting?1:duty);
+        budget.Advance(now,pending>0,drain||resting?1:duty,report.Plan.DxOnly&&headroom);
         bool submitted=pending>0&&PollGraphics(now,!drain&&overlap&&duty==1,iterations);
         // A completed load-only event can leave the queue empty just as
         // the verifier returns a preview. Refill before processing that
