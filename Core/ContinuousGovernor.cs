@@ -20,6 +20,21 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
     public bool Ripple {get;private set;}
     public bool Gap {get;private set;}
     public bool Recheck {get;private set;}
+    public bool PredictedHeat {get;private set;}
+    readonly Queue<Sample> trend=new();
+    // Require a stable plateau before ending calibration. Respond to
+    // observed heating while enough time remains to drain the GPU queue.
+    // The forecast may only reduce demand, never override a hard limit.
+    bool ObserveTrend(Sample s,GpuThermals limits,bool reset){
+        if(reset)trend.Clear();
+        trend.Enqueue(s);
+        while(trend.Count>1&&(s.Sec-trend.Peek().Sec>8||trend.Count>64))trend.Dequeue();
+        var first=trend.Peek();
+        double period=s.Sec-first.Sec;
+        double rise=Rise(s,first);
+        PredictedHeat=period>=3&&rise>=3&&limits.Margin(s)-4*rise/period<=10;
+        return period>=6&&Math.Abs(s.Temp!.Value-first.Temp!.Value)<=2&&rise<=2;
+    }
     public bool ClockDrop {get;private set;}
     public bool Holding {get;private set;}
 
@@ -83,6 +98,7 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
         }
         double margin=limits.Margin(s),now=s.Sec,dt=now-(previous?.Sec??now);
         Gap=dt>1.5||dt<=0||!double.IsFinite(dt);
+        bool settled=!saturation||ObserveTrend(s,limits,Gap||limited);
         double step=Gap?0:Math.Min(1,dt);
         double rise=previous==null?0:Rise(s,previous);
         bool rapid=TrackRise(s,limits,rise,Gap||limited);
@@ -113,7 +129,7 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
             holdUntil=Math.Max(holdUntil,now+(severe?4:1.5));
         }
         Holding=now<holdUntil;
-        Cooling=margin<=10||RiseCut||Watching||Holding||Gap||limited;
+        Cooling=margin<=10||PredictedHeat||RiseCut||Watching||Holding||Gap||limited;
         double load=s.Load!.Value;
         // Two-second feedback smooths quantization in the meter only.
         loadTrend=Gap||limited?load:loadTrend+(load-loadTrend)*(1-Math.Exp(-dt/2));
@@ -130,6 +146,7 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
                 request=Math.Min(ceiling,request+step*(loadTrend<target ? .04 : mode==3&&margin>=14 ? .02 : .012));
         }
         Duty=Math.Min(Math.Min(request,thermalCeiling),cap);
+        if(PredictedHeat)Duty=Math.Min(Duty,.55);
         if(Watching&&!Recheck)Duty=Math.Min(Duty,transientCap);
         // At 10°C reserve a stable, known temperature remains subject
         // to the raw cap and no overlap. New rises receive an additional
@@ -139,7 +156,7 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
         Extra=Overlap&&!Ripple&&margin>=14;
         // Readiness gates only calibration, never credit for measured load.
         var readyTarget=saturation?99:s.Phase=="gpuWarmup"?(mode==3?94:78):target;
-        stable=!Cooling&&!Ripple&&s.Load>=readyTarget&&(!saturation||Duty==1)?stable+1:0;
+        stable=settled&&!Cooling&&!Ripple&&s.Load>=readyTarget&&(!saturation||Duty==1)?stable+1:0;
         beforePrevious=Gap||limited ? null : previous;
         previous=s;
     }

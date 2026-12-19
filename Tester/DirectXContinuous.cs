@@ -211,7 +211,7 @@ internal sealed unsafe partial class DirectXStress {
     // Start with isolated draws. Only overlap after a bounded latency
     // measurement and an explicit full-duty grant with thermal headroom.
     // Always drain both GPU and CPU before the timed window.
-    internal bool Warmup(double duty,bool drain,bool allowBatch=false) {
+    internal bool Warmup(double duty,bool drain,bool allowBatch=false,bool allowPair=false) {
         if(!streamStarted){
             if(drain)return true;
             BeginStream();
@@ -222,7 +222,7 @@ internal sealed unsafe partial class DirectXStress {
         bool resting=duty==0;
         headroom=allowBatch&&!drain&&!resting;
         budget.Advance(now,pending>0,resting?1:duty);
-        bool overlap=headroom&&duty==1&&flow!.Milliseconds is >0 and <=200&&budget.Remaining==0;
+        bool overlap=!drain&&!resting&&(headroom||allowPair)&&duty==1&&flow!.Milliseconds is >0 and <=200&&budget.Remaining==0;
         bool submitted=pending>0&&PollGraphics(now,overlap,96);
         PollComparison();
         if(submitted)return false;

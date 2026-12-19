@@ -175,6 +175,63 @@ static class SaturationTests {
             Check(received[^1].GpuCooling&&received[^1].Temp==100&&trip.Samples[^1]==received[^1],
               "last reading reaches both JSON and supervisor");
         }
+        Plateau(Check,Protected);
         Console.WriteLine($"{checks} synthetic Flow 99 scheduling, telemetry and protection checks passed");
+    }
+
+    static void Plateau(Action<bool,string> check,Action<Action,string> protect){
+        var plan=new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920};
+        var r=new Report(plan);
+        r.Results["dxFlow99"]=1;
+        r.Results["dxWarmupSec"]=60;
+        var channels=new GpuCoreReadings(r);
+        var limits=new GpuThermals(r,GpuPlatform.Mobile,localSaturation:true){CoreReadings=channels};
+        var ctl=new ContinuousGovernor(2,true);
+        Sample At(double t,double c,string phase="render")=>new(t,phase,c,Load:99,Mhz:738);
+        // Input model only. The reported utilization is synthetic. A 32 C
+        // rise in 30 s must not be interpreted as a single abrupt spike.
+        bool predicted=false;
+        for(int i=0;i<=880;i++){
+            double t=.75*i,core=Math.Round(Math.Min(87,55+t*32/30));
+            var sample=At(360+t,core,t<60?"gpuWarmup":"render");
+            channels.Observe(core,core,null);
+            limits.Check(sample);
+            limits.ObserveRest(sample);
+            ctl.Observe(sample,limits,limits.Resting);
+            predicted|=ctl.PredictedHeat;
+            check(!limits.Resting,"expected heating is not a rest");
+            if(t>=60)check(ctl.Duty==1&&ctl.Overlap&&ctl.Ready&&!ctl.Cooling,"stable plateau permits continuous work");
+            r.Samples.Add(sample);
+        }
+        check(predicted,"four-second forecast during rise");
+        protect(()=>limits.CheckRise(At(0,60),At(1,84)),"sudden jumps still stop in the tracked profile");
+        check(limits.Tracked&&limits.RestC==90&&GpuLoadEvidence.ProfileReached(r)&&r.Results["dx99LongestSec"]==600,
+              "600 seconds of continuous synthetic evidence");
+        limits.ObserveRest(At(1021,90));
+        check(limits.Resting,"hold before absolute ceiling");
+        limits.ObserveRest(At(1022,84));
+        check(!limits.Resting,"resume after cooling");
+        limits.ObserveRest(At(1023,84,"warmVram"));
+        check(!limits.Tracked&&limits.Resting&&limits.RestC==75,"3D envelope never used for VRAM");
+        limits.ObserveRest(At(1024,84));
+        check(limits.Resting&&limits.RestC==75,"never relax a hold");
+        limits.ObserveRest(At(1025,69));
+        channels.Observe(70,80,null);
+        limits.ObserveRest(At(1026,80));
+        check(!limits.Tracked&&limits.Resting,"disagreement vetoes full work on same poll");
+        var limited=new GpuThermals(new Report(plan),GpuPlatform.Mobile,nvCore:90,localSaturation:true){CoreReadings=channels};
+        limited.ObserveRest(At(0,65));
+        for(int i=0;i<10;i++)channels.Observe(65,65,null);
+        check(!channels.Consistent,"identical frozen readings do not establish temperature tracking");
+        channels.Observe(65,66,null);
+        check(!channels.Consistent,"a single moving path is insufficient");
+        channels.Observe(66,66,null);
+        check(channels.Consistent,"both channels moving");
+        channels.Observe(65,70,null);
+        check(!channels.Consistent,"disagreement invalidates tracking immediately");
+        for(int i=0;i<3;i++)channels.Observe(65+i,65+i,null);
+        limited.ObserveRest(At(1,67));
+        check(limited.Tracked&&limited.Core==80&&limited.RestC==74,"driver ceiling has priority");
+        protect(()=>limited.Check(At(1,81)),"earlier board-specific limit even during plateau");
     }
 }

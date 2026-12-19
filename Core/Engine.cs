@@ -82,7 +82,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             // render deadline. Evidence clips this interval at the edge.
             bool finalRender=NeedsFinalRead(graphicsPhase);
             if(sec>=next || sec>=Deadline || finalRender ||
-                (graphicsPhase!=null && Graphics(graphicsPhase) && last.Phase!=graphicsPhase)) {
+                (graphicsPhase!=null && (Graphics(graphicsPhase)||saturation&&Graphics(last.Phase)) && last.Phase!=graphicsPhase)) {
                 checkPower();
                 var phase=finalRender?"render":graphicsPhase??stage(sec);
                 sampleAt=continuous&&Graphics(phase)?Active:sec;
@@ -111,6 +111,13 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                         Count("dxRestEvents",!resting);
                     }
                     report.Results["gpuResting"]=gpuLimits.Resting?1:0;
+                    if(gpuLimits.RestC is int restAt){
+                        report.Results["gpuRestC"]=restAt;
+                        if(Graphics(phase)){
+                            report.Results["dxRestC"]=restAt;
+                            report.Results["dxTrackedCore"]=gpuLimits.Tracked?1:0;
+                        }
+                    }
                 }
                 if(finalRender)renderClosed=true;
                 var stamp=Active;
@@ -141,6 +148,10 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                     if(phase=="render"){
                         // Diagnostic only. Neither queue occupancy nor the
                         // requested budget may satisfy GpuLoadEvidence.
+                        if(saturation){
+                            Count("dxRisingSamples",governor.PredictedHeat);
+                            Count("dxTrackedSamples",gpuLimits!.Tracked);
+                        }
                         Count("dxWatchSamples",governor.Watching);
                         Count("dxCoolingSamples",governor.Cooling);
                         Count("dxRiseCuts",governor.RiseCut);
@@ -211,7 +222,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             var upcoming=stage(begin);
             // A sensor read or checkpoint can itself cross the right
             // edge. Sample before draining or dispatching hot VRAM work.
-            if(continuous&&(NeedsFinalRead(upcoming)||Graphics(upcoming)&&last.Phase!=upcoming))continue;
+            if(continuous&&(NeedsFinalRead(upcoming)||(Graphics(upcoming)||saturation&&Graphics(last.Phase))&&last.Phase!=upcoming))continue;
             if(upcoming!=measuredPhase && waitCredit<0)waitCredit=0;
             measuredPhase=upcoming;
             if(measuredPhase=="render"&&control!=null) duty=duty<.78?Math.Min(duty,control.Duty):control.Duty;
@@ -279,7 +290,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
     }
     public void Gpu(OpenCl gpu,Func<Sample> read,double limit,Func<int,double> render,Action<int>? setDraws=null,
             Action<bool>? pipeline=null,Func<bool>? drain=null,Func<uint,double>? benchmark=null,
-            Func<double,bool,int,bool,bool,RenderTick>? pump=null,Func<double,bool,bool,bool>? warmup=null) {
+            Func<double,bool,int,bool,bool,RenderTick>? pump=null,Func<double,bool,bool,bool,bool>? warmup=null) {
         // Preserve the methodology of a pre-upgrade checkpoint that already
         // has verified frames. Probes and paired cooling checks never use this path.
         bool continuous=pump!=null && gpuLimits!=null && report.Plan.SelectedMode>1 &&
@@ -417,8 +428,9 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 // Stop issuing before the cap so all warm-up events can
                 // retire without a blocking read or any FPS/load credit.
                 double elapsed=t-baseStart;
-                drainingWarmup|=elapsed>=GpuTiming.MaxWarmupSec-1.5 || elapsed>=12&&governor!.Ready;
-                drained=warmup!(renderDuty,drainingWarmup,canDrawLoad)&&drainingWarmup;
+                int minimum=report.Results.GetValueOrDefault("dxFlow99")==1?30:12;
+                drainingWarmup|=elapsed>=GpuTiming.MaxWarmupSec-1.5 || elapsed>=minimum&&governor!.Ready;
+                drained=warmup!(renderDuty,drainingWarmup,canDrawLoad,canOverlap&&gpuLimits?.Tracked==true)&&drainingWarmup;
                 return null;
             }
             if(phase=="render") {

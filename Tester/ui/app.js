@@ -38,7 +38,7 @@ const profiles={
 }
 const keys={ temp:['Температура','°C','#ed7946','temp'],hotspot:['Hotspot','°C','#ed7946','temp'],load:['Загрузка','%','#2b81de','load'],mhz:['Частота ядра','МГц','#8262de','mhz'],watts:['Мощность','Вт','#0ca78e','watts'],rpm:['Вентилятор','об/мин','#5685ce','load'],memoryMhz:['Частота памяти','МГц','#7654d9','mhz'],memoryC:['Память','°C','#ed7946','temp'],rate:['Скорость','МиБ/с','#2795aa','mhz'],sec:['Время','с','#7493ab','time'],passes:['Проходы','','#427ed6','check'],errors:['Ошибки','','#e58638','help']}
 const labels={
- gpuCoreSpreadC:'Макс. расхождение датчиков ядра, °C',dxRestEvents:'Паузы для охлаждения GPU',gpuRestC:'Начало паузы охлаждения, °C',dxClockDropSamples:'Снижений частоты при высокой загрузке',gpuEmergencyC:'Аварийная отсечка ядра, °C',dxFlow99:'Цель 99–100%',dx99RequestedSec:'Запрос полной нагрузки, с',dx99Sec:'GPU от 99% суммарно, с',dx99LongestSec:'GPU от 99% непрерывно, с',
+ dxRestC:'Пауза охлаждения в 3D, °C',dxTrackedSamples:'Замеры 3D с согласованными показаниями ядра',dxRisingSamples:'Предупреждения о росте температуры',gpuCoreSpreadC:'Макс. расхождение датчиков ядра, °C',dxRestEvents:'Паузы для охлаждения GPU',gpuRestC:'Начало паузы охлаждения, °C',dxClockDropSamples:'Снижений частоты при высокой загрузке',gpuEmergencyC:'Аварийная отсечка ядра, °C',dxFlow99:'Цель 99–100%',dx99RequestedSec:'Запрос полной нагрузки, с',dx99Sec:'GPU от 99% суммарно, с',dx99LongestSec:'GPU от 99% непрерывно, с',
  dxFlowVersion:'Версия сцены ByteBridge Flow',dxCalLoad:'Средняя загрузка на прогреве, %',dxCalReady:'Нагрузка стабилизировалась при прогреве (1 — да)',
  dxCalPairs:'Сверено пар на прогреве вне зачёта',dxCalBatch:'Отрисовок в пакете при подборе',dxCalLatencyMs:'Задержка при подборе, мс',dxCalIterations:'Итераций при подборе',
  vramPlannedMiB:'Планируемый буфер, МиБ',vramRequiredMiB:'Минимум для оценки VRAM, МиБ',vramProbeMiB:'Пробное выделение без зачёта, МиБ',
@@ -444,7 +444,7 @@ function modal(title,body,buttons=[],onclose=null) {
  $('content').scrollTop=0
 }
 function gpuModeHint(){
- if(flow99Plan())return 'Цель на 10 минут в DirectX 11 — загрузка GPU 99–100%. При нагреве тестер снижает нагрузку и делает паузу для охлаждения. На ноутбуке пауза начнётся не позднее 75 °C. При перегреве или потере датчика тест остановится раньше. Оставайтесь рядом.'
+ if(flow99Plan())return 'Цель на 10 минут в DirectX 11 — загрузка GPU 99–100%. Экспериментальная высокая нагрузка. При согласованных показаниях ядра по нескольким каналам GPU может нагреться до 90 °C. У отдельных моделей допустимый предел ниже. Убедитесь в исправности охлаждения. При перегреве или потере датчика тест остановится раньше. Оставайтесь рядом.'
  return 'Автоматический стресс-тест · до 100%. Если нет датчика Hotspot или температуры видеопамяти, возможны только короткие выходы к максимуму после устойчивой работы. Без показаний загрузки нагрузка ограничена.'
 }
 function gpuSettings(){
@@ -762,10 +762,10 @@ function flow99Evidence(x,d){
    'Загрузка 99–100% · суммарно '+time(x.dx99Sec)+' из '+time(d)+' · подряд до '+time(x.dx99LongestSec):
    'Нет достоверных данных о времени при 99–100%.'
  return '<p><b>DirectX 11 · цель 99–100%</b><br>Средняя загрузка '+load(x.dxLoad)+' · максимум '+load(x.dxLoadPeak)+'<br>'+duration+'</p>'+
-   (Number.isFinite(x.gpuRestC)?'<p>Пауза охлаждения при '+display(x.gpuRestC)+' °C, возврат при '+display(x.gpuRestC-6)+' °C. Пауз за тест — '+display(x.dxRestEvents||0)+'.</p>':'')+
+   (Number.isFinite(x.dxRestC)?'<p>К концу 3D порог паузы — '+display(x.dxRestC)+' °C, возврат при '+display(x.dxRestC-6)+' °C. Пауз за тест — '+display(x.dxRestEvents||0)+'.</p>':'')+
    (x.dxCoolingSamples>0?'<p>Во время замеров регулятор ограничивал нагрузку.</p>':'')+
    disclosure('Как измерена нагрузка','<p>Учитываем время между двумя замерами от 99%. Показания ниже цели и пропуски дольше двух секунд прерывают серию. Прогрев и время запроса полной нагрузки в результат не входят.</p>'+
-    rows(Object.fromEntries(['dxWarmupSec','dxObservedSec','dx99Sec','dx99LongestSec','dx99RequestedSec','dxCoolingSec','gpuEmergencyC','gpuRestC','dxRestEvents','dxClockDropSamples','gpuCoreSpreadC'].filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]]))))
+    rows(Object.fromEntries(['dxWarmupSec','dxObservedSec','dx99Sec','dx99LongestSec','dx99RequestedSec','dxCoolingSec','gpuEmergencyC','dxRestC','dxTrackedSamples','dxRisingSamples','dxRestEvents','dxClockDropSamples','gpuCoreSpreadC'].filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]]))))
 }
 function gpuEvidence(r){
  const {plan:p,results:x}=r

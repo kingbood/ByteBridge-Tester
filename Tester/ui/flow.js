@@ -61,7 +61,7 @@ window.FlowHUD=(()=>{
    zero=s.sec
   }else if(s.sec===prior.sec)history.pop()
   history.push({sec:s.sec,phase:s.phase,temp:s.temp,load:s.load})
-  while(history.length>256||history[0].sec<s.sec-120)history.shift()
+  while(history.length>512||history[0].sec<s.sec-120)history.shift()
  }
  function chart(){
   if(!history.length)return
@@ -160,6 +160,7 @@ window.FlowHUD=(()=>{
   chart()
   el('flowStats').innerHTML=
    stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,v.stopC))+
+   (v.dxFlow99===1?stat('Сверка ядра',v.dxTrackedCore===1?'Согласовано':'Ожидание'):'')+
    (v.dxFlow99===1&&n(v.gpuRestC)?stat('Пауза / возврат',display(v.gpuRestC)+' / '+display(v.gpuRestC-6)+' °C'):'')+
    (warm?'':stat('FPS',unit(v.sceneFps))+stat('Сверка',unit(s.rate,' пар/с')))+
    stat('Ядро',unit(s.mhz,' МГц'))+stat('Память',unit(s.memoryMhz,' МГц'))+

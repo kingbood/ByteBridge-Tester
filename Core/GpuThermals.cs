@@ -9,11 +9,16 @@ public enum GpuPlatform { Unknown, Desktop, Mobile }
 public sealed class GpuThermals {
     public GpuPlatform Platform {get;}
     public int Core {get;}
-    public int RegulationC {get;}
-    public int? RestC {get;}
+    readonly int conservativeControl;
+    public GpuCoreReadings? CoreReadings {get;set;}
+    public bool Tracked {get;private set;}
+    public int RegulationC=>Tracked?Core:conservativeControl;
+    readonly int? normalRest;
+    public int? RestC=>Tracked?Math.Min(Core-6,EmergencyC-10):normalRest;
     readonly int startLimit;
     public bool Resting {get;private set;}
     double pauseSince,pauseTemperature;
+    bool graphics;
     public int Hotspot {get;}
     public int Memory {get;}
     public string Source {get;}
@@ -75,13 +80,13 @@ public sealed class GpuThermals {
         var lowest=bounds.MinBy(x=>x.stop);
         Core=Math.Min(cap,lowest.stop);
         Source=lowest.stop<=cap?lowest.source:"Ограничение ByteBridge";
-        RegulationC=localSaturation?Math.Min(Core,compact?81:84):Core;
+        conservativeControl=localSaturation?Math.Min(Core,compact?81:84):Core;
         if(localSaturation){
             // The fan and clock controllers remain entirely under the OEM.
             // Back off before this point and stop dispatching work here.
-            RestC=RegulationC-6;
-            r.Results["gpuRestC"]=RestC.Value;
-            r.Field("Пауза охлаждения GPU",$"От {RestC} °C, возврат после остывания до {RestC-6} °C");
+            normalRest=conservativeControl-6;
+            r.Results["gpuRestC"]=normalRest.Value;
+            r.Field("Пауза охлаждения GPU","Применяем фактические границы этапа. После снижения на 6 °C нагрузка возвращается постепенно.");
         }
         var profile=platform switch {GpuPlatform.Mobile=>"Ноутбук",GpuPlatform.Desktop=>"Стационарный ПК",_=>"Тип ПК неизвестен · щадящие пороги"};
         r.Field("Термозащита GPU",profile+" · "+Source);
@@ -94,7 +99,18 @@ public sealed class GpuThermals {
     // A hold never extends the measured window. Poll the sensors and
     // retire pending work, but submit nothing until the board cools.
     public void ObserveRest(Sample s) {
-        if(RestC is not int threshold)return;
+        if(normalRest==null)return;
+        // Only the explicit 3D diagnostic can enter this envelope. Require
+        // working, consistent core telemetry, utilization and clock. If
+        // confidence falls, contain the next dispatch on the same poll.
+        // Never raise a rest threshold while waiting for recovery.
+        bool nowGraphics=s.Phase is "render" or "gpuWarmup";
+        if(nowGraphics&&!graphics)CoreReadings?.ResetWindow();
+        graphics=nowGraphics;
+        bool eligible=graphics&&CoreReadings?.Consistent==true&&
+            s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000;
+        Tracked=eligible&&(!Resting||Tracked);
+        int threshold=RestC!.Value;
         if(s.Temp is not double t||!double.IsFinite(t))throw new Stop("Потерян датчик GPU.",protection:true);
         if(!Resting){
             if(t<threshold)return;
@@ -132,7 +148,7 @@ public sealed class GpuThermals {
         return Math.Min(1,.95+(margin-12)*.05);
     }
     public void CheckRise(Sample before,Sample now) {
-        if(Margin(now)<=12&&(now.Temp-before.Temp>=12||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12))
+        if((Margin(now)<=12||RestC!=null)&&(now.Temp-before.Temp>=12||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12))
             throw new Stop("Быстрый рост температуры у порога остановки.",protection:true);
     }
 }

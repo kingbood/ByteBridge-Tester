@@ -133,9 +133,10 @@ internal sealed partial class Worker {
                 r.Plan is {Level:1,Seconds:1200,Scenario:false,Combined:false,DxProbe:false};
             var caps=DirectXStress.WindowsLimits(dx.Luid??card.Luid);
             var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:saturation);
+            if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
             Identify();
             var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
-                CrossCheck=saturation?new GpuCoreReadings(r):null,
+                CrossCheck=limits.CoreReadings,
                 Dedicated=!shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
             };
             double? Free() {
