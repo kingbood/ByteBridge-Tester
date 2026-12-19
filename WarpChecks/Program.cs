@@ -34,7 +34,17 @@ while(Metric("dxWarmupDraws")==0){
 while(!dx.Warmup(.5,true)){}
 Require(Metric("dxFrames")==0&&Metric("sceneFrames")==0&&Metric("dxStressDraws")==0&&Metric("dxPixels")==0,
     "warmup must not grant frame or measured draw credit");
-Require(!Tick(false)&&verified==0,"submission must not grant frame credit");
+// Even an immediate switch to duty 1 must repay the last warm-up draw.
+// An empty poll before the first submission has no measured queue yet.
+while(true){
+    Require(timer.Elapsed<TimeSpan.FromSeconds(15),"warmup cooldown deadline");
+    var first=dx.Pump(1,true,96,false);
+    Require(!first.Verified&&Metric("dxFrames")==0&&Metric("sceneFrames")==0&&Metric("dxPixels")==0,
+        "cooldown or submission granted frame credit");
+    if(!first.Empty)break;
+    Require(Metric("dxQueueDepth")==0&&Metric("dxStressDraws")==0,"measured work during cooldown");
+}
+Require(Metric("dxQueueDepth")==1,"first measured submission must have exactly one event");
 bool blocked=false;
 try { dx.Benchmark(1); }
 catch(InvalidOperationException) { blocked=true; }
