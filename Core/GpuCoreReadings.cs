@@ -7,6 +7,9 @@ public sealed class GpuCoreReadings(Report report) {
     int disagreements,agreeing;
     readonly double?[] baseline=new double?[3];
     int changed;
+    public double Spread {get;private set;}
+    public int Channels {get;private set;}
+    public int Mask {get;private set;}
     public void ResetWindow(){agreeing=changed=0;Array.Clear(baseline);}
     // These are two read paths, not necessarily different physical sensors.
     // Agreement is a consistency check, never a source of a thermal rating.
@@ -20,6 +23,9 @@ public sealed class GpuCoreReadings(Report report) {
             count++;min=Math.Min(min,c);max=Math.Max(max,c);
         }
         Include(lhm);Include(nvml);Include(windows);
+        Mask=(lhm.HasValue?1:0)|(nvml.HasValue?2:0)|(windows.HasValue?4:0);
+        Channels=count;
+        Spread=max-min;
         if(count==0)throw new Stop("Нет показаний температуры ядра GPU. Нагрузка снята.",protection:true);
         if(count<2){disagreements=0;ResetWindow();return;}
         var v=report.Results;
@@ -28,7 +34,12 @@ public sealed class GpuCoreReadings(Report report) {
         // gross disagreement, otherwise require three consecutive readings.
         // Require three consecutive agreements on the same channels
         // and a real change on at least two of them under graphics load.
-        if(max-min>4)ResetWindow();
+        if(max-min>4){
+            ResetWindow();
+            // The disputed poll never counts as agreement. Keep it as a
+            // reference so a subsequent fall on BOTH channels is observable.
+            baseline[0]=lhm;baseline[1]=nvml;baseline[2]=windows;
+        }
         else{
             if(baseline[0].HasValue!=lhm.HasValue||baseline[1].HasValue!=nvml.HasValue||
                 baseline[2].HasValue!=windows.HasValue)ResetWindow();

@@ -91,7 +91,10 @@ public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspo
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool GpuCooling=false) {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CoreChannels? CoreSources {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GpuDispatch? Dispatch {get;init;}
 }
+public record GpuDispatch(double Duty,bool Overlap,string Reason);
 public record CoreChannels(double? Lhm,double? Nvml,double? Wddm);
 public class Report(Plan plan) {
     [System.Text.Json.Serialization.JsonIgnore] public TestProgress? Resume {get;set;}

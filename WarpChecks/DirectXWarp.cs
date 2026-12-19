@@ -53,6 +53,7 @@ internal sealed unsafe partial class DirectXStress {
         if(pending!=1)throw new InvalidOperationException("missing pair before rest");
         while(!Pump(0,false,96,false).Empty){}
         for(int i=0;i<5;i++)Pump(0,false,96,false);
+        if(report.Results.GetValueOrDefault("dxProtectSleepSec")<=0||report.Results.GetValueOrDefault("dxFullSleepSec")!=0)throw new InvalidOperationException("rest accounting");
         if(frame!=1||pending!=0||drawScene!=0)throw new InvalidOperationException("submission or skipped pair at rest");
         while(!Pump(1,false,96,true).Empty){}
     }
@@ -87,6 +88,7 @@ internal sealed unsafe partial class DirectXStress {
         }
         if(!(report.Results.GetValueOrDefault("dxParallelBatches")>0))
             throw new InvalidOperationException("no GPU submission during verification");
+        if(report.Results.GetValueOrDefault("dxNoWorkSleepSec")!=0)throw new InvalidOperationException("full queue paused for verifier");
         delayed.SetException(new InvalidDataException("intentional verifier failure"));
         try{
             Pump(1,true,96,false);

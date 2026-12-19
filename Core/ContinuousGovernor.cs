@@ -37,6 +37,10 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
     }
     public bool ClockDrop {get;private set;}
     public bool Holding {get;private set;}
+    double recoveryUntil,driverHold;
+    Sample? transientBase;
+    double confirmedSince=double.NaN;
+    public bool Recovering {get;private set;}
 
     // A cooler hotspot must never hide a simultaneous rise on another sensor.
     static double Rise(Sample s,Sample prior)=>Math.Max(s.Temp!.Value-prior.Temp!.Value,
@@ -84,7 +88,7 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
         return rapid;
     }
 
-    public void Observe(Sample s,GpuThermals limits,bool limited) {
+    public void Observe(Sample s,GpuThermals limits,bool limited,bool driverLimited=false) {
         limits.Check(s);
         RenderControl.CheckSensors(mode,s);
         if(saturation){
@@ -98,6 +102,15 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
         }
         double margin=limits.Margin(s),now=s.Sec,dt=now-(previous?.Sec??now);
         Gap=dt>1.5||dt<=0||!double.IsFinite(dt);
+        // A confirmed cool-down has already been spent with zero submissions.
+        // Do not start a fresh four-second driver hold on every off sample.
+        // A real driver/clock veto or sensor gap always wins.
+        if(Gap||driverLimited||ClockDrop||limited&&!s.GpuCooling)driverHold=Math.Max(driverHold,now+(limited?4:1.5));
+        if(saturation&&previous?.GpuCooling==true&&!s.GpuCooling&&limits.Tracked&&
+           margin>=14&&!Gap&&!limited&&now>=driverHold&&Rise(s,previous)<=2){
+            holdUntil=now;
+            recoveryUntil=now+6;
+        }
         bool settled=!saturation||ObserveTrend(s,limits,Gap||limited);
         double step=Gap?0:Math.Min(1,dt);
         double rise=previous==null?0:Rise(s,previous);
@@ -118,6 +131,26 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
                 settled=true;
         }
         bool rapid=TrackRise(s,limits,returningPeak?0:rise,Gap||limited||returningPeak);
+        // A new 8–11 °C jump still cuts demand on the very first reading.
+        // If both channels subsequently return to baseline and stay there,
+        // replace the remainder of the hold with a gradual ramp.
+        bool trusted=saturation&&limits.Tracked&&!limited&&!Gap&&margin>=14&&
+            !PredictedHeat&&now>=driverHold&&!s.GpuCooling;
+        if(!trusted||rapid){
+            confirmedSince=double.NaN;
+            transientBase=trusted&&rapid&&rise is >=8 and <12&&rise==s.Temp-previous!.Temp&&
+                !(s.Hotspot>previous.Hotspot||s.MemoryC>previous.MemoryC)?previous:null;
+        }else if(transientBase!=null){
+            if(now-transientBase.Sec>4||RiseCut)transientBase=null;
+            else if(Rise(s,transientBase)<=1&&!Watching){
+                if(double.IsNaN(confirmedSince))confirmedSince=now;
+                if(now-confirmedSince>=.75){
+                    holdUntil=now;
+                    recoveryUntil=now+6;
+                    transientBase=null;
+                }
+            }else confirmedSince=double.NaN;
+        }
         // In the local diagnostic, recheck a single far-from-limit
         // change within 250 ms, without increasing the queue depth.
         // Confirmed heat, a large rise, a missed poll, or any device
@@ -153,13 +186,16 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false) {
         double load=s.Load!.Value;
         // Two-second feedback smooths quantization in the meter only.
         loadTrend=Gap||limited?load:loadTrend+(load-loadTrend)*(1-Math.Exp(-dt/2));
+        if(Gap||limited||margin<14||!limits.Tracked||PredictedHeat||RiseCut)
+            recoveryUntil=0;
+        Recovering=saturation&&now<recoveryUntil&&!Cooling&&!Ripple;
         if(!Cooling&&!Ripple){
-            thermalCeiling=Math.Min(1,thermalCeiling+(saturation&&limits.Tracked&&settled&&margin>=14 ? .12 : .065)*step);
+            thermalCeiling=Math.Min(1,thermalCeiling+(Recovering ? .18 : saturation&&limits.Tracked&&settled&&margin>=14 ? .14 : .065)*step);
             // A local saturation run can request the whole queue continuously,
             // including on older boards. Never infer utilization from duty.
             // Keep the raw sensor cap, delays on heat/driver flags and all
             // preflight checks independent from the occupancy controller.
-            if(saturation)request=Math.Min(1,request+(limits.Tracked&&margin>=14&&settled ? .10 : .04)*step);
+            if(saturation)request=Math.Min(1,request+(Recovering ? .18 : limits.Tracked&&margin>=14&&settled ? .12 : .04)*step);
             else if(mode==2&&loadTrend>85&&load>85)
                 request=Math.Max(.08,request-step*Math.Clamp((loadTrend-84)*.003,.005,.035));
             else if(load<(mode==3?100:85)&&loadTrend<(mode==3?100:82))

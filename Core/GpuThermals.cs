@@ -101,6 +101,41 @@ public sealed class GpuThermals {
     public bool VerifyingRise {get;private set;}
     double verifySince,returnBelow,verifyPeak,lastCheck;
     int stableChecks;
+    public bool Reconciling {get;private set;}
+    int verifyMask;
+    double agreeSince,agreeStart,agreeLow,agreeHigh;
+    int agreeCount;
+    // The two APIs may update at different times. Never average them or
+    // grant work during this window. Require fresh agreement at rest.
+    void Reconcile(Sample s,Sample prior,double t,GpuCoreReadings pair){
+        double age=s.Sec-pauseSince;
+        if(!graphics||pair.Mask!=verifyMask||pair.Channels<2||pair.Spread>=10||
+           s.Sec-lastCheck is <=0 or >1.5||age>=15||s.Load is not (>=0 and <=100)||
+           s.Mhz is not (>0 and <=30000)||t>=Core-12||t>=EmergencyC-10||
+           s.Hotspot>=Hotspot-12||s.MemoryC>=Memory-12||t-prior.Temp>=12)
+            throw new Stop("Не удалось безопасно сверить температуру ядра. Нагрузка снята.",protection:true);
+        lastCheck=s.Sec;
+        // Allow one short sensor refresh interval for the lagging API.
+        if(pair.Spread>4){
+            if(age>=1.5||t>=verifyPeak+8)
+                throw new Stop("Источники температуры GPU не согласовались после снятия нагрузки.",protection:true);
+            agreeCount=0;return;
+        }
+        if(t>=verifyPeak+4)
+            throw new Stop("Температура GPU продолжает расти без нагрузки.",protection:true);
+        if(t<=returnBelow){
+            // A cool range can oscillate without climbing. Require agreement
+            // throughout and no net rise, not just two matching endpoints.
+            if(agreeCount==0||t>agreeLow+3||t<agreeHigh-3){
+                agreeCount=0;agreeSince=s.Sec;agreeStart=agreeLow=agreeHigh=t;
+            }
+            agreeLow=Math.Min(agreeLow,t);agreeHigh=Math.Max(agreeHigh,t);
+            if(++agreeCount>=3&&s.Sec-agreeSince>=1.5&&t<=agreeStart&&pair.Consistent){
+                Reconciling=Resting=false;
+                Tracked=true;
+            }
+        }else agreeCount=0;
+    }
     public void ObserveRest(Sample s,Sample? prior=null) {
         if(normalRest==null)return;
         // Only the explicit 3D diagnostic can enter this envelope. Require
@@ -115,6 +150,21 @@ public sealed class GpuThermals {
         Tracked=eligible&&(!Resting||Tracked);
         int threshold=RestC!.Value;
         if(s.Temp is not double t||!double.IsFinite(t))throw new Stop("Потерян датчик GPU.",protection:true);
+        if(Reconciling){
+            if(prior?.Temp==null||CoreReadings==null)throw new Stop("Потерян канал температуры GPU.",protection:true);
+            Reconcile(s,prior,t,CoreReadings);
+            return;
+        }
+        if(graphics&&!Resting&&CoreReadings is {Channels:>=2,Spread:>4 and <10} pair&&
+           prior?.Temp!=null&&s.Sec-prior.Sec is >0 and <=1.5&&
+           t-prior.Temp<16&&t<Core-12&&t<EmergencyC-10&&
+           !(s.Hotspot>=Hotspot-12||s.MemoryC>=Memory-12)){
+            Reconciling=Resting=true;
+            pauseSince=lastCheck=s.Sec;
+            verifyPeak=t;verifyMask=pair.Mask;agreeCount=0;
+            returnBelow=Math.Min(threshold-6,prior.Temp.Value+2);
+            return;
+        }
         // A single abrupt core change is untrusted. Suspend submissions first.
         // Never defer an auxiliary, near-limit, untracked or repeated jump.
         if(prior!=null && t-prior.Temp>=12 && Tracked && !Resting &&
@@ -173,7 +223,7 @@ public sealed class GpuThermals {
         return Math.Min(1,.95+(margin-12)*.05);
     }
     public void CheckRise(Sample before,Sample now) {
-        if((Margin(now)<=12||RestC!=null)&&((now.Temp-before.Temp>=12&&!VerifyingRise)||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12))
+        if((Margin(now)<=12||RestC!=null)&&((now.Temp-before.Temp>=12&&!VerifyingRise&&!Reconciling)||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12))
             throw new Stop("Резкий скачок температуры GPU, Hotspot или памяти. Нагрузка снята.",protection:true);
     }
 }

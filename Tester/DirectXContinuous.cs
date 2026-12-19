@@ -268,6 +268,16 @@ internal sealed unsafe partial class DirectXStress {
         headroom=overlap&&allowLoad&&!drain&&!resting;
         budget.Advance(now,pending>0,drain||resting?1:duty);
         bool submitted=pending>0&&PollGraphics(now,!drain&&overlap&&duty==1,iterations);
+        // A completed load-only event can leave the queue empty just as
+        // the verifier returns a preview. Refill before processing that
+        // preview. Never start a second readback or exceed the two events.
+        if(!submitted&&!drain&&overlap&&duty==1&&pending==0&&comparison!=null&&
+           (!comparison.IsCompleted||comparison.IsCompletedSuccessfully&&comparison.Result.Result.Errors==0)&&
+           elapsed3D.Elapsed.TotalSeconds-now<.05&&budget.CanSubmit(0,true)){
+            drawCount=headroom?flow!.Batch:1;
+            Dispatch(headroom?Math.Max(iterations,flow!.Iterations):iterations,false);
+            submitted=true;
+        }
         if(submitted)budgetPause=false;
         if(PollComparison()){
             if(drain&&StreamEmpty)EndStream();
@@ -299,7 +309,19 @@ internal sealed unsafe partial class DirectXStress {
             // Only poll again after yielding. Never delay a safety poll for
             // a complete GPU batch, nor wait synchronously for CPU pixels.
             Thread.Sleep(idle?Math.Clamp((int)(budget.Remaining*1000),1,8):1);
-            if(idle)v["dxSleepSec"]=v.GetValueOrDefault("dxSleepSec")+Stopwatch.GetElapsedTime(sleepStart).TotalSeconds;
+            if(!drain){
+                var elapsed=Stopwatch.GetElapsedTime(sleepStart).TotalSeconds;
+                // Separate waits with GPU work pending from sleeps with no
+                // graphics command outstanding. Preserve legacy idle totals.
+                string key=pending>0?"dxQueuedPollSec":resting?"dxProtectSleepSec":
+                    budget.Remaining>0?"dxBudgetSleepSec":"dxVerifierSleepSec";
+                v[key]=v.GetValueOrDefault(key)+elapsed;
+                if(idle)v["dxSleepSec"]=v.GetValueOrDefault("dxSleepSec")+elapsed;
+                if(pending==0){
+                    v["dxNoWorkSleepSec"]=v.GetValueOrDefault("dxNoWorkSleepSec")+elapsed;
+                    if(duty==1)v["dxFullSleepSec"]=v.GetValueOrDefault("dxFullSleepSec")+elapsed;
+                }
+            }
         }
         return new(false,StreamEmpty);
     }

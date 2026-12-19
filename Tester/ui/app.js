@@ -80,7 +80,7 @@ function receive(m){
   const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(600,Math.max(0,s.sec-(v.dxWarmupSec||0)))
   $('meter').value=elapsed;text('percent',Math.floor(elapsed/6)+'%')
   text('sceneInfo',warm?'Прогрев · '+time(s.sec):time(elapsed)+' / 10:00')
-  text('status',v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':'Стресс-тест DirectX 11')
+  text('status',v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':'Стресс-тест DirectX 11')
   text('values','GPU '+display(s.load)+'% · '+display(s.temp)+' °C · '+display(v.sceneFps)+' FPS')
   FlowHUD.sample(canvas,s,v,width,$('model').textContent);break
  }
@@ -89,6 +89,13 @@ function receive(m){
   const r=m.report,x=r.results||{},ok=r.state==='diagnostic'&&x.dx99LongestSec===600&&x.dxObservedSec===600&&x.dxErrors===0
   text('status',r.state==='diagnostic'?(ok?'99–100% удерживались все 10 минут по замерам.':'10 минут подряд при 99–100% не подтверждены.'):r.reason)
   text('values','Средняя загрузка '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%\n99–100% подряд · '+time(x.dx99LongestSec||0)+' из 10:00\nСверено пар · '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors))
+  if(x.renderWallSec>0&&Number.isFinite(x.dxNoWorkSleepSec)){
+   const share=100*x.dxNoWorkSleepSec/x.renderWallSec
+   const percent=share>0&&share<.01?'<0,01':share.toFixed(2).replace('.',',')
+   $('values').textContent+='\nПаузы с пустой очередью · '+percent+'%'+
+    '\nРегулятор · '+display(x.dxBudgetSleepSec)+' с · защита · '+display(x.dxProtectSleepSec)+' с'+
+    '\nОжидание сверки · '+display(x.dxVerifierSleepSec)+' с'
+  }
   break
  }
  case 'cancelled':reset();text('status','Проверка отменена');break

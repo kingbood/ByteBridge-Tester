@@ -98,8 +98,11 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     bool resting=gpuLimits!.Resting;
                     try{
                         gpuLimits.Check(current);
-                        bool checking=gpuLimits.VerifyingRise;
+                        bool checking=gpuLimits.VerifyingRise,disputed=gpuLimits.Reconciling;
                         gpuLimits.ObserveRest(current,last);
+                        Count("dxChannelChecks",gpuLimits.Reconciling&&!disputed);
+                        Count("dxChannelRecoveries",!gpuLimits.Reconciling&&disputed);
+                        report.Results["gpuReconciling"]=gpuLimits.Reconciling?1:0;
                         if(gpuLimits.VerifyingRise&&!checking)Count("dxSpikeChecks",true);
                         if(!gpuLimits.VerifyingRise&&checking)Count("dxSpikeRecoveries",true);
                         report.Results["gpuVerifyingRise"]=gpuLimits.VerifyingRise?1:0;
@@ -145,9 +148,23 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     report.Results["thermalBackoff"]=adaptive.Cooling?1:0;
                 }
                 if(continuous&&Graphics(phase)){
-                    bool limited=current.GpuCooling||powerLimited||report.Results.GetValueOrDefault("thermalFlags")!=0||
+                    bool driverLimited=powerLimited||report.Results.GetValueOrDefault("thermalFlags")!=0||
                         report.Results.GetValueOrDefault("slowdownFlags")!=0;
-                    governor!.Observe(current,gpuLimits!,limited);
+                    bool limited=current.GpuCooling||driverLimited;
+                    governor!.Observe(current,gpuLimits!,limited,driverLimited);
+                    if(saturation){
+                        string reason=gpuLimits!.Reconciling?"channels":gpuLimits.VerifyingRise?"spike":
+                            current.GpuCooling?"cooldown":governor.Gap?"gap":governor.ClockDrop?"clock":
+                            limited?"driver":governor.PredictedHeat?"forecast":governor.RiseCut?"rise":
+                            governor.Watching?"watch":governor.Holding?"hold":governor.Recovering?"recovery":
+                            gpuLimits.Margin(current)<=12?"reserve":governor.Duty>=1?"full":"ramp";
+                        current=current with{Dispatch=new(current.GpuCooling?0:Math.Round(governor.Duty,4),
+                            !current.GpuCooling&&governor.Overlap,reason)};
+                        report.Samples[^1]=current;
+                        report.Results["dxRecovering"]=governor.Recovering?1:0;
+                        report.Results["dxDutyNow"]=current.GpuCooling?0:governor.Duty;
+                        report.Results["dxOverlapNow"]=!current.GpuCooling&&governor.Overlap?1:0;
+                    }
                     report.Results["thermalBackoff"]=governor.Cooling?1:0;
                     if(phase=="render"){
                         // Diagnostic only. Neither queue occupancy nor the
@@ -192,7 +209,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 hasCore|=current.Temp.HasValue;hasHot|=current.Hotspot.HasValue;hasMem|=current.MemoryC.HasValue;
                 report.Results["activeSec"]=Math.Round(activity,3);
                 if(report.Plan.Kind!="ram")report.Checkpoint?.Invoke(stamp,null);
-                next=stamp+(saturation&&Graphics(phase)&&(governor!.Recheck||gpuLimits!.VerifyingRise) ? .25 : .75);
+                next=stamp+(saturation&&Graphics(phase)&&(governor!.Recheck||gpuLimits!.VerifyingRise||gpuLimits.Reconciling) ? .25 : .75);
                 last=current;
                 if(stamp>=Deadline) break;
             }

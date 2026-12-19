@@ -93,8 +93,11 @@ jobs:
       - name: Check startup and signed beta upgrade on Windows
         shell: pwsh
         run: |
-          dotnet publish Tester -c Release -o out/old -p:Version=0.9.9 -p:DebugType=None
-          if ($LASTEXITCODE) {throw 'Build failed'}
+          # Exercise the actual shipped 1.0.0 client, including its original trust policy.
+          Invoke-WebRequest "https://github.com/kingbood/ByteBridge-Tester/releases/download/beta-dx11-v1.0.0/ByteBridge-Beta-win-x64.zip" -OutFile old.zip
+          if ((Get-FileHash old.zip -Algorithm SHA256).Hash -ne "05222ddd92ada966c1298d5c410f3b7dd02e01b3ca64392d41e23ed82944e97e") {throw 'Unexpected beta archive'}
+          Expand-Archive -Path old.zip -DestinationPath out
+          Rename-Item out/ByteBridge-Beta old
           $expected = ([xml](Get-Content Tester/Tester.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           for ($i=0;$i -lt 18;$i++){
             $doc=Invoke-RestMethod https://raw.githubusercontent.com/kingbood/ByteBridge-Tester/beta-updates/beta.json -Headers @{'Cache-Control'='no-cache'}
