@@ -12,7 +12,9 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
      localStorage.setItem('bb.tester.presentation.v1','1')
      if(location.hash==='#demo')return
      window.actions=[]
-     window.chrome.webview={addEventListener:(type,fn)=>window.dispatchNative=data=>fn({data}),postMessage:m=>window.actions.push(m)}
+     const bridge=window.chrome.webview=new EventTarget()
+     window.dispatchNative=data=>bridge.dispatchEvent(new MessageEvent('message',{data}))
+     bridge.postMessage=m=>window.actions.push(m)
    })
    const init=async(extra={})=>{
      await p.goto(url);await p.waitForFunction(()=>window.actions?.[0]?.action==='ready')

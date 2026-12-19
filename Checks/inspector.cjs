@@ -11,7 +11,9 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  await p.addInitScript(()=>{
    localStorage.setItem('bb.tester.presentation.v1','1')
    window.actions=[]
-   window.chrome.webview={addEventListener:(type,fn)=>window.dispatchNative=data=>fn({data}),postMessage:m=>window.actions.push(m)}
+   const bridge=window.chrome.webview=new EventTarget()
+   window.dispatchNative=data=>bridge.dispatchEvent(new MessageEvent('message',{data}))
+   bridge.postMessage=m=>window.actions.push(m)
  })
  const deliver=m=>p.evaluate(x=>window.dispatchNative(x),m)
  const action=()=>p.evaluate(()=>window.actions.at(-1))

@@ -8,7 +8,9 @@ const assert=require('node:assert/strict')
  await p.addInitScript(()=>{
    localStorage.setItem('bb.tester.presentation.v1','1')
    window.actions=[]
-   window.chrome.webview={addEventListener:(type,fn)=>window.dispatchNative=data=>fn({data}),postMessage:m=>window.actions.push(m)}
+   const bridge=window.chrome.webview=new EventTarget()
+   window.dispatchNative=data=>bridge.dispatchEvent(new MessageEvent('message',{data}))
+   bridge.postMessage=m=>window.actions.push(m)
  })
  await p.goto(process.env.TEST_UI||'http://127.0.0.1:3100/index.html')
  const send=m=>p.evaluate(m=>window.dispatchNative(m),m)
