@@ -122,6 +122,45 @@ static class ContinuousTests {
                     Require(moderate.Overlap&&!moderate.Extra&&moderate.Duty<=GpuThermals.DutyCeiling(margin,true),
                         "one additional draw within unchanged temperature cap");
                 }
+                // A new thermal excursion always vetoes growth. A very
+                // short excursion must not rewrite future demand once
+                // every sensor is back in a stable, cool range.
+                var excursions=new ContinuousGovernor(mode);
+                for(int t=0;t<120;t++){
+                    int margin=t%6==4?9:15;
+                    excursions.Observe(Burst(t,limits.Core-margin),limits,false);
+                    if(margin==9)Require(excursions.Cooling&&!excursions.Overlap&&excursions.Duty<=.385,
+                        "transient near the soft limit cuts work immediately");
+                }
+                Require(excursions.Duty==cap,"single warm samples cannot multiply the ramp down");
+                for(int t=120;t<145;t++){
+                    excursions.Observe(Burst(t,limits.Core-9),limits,false);
+                    Require(!excursions.Overlap&&excursions.Duty<=.385,"sustained heat caps every poll");
+                }
+                excursions.Observe(Burst(145,cool),limits,false);
+                Require(excursions.Holding&&!excursions.Overlap&&excursions.Duty<=.385,"thermal plateau requires cooldown");
+                for(int t=146;t<170;t++){
+                    double earlier=excursions.Duty;
+                    excursions.Observe(Burst(t,cool),limits,false);
+                    Require(excursions.Duty<=earlier+.0650001,"smooth recovery from sustained heat");
+                }
+                Require(excursions.Duty==cap,"recover after genuine cooling");
+                excursions.Observe(Burst(170,cool+2),limits,false);
+                excursions.Observe(Burst(171,cool+4),limits,false);
+                Require(excursions.Watching&&!excursions.Overlap,"two successive two-degree rises must trigger a cut");
+                double initialCut=excursions.Duty;
+                excursions.Observe(Burst(172,cool+5),limits,false);
+                excursions.Observe(Burst(173,cool+6),limits,false);
+                Require(excursions.RiseCut&&!excursions.Extra&&excursions.Duty<=initialCut,"confirmed heat cannot increase the request");
+                var coldRise=new ContinuousGovernor(mode);
+                coldRise.Observe(Burst(0,cool),limits,false);
+                coldRise.Observe(Burst(1,cool+8),limits,false);
+                Require(coldRise.Duty<.18&&coldRise.RiseCut,"rapid rise cuts even the initial ramp");
+                excursions.Observe(Burst(174,limits.Core-5),limits,false);
+                excursions.Observe(Burst(175,cool),limits,false);
+                Require(excursions.Duty<=.12&&excursions.Holding,"near-stop budget survives an isolated cooler reading");
+                excursions.Observe(Burst(177,cool),limits,false);
+                Require(!excursions.Overlap&&excursions.Duty<=.12&&excursions.Gap,"no work expansion over gap");
                 for(int t=48;t<=50;t++)controller.Observe(Read(t,51,95),limits,false);
                 Require(controller.Ready,"sustained readings required before warmup exit");
                 controller.Observe(Read(51,55,80),limits,false);

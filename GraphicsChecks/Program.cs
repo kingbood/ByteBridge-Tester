@@ -10,6 +10,25 @@ void Check(bool ok,string name) {
 }
 
 WindowTests.Run(Check);
+// Scene selection must follow the restored checkpoint, even if the device
+// was created before the checkpoint was attached to the report.
+{
+    var plan=new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920};
+    var report=new Report(plan);
+    Check(DirectXStress.UseFlow(report),"Flow on a fresh stress run");
+    Check(!DirectXStress.UseFlow(new Report(plan with {Combined=true})),"paired cooling probe uses reference");
+    Check(!DirectXStress.UseFlow(new Report(new Plan("gpu",0){DxProbe=true})),"compatibility probe uses reference");
+    var values=new Dictionary<string,double>();
+    report.Resume=new TestProgress(plan,"test",default,default,0,0,values,[],null);
+    Check(DirectXStress.UseFlow(report),"old checkpoint before 3D may use Flow");
+    values["dxWarmupSec"]=1;
+    Check(!DirectXStress.UseFlow(report),"preserve old warmup");
+    values.Clear();
+    values["dxFrames"]=10;
+    Check(!DirectXStress.UseFlow(report),"preserve old renderer after any verified pair");
+    values["dxFlowVersion"]=1;
+    Check(DirectXStress.UseFlow(report),"Flow checkpoint uses Flow");
+}
 if(IntPtr.Size!=8) throw new PlatformNotSupportedException("The tester uses the 64-bit Windows ABI.");
 foreach(var (name,expected) in new (string,int)[]{
     ("AdapterDesc",312), ("QueryInfo",24), ("OpenAdapter",12), ("AdapterAddress",12),

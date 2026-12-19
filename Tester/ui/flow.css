@@ -1,0 +1,65 @@
+body.flowOpen{overflow:hidden}
+#flowScene{
+ --pad:clamp(16px,2.1vw,46px);
+ --edge:clamp(188px,20vw,340px);
+ --tone:#1464a4;
+ --surface:255,255,255;
+ position:fixed;inset:0;z-index:90;isolation:isolate;
+ color:var(--ink);background:radial-gradient(ellipse at center,#e1e4e6,var(--bg) 75%);
+ overflow:hidden;font-size:clamp(12px,1vw,17px)
+}
+.dark #flowScene{--surface:11,11,11;--tone:#88c8ff;background:radial-gradient(ellipse at center,#14202c,var(--bg) 72%)}
+#flowSky,#flowFrame{position:absolute;inset:0;background-size:100% 100%;pointer-events:none}
+#flowFrame{display:grid;place-items:center}
+#flowFrame :is(#dxLive,#nbLive){position:static;width:min(100vh,65vw);height:min(100vh,65vw);object-fit:contain}
+html:not(.dark) :is(#dxLive,#nbLive){filter:url(#flowInk)}
+html:not(.dark) :is(.dxScene .scene,#nb.rendering .scene){background:#f1f3f5}
+html:not(.dark) #nb.rendering .scene :is(.eyebrow,h2,.scenebottom span){color:var(--ink)}
+#flowScene .flowPanel{position:absolute;top:var(--pad);width:var(--edge);max-height:calc(100% - var(--pad)*3 - 44px);overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere;line-height:1.45;scrollbar-color:var(--line) transparent;text-shadow:0 1px 5px var(--bg)}
+#flowData{left:var(--pad)}
+#flowCycle{right:var(--pad)}
+.flowKicker{display:flex;align-items:center;justify-content:space-between;color:var(--tone);font-size:.87em;text-transform:uppercase;letter-spacing:.08em;font-weight:800}
+#flowScene h2{margin:.3em 0;font:400 1.65em/1.2 var(--display);letter-spacing:0;text-transform:uppercase}
+#flowPercent{font-size:1.1em}
+#flowMode,#flowTime,#flowStats small{color:var(--muted);font-size:.94em}
+#flowMeter{height:5px;border-radius:4px;background:var(--line);margin:1em 0 .45em}
+#flowMeter>div{height:100%;border-radius:4px;background:var(--tone)}
+#flowSteps,#flowStats{margin-top:1.3em}
+#flowSteps .step{gap:.65em;font-size:1em;line-height:1.35;min-height:2.7em;padding:.35em 0}
+#flowSteps .step>span{width:1.7em;height:1.7em}
+#flowSteps .live{color:var(--tone)}
+#flowState{margin-top:1.1em;color:var(--tone);font-weight:750}
+.flowRow{display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);gap:.5em;line-height:1.75}
+.flowRow b{color:var(--ink);text-align:right}
+.flowRow:nth-child(-n+2){font-weight:800;color:var(--ink)}
+.flowRow:nth-child(-n+2) b{font-size:1.35em;color:var(--tone)}
+#flowStats small{display:block;font-size:.86em;margin-top:1em}
+#flowActions{display:flex;align-items:center;justify-content:space-between;position:absolute;bottom:var(--pad);left:var(--pad);right:var(--pad);gap:10px}
+#flowActions button,#flowExpand{min-height:38px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 1em}
+#flowActions button:hover,#flowExpand:hover{background:var(--soft)}
+#flowActions #flowTheme{margin-right:auto;min-width:38px;padding:0}
+#flowActions #flowStop{color:var(--red)}
+#flowStop:before{content:'';background:currentColor;width:.7em;height:.7em;border-radius:2px}
+#flowExit kbd{font:inherit;color:var(--muted);font-size:.84em;border:1px solid var(--line);padding:.04em .4em;border-radius:4px}
+#flowExpand{position:absolute;top:12px;right:14px;z-index:5;font-size:12px;min-height:32px}
+#flowScene[hidden],#flowExpand[hidden]{display:none}
+body.flowOpen #saveWarning:not([hidden]){position:fixed;z-index:99;inset:auto 10% 12%;background:var(--bg)}
+@media(max-aspect-ratio:3/2),(max-width:1000px){
+ #flowScene .flowPanel{background:rgba(var(--surface),.87);border-radius:14px;padding:12px}
+ #flowScene{--edge:min(37vw,222px);--pad:12px}
+}
+@media(max-width:680px){
+ #flowScene{--edge:calc(50vw - 15px);--pad:9px;font-size:11px}
+ #flowScene .flowPanel{max-height:48%;padding:7px}
+ #flowScene h2{font-size:1.3em}
+ #flowFrame{top:39%;bottom:4%}
+ #flowFrame :is(#dxLive,#nbLive){width:min(46vh,100vw);height:min(46vh,100vw)}
+ #flowSteps,#flowStats{margin-top:.7em}
+ #flowExit kbd{display:none}
+ #flowActions button{padding:0 .7em}
+ .flowRow{line-height:1.45}
+ #flowSteps .step{min-height:2em;padding:.2em 0}
+ #flowSteps .step>span{display:none}
+ #flowState{margin-top:.7em}
+ #flowStats small{margin-top:.5em}
+}

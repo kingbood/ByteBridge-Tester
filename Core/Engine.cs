@@ -273,6 +273,13 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 warming=false;
                 report.Results["dxWarmupSec"]=GpuTiming.MeasurementOffset(elapsed);
                 report.Results["dxWarmupReady"]=governor!.Ready?1:0;
+                // Include previous warm-up observations after a restart. No
+                // warm-up utilization or frames contribute to stress evidence.
+                var readings=report.Samples.Where(s=>s.Phase=="gpuWarmup"&&s.Load is >=0 and <=100).ToArray();
+                if(readings.Length>0){
+                    report.Results["dxCalLoad"]=Math.Round(readings.Average(s=>s.Load!.Value),2);
+                    report.Results["dxCalReady"]=governor.Ready?1:0;
+                }
             }
             renderStart??=timed?baseStart+GpuTiming.Warmup(report):t;
             if(renderEnd==null)report.Results["renderWallSec"]=Math.Max(0,t-renderStart.Value);

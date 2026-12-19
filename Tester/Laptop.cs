@@ -150,7 +150,7 @@ sealed partial class MainForm {
                 disk=b.Plans.Length==6?"both":b.Plans[1].Kind,manual=b.Manual,archive=b.History};
         }catch{return null;}
     }
-    async Task<string> ProbeNotebookDevice(string? pin,CancellationToken cancel,int selected=0,Plan? disk=null,bool paired=false,int width=640){
+    async Task<string> ProbeNotebookDevice(string? pin,CancellationToken cancel,int selected=0,Plan? disk=null,bool paired=false,int width=640,int? bufferMiB=null){
         using var p=new System.Diagnostics.Process{StartInfo=new(Environment.ProcessPath!,"--worker"){
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
             StandardInputEncoding=new System.Text.UTF8Encoding(false),StandardOutputEncoding=System.Text.Encoding.UTF8
@@ -188,6 +188,8 @@ sealed partial class MainForm {
                         if(key?.Length!=64||blocks?.Length!=3||pin!=null&&pin!=key)throw new InvalidDataException();
                         await p.WaitForExitAsync(cancel).WaitAsync(TimeSpan.FromSeconds(8),cancel);
                         if(p.ExitCode!=0)throw new InvalidDataException();
+                        if(!paired&&width>640)
+                            m.GetProperty("memoryPlan").Deserialize<GpuMemoryBudget.Allocation>(Wire.Opt).CheckFit(bufferMiB);
                         notebookGpuKey=key;
                         int cpuStop=m.GetProperty("cpuStop").GetInt32(),gpuStop=m.GetProperty("gpuStop").GetInt32();
                         Send(new{type="gpuModes",cpuStop,gpuStop,peakGpu=m.GetProperty("peakGpu").GetDouble(),pairIssue=m.TryGetProperty("pairIssue",out var issue)?issue.GetString():null,cpuSource=m.GetProperty("cpuSource").GetString(),peakCpu=m.GetProperty("peakCpu").GetDouble(),name=m.GetProperty("name").GetString(),blocks});
@@ -253,7 +255,10 @@ sealed partial class MainForm {
             if(notebookGpuKey==null)throw new Stop("Проверьте режим нагрузки GPU.");
             bool paired=!resume&&request.TryGetProperty("paired",out var pairFlag)&&pairFlag.ValueKind==JsonValueKind.True;
             Send(new{type="cpuProbe"});
-            try{await ProbeNotebookDevice(notebookGpuKey,cancel.Token,plans[^1].GpuMode,width:plans[^1].RenderWidth);}
+            bool restartStage=request.TryGetProperty("restartStage",out var reset)&&reset.ValueKind==JsonValueKind.True;
+            var savedGpu=!restartStage&&prior?.Current==plans[^1]?StageCheckpoint(prior):null;
+            int? buffer=savedGpu!=null&&savedGpu.Values.TryGetValue("vramBufferMiB",out var sizeMiB)?checked((int)sizeMiB):null;
+            try{await ProbeNotebookDevice(notebookGpuKey,cancel.Token,plans[^1].GpuMode,width:plans[^1].RenderWidth,bufferMiB:buffer);}
             catch(MissingCpuTemperature e) when(!cancel.IsCancellationRequested){
                 prompted=true;SensorHelp(e.Pawn,e.Sensor,e.Firmware);
                 return;
@@ -295,7 +300,6 @@ sealed partial class MainForm {
             // Commit the envelope before starting even the first (board) worker.
             if(OfflineProgress&&!ProgressStore.Write(Scope("laptop"),cycle.Capture(manual)))
                 Send(new{type="saveWarning"});
-            bool restartStage=request.TryGetProperty("restartStage",out var reset)&&reset.ValueKind==JsonValueKind.True;
             while(!cycle.Complete){
                 int i=cycle.Next;
                 var plan=plans[i];

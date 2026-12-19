@@ -92,6 +92,7 @@
  const fields={charger:'Зарядка',screen:'Экран',keyboard:'Клавиши',touchpad:'Тачпад',camera:'Камера',mic:'Микрофон',speakers:'Динамики',ports:'Разъёмы',wifi:'Wi-Fi',bluetooth:'Bluetooth',hinges:'Петли'}
  for(const [k,v] of Object.entries(fields))$('nbChecks').insertAdjacentHTML('beforeend',`<label><span>${v}</span><select id="nb-${k}" aria-label="${v}"><option value="unknown">Не проверено</option><option value="ok">Работает</option><option value="issue">Есть проблема</option></select></label>`)
  const status=t=>setText('nbStatus',t)
+ let graphicsName=''
  const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
  const progress=n=>{
   setText('nbPercent',n+'%');$('nbBar').style.width=n+'%'
@@ -102,6 +103,7 @@
   const measured=secondsFor(sequence[i]),limit=measured+warmup,sec=Math.min(t,limit)
   setText('nbElapsed',clock(sec))
   progress(Math.min(99,Math.floor((i+Math.max(0,sec-warmup)/measured)*100/sequence.length)))
+  FlowHUD.tick()
   status(preparing?'Прогрев 3D · до 1 мин':names[sequence[i]]+' · '+clock(sec)+' / '+clock(limit))
  })
  let restSeconds=120,resumeIndex=0,resumeAt=0,resumeMode=0
@@ -197,6 +199,7 @@
  function modes(m){
   scanning=false
   $('nbRefresh').textContent='Проверить датчики ещё раз'
+  graphicsName=m.name||''
   const errors=m.blocks||[]
   const groups=new Map()
   for(const [index,opt] of Array.from($('nbMode').options).entries()){
@@ -528,6 +531,7 @@
       panel.classList.add('rendering')
       setText('nbPhase',preparing?'Прогрев 3D · вне зачёта':'DirectX 11 · сверка кадров')
      }
+     FlowHUD.frame($('nbLive'))
     }
     break
    case 'laptopStep':
@@ -549,6 +553,7 @@
     else if(m.sample.phase==='render')setText('nbPhase',Number.isFinite(m.sceneFps)?'DirectX 11 · '+Math.round(m.sceneFps)+' FPS':'DirectX 11 · сверка кадров')
     else {hideFrame();setText('nbPhase','Измерение показателей')}
     if(running)stageClock.sync(m.sample.sec)
+    if(running&&sequence[i]==='gpu')FlowHUD.sample($('nbLive'),m.sample,m.counters||{sceneFps:m.sceneFps},+$('nbSize').value,graphicsName)
     setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');break
    case 'laptopStage':
     hideFrame()

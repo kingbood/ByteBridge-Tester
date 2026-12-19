@@ -156,7 +156,9 @@ public unsafe sealed partial class OpenCl : IDisposable {
     public uint AddressRounds {get;private set;}
     public uint WalkingRounds {get;private set;}
     public string? MemoryFailure {get;private set;}
-    public OpenCl(Card card,int maxMiB=256,Action? checkMemory=null) {
+    public static int PageLimit(long bytes,bool shared) =>
+        (int)Math.Clamp((shared?bytes/2:bytes/5*4)/Size,0,(shared?256:GpuMemoryBudget.MaxMiB)/GpuMemoryBudget.SegmentMiB);
+    public OpenCl(Card card,int maxMiB=256,Action? checkMemory=null,Action<int>? probe=null) {
         nint id=card.Id;
         int code;
         try {
@@ -178,13 +180,24 @@ public unsafe sealed partial class OpenCl : IDisposable {
             table=clCreateBuffer(ctx,1,1024,null,&code); Check(code);
             // Separate allocations keep dispatches short on older GPUs. The
             // global word index spans the entire allocation, not each page.
-            int budget=Math.Min(maxMiB,card.Shared?256:GpuMemoryBudget.MaxMiB);
-            int count=(int)Math.Min((card.Shared?card.Bytes/2:card.Bytes/5*4)/Size,budget/GpuMemoryBudget.SegmentMiB);
+            int budget=Math.Min(maxMiB,probe==null?GpuMemoryBudget.DefaultMaxMiB:GpuMemoryBudget.MaxMiB);
+            int count=Math.Min(PageLimit(card.Bytes,card.Shared),budget/GpuMemoryBudget.SegmentMiB);
             if(count*GpuMemoryBudget.SegmentMiB<GpuMemoryBudget.MinMiB) throw new Stop("Недостаточно доступной видеопамяти.");
             hostReads=new uint[count];
+            probe?.Invoke(0);
             for(int p=0;p<count;p++) {
                 checkMemory?.Invoke();
                 nint buffer=clCreateBuffer(ctx,1,Size,null,&code); Check(code); pages.Add(buffer);
+                if(probe!=null) {
+                    // clCreateBuffer may defer allocation until first use. Fill
+                    // each page with absolute indices, in place, with no host copy.
+                    // This is a placement probe, not a verified test round.
+                    Arg(mem,0,buffer);Arg(mem,1,8u);Arg(mem,2,(uint)p*Words);
+                    Arg(mem,3,0u);Arg(mem,4,errors);Arg(mem,5,VramEvidence.Stride);
+                    Run(mem,Words);
+                    Check(clFinish(queue));
+                    probe(MiB);
+                }
             }
             checkMemory?.Invoke();
         } catch { Dispose(); throw; }

@@ -13,7 +13,7 @@ public sealed record TestProgress(Plan Plan,string Device,DateTimeOffset Started
     public bool WithinWindow(){
         double warmup=Values.GetValueOrDefault("dxWarmupSec");
         if(!(Seconds>0)||!GpuTiming.ValidWarmup(warmup)||!Plan.Valid()||Plan.DxProbe)return false;
-        if(warmup>0&&(Plan.Kind!="gpu"||Seconds<Plan.Seconds*.3+warmup-.005))return false;
+        if(warmup>0&&(Plan.Kind!="gpu"||Seconds<Plan.Seconds*.3+warmup-.010))return false;
         return Seconds<=LastPoint(Plan,warmup);
     }
     public bool Fresh(DateTimeOffset now)=>Written>=Started&&now>=Written&&now-Written<TimeSpan.FromHours(24)&&now-Started<TimeSpan.FromDays(2);

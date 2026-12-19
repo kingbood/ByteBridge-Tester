@@ -46,6 +46,12 @@ static class GpuLoadTests {
         Check(batch.DrawBudget(true)==0,"slow draw resets work");
         batch.Observe(At(1,20) with{Temp=72},80);
         Check(batch.DrawBudget(true)==0,"thermal backoff stops extra draws");
+        var saturated=Read(3,At(0,100,"gpuWarmup"),At(1,99),At(2,100),At(3,98),
+            At(4,100),At(5,99),At(6,100),At(10,100),At(11,99),At(12,99,"idle"),At(13,100));
+        Check(saturated.Results["dx99Sec"]==4&&saturated.Results["dx99LongestSec"]==2,
+            "99% requires both endpoints and never bridges a gap, restart, low reading or warmup");
+        var peakOnly=Read(2,At(0,0),At(1,100),At(2,0));
+        Check(peakOnly.Results["dx99Sec"]==0&&peakOnly.Results["dx99LongestSec"]==0,"isolated 100% sample");
         var scene=Read(2);
         foreach(double t in new[]{0d,59.99,60,179.5,180,600.01})
             GpuLoadEvidence.RecordPair(scene,t,600);

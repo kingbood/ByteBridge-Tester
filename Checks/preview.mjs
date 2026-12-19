@@ -11,7 +11,7 @@ notebook.slice(notebook.indexOf("case 'previewFrame':"),notebook.indexOf("case '
 let acks=0,closes=0,frames=0
 const target=()=>({hidden:true,width:0,height:0,getContext:()=>({clearRect(){},drawImage(){frames++}})})
 const canvases={dxLive:target(),nbLive:target()}
-const globals={window:{},document:{hidden:false,body:{classList:{contains:()=>true}}},Blob,atob,send:(m)=>{assert.equal(m,'previewRead');acks++},createImageBitmap:async b=>({height:160,width:160,close(){closes++}}),state:"running",laptop:false,preparing:false,running:true,i:0,sequence:["gpu"],panel:{classList:{add(){}}},setText(){},$:id=>canvases[id]}
+const globals={FlowHUD:{frame(){},clear(){}},window:{},document:{hidden:false,body:{classList:{contains:()=>true}}},Blob,atob,send:(m)=>{assert.equal(m,'previewRead');acks++},createImageBitmap:async b=>({height:160,width:160,close(){closes++}}),state:"running",laptop:false,preparing:false,running:true,i:0,sequence:["gpu"],panel:{classList:{add(){}}},setText(){},$:id=>canvases[id]}
 vm.createContext(globals)
 vm.runInContext(script,globals)
 for (const name of ["dxLive","nbLive"]) {

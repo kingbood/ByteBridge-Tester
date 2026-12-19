@@ -16,6 +16,7 @@ static class GpuTimingTests {
         Require(!(point with{Seconds=929.39}).WithinWindow(),"mandatory replay of last 90 seconds");
         Require(!(point with{Seconds=370}).WithinWindow(),"warm-up cannot exceed active time");
         Require((point with{Seconds=370,Values=new(){["dxWarmupSec"]=10}}).WithinWindow(),"checkpoint mid warm-up");
+        Require((point with{Seconds=419.371}).WithinWindow()&&!(point with{Seconds=419.369}).WithinWindow(),"ceil-to-centisecond transition only");
         Require(!(point with{Values=new(){["dxWarmupSec"]=60.01}}).WithinWindow(),"max extension");
         Require(!(point with{Values=new()}).WithinWindow(),"no extension for legacy runs");
         Require(GpuTiming.Maximum(plan)==1260&&GpuTiming.Maximum(new("cpu",900))==900,"watchdog cap");

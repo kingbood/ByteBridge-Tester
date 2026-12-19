@@ -10,7 +10,7 @@ namespace ByteBridge;
 internal sealed partial class Worker(Report r) {
     static readonly StreamWriter Output=new(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
     static readonly StreamReader Input=new(Console.OpenStandardInput(),Encoding.UTF8);
-    static void Send(object packet)=>Output.WriteLine(Wire.Json(packet));
+    static void Send(object packet){lock(Output)Output.WriteLine(Wire.Json(packet));}
     static int Pick(string[] names) {
         if(names.Length==0) throw new Stop("Нет совместимых устройств этой категории.");
         if(names.Length==1) return 0;

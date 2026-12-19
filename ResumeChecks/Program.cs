@@ -8,6 +8,7 @@ static IEnumerable<PagesJob> Drafts(string seed){
         yield return kind=="laptop"?PagesJob.LaptopJob(id,secret):PagesJob.Parse("bytebridge://pages/"+kind+"/"+id+"/"+secret)!;
     }
 }
+if(args.Length==0)MainForm.CheckTransition();
 if(args.Length==1){
     var server=ProgressStore.ServerRecords<ServerFixture>(v=>"seller/online-"+v.Job).Single(v=>v.Job==args[0]);
     if(server.SigningKey!=Wire.Hash(args[0]))throw new InvalidDataException();

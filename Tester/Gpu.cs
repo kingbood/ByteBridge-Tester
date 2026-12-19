@@ -104,7 +104,8 @@ internal sealed partial class Worker {
             }
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
-            using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid){Present=Preview};
+            using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid){Present=Preview,
+                PreviewSize=initial.TotalMiB>4608&&initial.AvailableMiB>1536&&r.Plan.Width>640?640:320};
             if(!pci.Success){
                 r.Field("PCI ID",dx.PciId);
                 if(dx.PciId!=null)r.Field("Источник PCI ID","Windows DXGI");
@@ -158,6 +159,9 @@ internal sealed partial class Worker {
                 GpuMemoryBudget.Observe(r,memory.AvailableMiB,memory.CommitMiB);
                 CheckSpace();
             }
+            GpuMemoryBudget.Allocation Estimate(SystemMemory now,double? room) =>
+                GpuMemoryBudget.PlanAllocation(now.AvailableMiB,now.CommitMiB,room,
+                    shared,mib,card.Bytes);
             if(probe){
                 // Preview never draws. Only the explicit paired request can run the short probe.
                 var cpuReport=new Report(Laptop.Plans(1,"ssd")[^3]);
@@ -187,6 +191,11 @@ internal sealed partial class Worker {
                     readings.Add(Read());
                     Observe(readings[^1],true);
                 }
+                // No GPU workloads during inventory. Check the chosen resolution
+                // before a laptop spends hours testing the earlier components.
+                // Re-evaluate the live budget on actual GPU start.
+                GpuMemoryBudget.Allocation? memoryPlan=preflight&&!paired&&r.Plan.Width>640?
+                    Estimate(SystemMemory.Read(),Free()):null;
                 if(paired){
                     RenderControl.CheckStart(1,readings[^1],limits.Core,limits);
                     // At most 40 frame pairs, one CPU thread for <= 20 ms per 250 ms.
@@ -218,7 +227,7 @@ internal sealed partial class Worker {
                     }
                     if(pulses<10)throw new Stop("Недостаточно кадров для совместной пробы.");
                 }
-                Send(new{type="gpuModes",cpuSource=processor?.Source,pairIssue,
+                Send(new{type="gpuModes",memoryPlan,cpuSource=processor?.Source,pairIssue,
                     cpuStop=NotebookGuard.PairCpu(processor?.CoolingTarget,processor?.HasMargin==true),
                     gpuStop=NotebookGuard.PairGpu(limits),peakCpu,peakGpu,key=GpuSelection.Key(card),name=card.Name,
                     blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
@@ -257,22 +266,61 @@ internal sealed partial class Worker {
                 }finally{r.Elapsed=clock.Elapsed.TotalSeconds;}
                 return;
             }
+            Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,bios}));
+            // Server attachment can wait on a network round trip. Always take
+            // the allocation snapshot afterwards. Release temporary inventory
+            // data before retrying a tight estimate, not during the timed run.
             var current=SystemMemory.Read();
             var free=Free();
+            var budget=Estimate(current,free);
+            if(budget.Size<budget.Required||budget.Probe){
+                GC.Collect(GC.MaxGeneration,GCCollectionMode.Forced,true,true);
+                Power();
+                limits.Check(Read(),true);
+                current=SystemMemory.Read();
+                free=Free();
+                budget=Estimate(current,free);
+            }
+            if(budget.Required>0)r.Results["vramRequiredMiB"]=budget.Required;
+            if(budget.Required>GpuMemoryBudget.MaxMiB)
+                r.Miss("Для оценки нужно больше 16 ГиБ тестового буфера. Доступна частичная проверка.");
+            else if(!shared&&budget.Required==0)
+                r.Miss("Доля проверенной видеопамяти неизвестна. Доступна частичная проверка.");
             r.Results["ramAfterDxMiB"]=current.AvailableMiB;
             r.Results["commitAfterDxMiB"]=current.CommitMiB;
             if(free.HasValue)r.Results["videoBudgetMiB"]=Math.Round(free.Value,1);
-            var budget=GpuMemoryBudget.StressBudget(Math.Min(initial.AvailableMiB,current.AvailableMiB),
-                Math.Min(initial.CommitMiB,current.CommitMiB),free,shared);
-            Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,bios}));
             if(r.Resume!=null&&(
                r.Resume.Values.TryGetValue("gpuShared",out double wasShared)&&wasShared!=(shared?1:0)||
                r.Resume.Values.TryGetValue("vramTotalMiB",out double before)&&before!=mib))
                 throw new Stop("Параметры задания не совпали. Изменились сведения о памяти GPU. Начните новый тест.");
-            int requested=r.Resume==null?budget.Size:(int)r.Resume.Values["vramBufferMiB"];
-            if(requested>budget.Size)throw new Stop($"Недостаточно свободной памяти. Для продолжения нужен прежний буфер VRAM {requested} МиБ. "+
-                $"Сейчас доступно для теста {budget.Size} МиБ. Закройте браузер и графические приложения и попробуйте продолжить снова.");
-            using var workload=new OpenCl(card with {Shared=shared},requested,DuringAllocation);
+            int? prior=r.Resume==null?null:checked((int)r.Resume.Values["vramBufferMiB"]);
+            if(prior!=null||!r.Plan.Combined&&!r.Plan.Scenario)budget.CheckFit(prior);
+            int requested=prior??budget.Size;
+            r.Results["vramPlannedMiB"]=requested;
+            // A restored buffer keeps its size and still must fit safely today.
+            bool measure=budget.Probe&&requested>GpuMemoryBudget.StressBudget(
+                current.AvailableMiB,current.CommitMiB,free,shared).Size;
+            var poll=System.Diagnostics.Stopwatch.StartNew();
+            Sample? previous=null;
+            void ObservePage(int touched) {
+                r.Results["vramProbeMiB"]=touched;
+                Power();
+                if(previous!=null&&poll.ElapsedMilliseconds>=1500)
+                    throw new Stop("Нет свежей температуры при выделении видеопамяти.",protection:true);
+                if(previous==null||poll.ElapsedMilliseconds>=250||touched==requested){
+                    var reading=Read();
+                    limits.Check(reading,true);
+                    if(previous!=null)limits.CheckRise(previous,reading);
+                    if(poll.ElapsedMilliseconds>=1500&&previous!=null)
+                        throw new Stop("Нет свежей температуры при выделении видеопамяти.",protection:true);
+                    previous=reading;
+                    poll.Restart();
+                }
+                var space=SystemMemory.Read();
+                GpuMemoryBudget.Observe(r,space.AvailableMiB,space.CommitMiB);
+                GpuMemoryBudget.CheckProbe(touched,requested,space.AvailableMiB,space.CommitMiB,Free());
+            }
+            using var workload=new OpenCl(card with {Shared=shared},requested,DuringAllocation,measure?ObservePage:null);
             var allocated=SystemMemory.Read();
             r.Results["ramAfterClMiB"]=allocated.AvailableMiB;
             r.Results["commitAfterClMiB"]=allocated.CommitMiB;

@@ -89,6 +89,9 @@ public static class GpuLoadEvidence {
         values.Remove("dxProfileLongestSec");
         values.Remove("dxObservedSec");
         values.Remove("dxHighSec");
+        values.Remove("dx99Sec");
+        values.Remove("dx99LongestSec");
+        long maxLoadTime=0,maxLoadRun=0,maxLoadBest=0;
         values.Remove("dxTargetSec");
         values.Remove("dxLongestHighSec");
 
@@ -105,14 +108,14 @@ public static class GpuLoadEvidence {
             // Samples use millisecond timestamps. Subtract integer ticks so
             // that a gap of precisely two seconds is handled consistently.
             if(!double.IsFinite(sample.Sec)||sample.Sec<0||sample.Sec>plan.Seconds+warmup+3){
-                previous=-1;streak=run=0;
+                previous=-1;streak=run=maxLoadRun=0;
                 continue;
             }
             long now=(long)Math.Round(sample.Sec*1000,MidpointRounding.AwayFromZero);
             bool rewind=now<latest;
             latest=Math.Max(latest,now);
             if(rewind||sample.Phase!="render"||sample.Load is not (>=0 and <=100)) {
-                previous=-1;streak=run=0;
+                previous=-1;streak=run=maxLoadRun=0;
                 continue;
             }
             double load=sample.Load.Value;
@@ -122,6 +125,13 @@ public static class GpuLoadEvidence {
                 observed+=dt;
                 // Require both endpoints. Never interpolate a threshold
                 // crossing or bridge across missing/out-of-phase readings.
+                // Near saturation is useful for diagnosing the renderer, but
+                // is neither a pass requirement nor a substitute for one.
+                if(previousLoad>=99&&load>=99) {
+                    maxLoadTime+=dt;
+                    maxLoadRun+=dt;
+                    maxLoadBest=Math.Max(maxLoadBest,maxLoadRun);
+                } else maxLoadRun=0;
                 if(previousLoad>=90&&load>=90) {
                     busy+=dt;
                     streak+=dt;
@@ -133,7 +143,7 @@ public static class GpuLoadEvidence {
                     best=Math.Max(best,run);
                 } else run=0;
                 if(previousLoad>=low&&previousLoad<=high&&load>=low&&load<=high)target+=dt;
-            } else streak=run=0;
+            } else streak=run=maxLoadRun=0;
             previous=now;
             previousLoad=load;
         }
@@ -150,6 +160,8 @@ public static class GpuLoadEvidence {
         values["dxProfileLongestSec"]=Seconds(best);
         values["dxObservedSec"]=Seconds(observed);
         values["dxHighSec"]=Seconds(busy);
+        values["dx99Sec"]=Seconds(maxLoadTime);
+        values["dx99LongestSec"]=Seconds(maxLoadBest);
         values["dxTargetSec"]=Seconds(target);
         values["dxLongestHighSec"]=Seconds(longest);
         long duration=RenderControl.Schedule(plan.Seconds).Render*1000L;

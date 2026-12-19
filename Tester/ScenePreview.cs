@@ -8,22 +8,34 @@ internal sealed partial class Worker {
     MemoryStream? previewPng;
     char[]? previewLine;
 
-    unsafe void Preview(byte[] pixels) {
+    // A single private copy. If the encoder is busy, drop the preview,
+    // never a verified frame or sensor check. No queue of stale bitmaps.
+    byte[]? previewCopy;
+    Task? encoding;
+    void Preview(byte[] pixels) {
+        if(encoding is {IsCompleted:false})return;
         long now=Environment.TickCount64;
         if(now<nextPreviewMs)return;
         var memory=SystemMemory.Read();
         long free=Math.Min(memory.AvailableMiB,memory.CommitMiB);
-        bool small=memory.TotalMiB<=4608||free<1536;
-        nextPreviewMs=now+(free<512?500:small?250:0);
-        int size=small?160:320;
+        if(free<320)return;
+        int source=pixels.Length==640*640*4?640:320;
+        int size=free<512?160:free<1536?320:source;
+        nextPreviewMs=now+(size==160?500:size==320?125:80);
+        var copy=previewCopy??=new byte[pixels.Length];
+        if(size==source)Buffer.BlockCopy(pixels,0,copy,0,pixels.Length);
+        else {
+            var input=MemoryMarshal.Cast<byte,uint>(pixels.AsSpan());
+            var target=MemoryMarshal.Cast<byte,uint>(copy.AsSpan());
+            int ratio=source/size;
+            for(int y=0;y<size;y++)
+                for(int x=0;x<size;x++)target[y*size+x]=input[(y*source+x)*ratio];
+        }
+        encoding=Task.Run(()=>Encode(copy,size,now));
+    }
+    unsafe void Encode(byte[] pixels,int size,long now) {
         try {
             fixed(byte* ptr=pixels) {
-                if(small) {
-                    // Extract overwrites every pixel on the next verified pair.
-                    uint* rgba=(uint*)ptr;
-                    for(int y=0;y<160;y++)
-                        for(int x=0;x<160;x++)rgba[y*160+x]=rgba[y*640+x*2];
-                }
                 using var image=new Bitmap(size,size,size*4,PixelFormat.Format32bppArgb,(nint)ptr);
                 var stream=previewPng??=new MemoryStream();
                 stream.SetLength(0);
@@ -40,8 +52,10 @@ internal sealed partial class Worker {
             Convert.ToBase64CharArray(previewPng.GetBuffer(),0,bytes,previewLine,prefix.Length);
             previewLine[length-2]='"';
             previewLine[length-1]='}';
-            Output.WriteLine(previewLine,0,length);
-        } catch(ExternalException) {
+            if(Environment.TickCount64-now>500||!Monitor.TryEnter(Output))return;
+            try { Output.WriteLine(previewLine,0,length); }
+            finally { Monitor.Exit(Output); }
+        } catch(Exception e) when(e is ExternalException or IOException or ArgumentException or OutOfMemoryException) {
             // GDI+ encoding is optional. Do not lose the run on a preview failure.
             nextPreviewMs=now+5000;
         }

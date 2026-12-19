@@ -27,11 +27,22 @@ bool Tick(bool drain) {
     return tick.Empty;
 }
 
-while(Metric("dxWarmupDraws")==0){
+int previews=0;
+dx.PreviewSize=640;
+dx.Present=pixels=>{
+    Require(pixels.Length==640*640*4,"preview dimensions");
+    Require(pixels[3]==0&&pixels[(320*640+320)*4+3]==0,"clear background and hole");
+    Require(pixels[(320*640+520)*4+3]==255,"visible strand surface");
+    previews++;
+};
+while(Metric("dxCalPairs")==0){
     Require(timer.Elapsed<TimeSpan.FromSeconds(10),"warmup deadline");
     dx.Warmup(.5,false);
 }
 while(!dx.Warmup(.5,true)){}
+Require(previews>0&&Metric("dxWarmupDraws")>=3&&Metric("dxCalLatencyMs")>0&&Metric("dxFlowVersion")==1,
+    "missing Flow warmup, latency or checked preview");
+Console.WriteLine($"Flow warmup: {previews} checked previews without frame credit");
 Require(Metric("dxFrames")==0&&Metric("sceneFrames")==0&&Metric("dxStressDraws")==0&&Metric("dxPixels")==0,
     "warmup must not grant frame or measured draw credit");
 // Even an immediate switch to duty 1 must repay the last warm-up draw.

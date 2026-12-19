@@ -2,7 +2,7 @@ namespace ByteBridge;
 
 public static class GpuMemoryBudget {
     public const long StartMiB=512, ReserveMiB=384, StopMiB=256;
-    public const int SegmentMiB=16, MinMiB=32, MaxMiB=8192;
+    public const int SegmentMiB=16, MinMiB=32, DefaultMaxMiB=8192, MaxMiB=16384;
     public static void Check(long physicalMiB,long commitMiB,bool starting=false) {
         long minimum=starting?StartMiB:StopMiB;
         if(physicalMiB<=0||commitMiB<=0)
@@ -37,10 +37,72 @@ public static class GpuMemoryBudget {
         long lowRamCap=1024+4*Math.Max(0,physical-1024);
         long host=Math.Min(commit-ReserveMiB,Math.Min(3*(physical-ReserveMiB),lowRamCap));
         double video=Math.Min(available*.8,available-256);
-        double cap=Math.Min(MaxMiB,Math.Min(host,video));
+        double cap=Math.Min(DefaultMaxMiB,Math.Min(host,video));
         int size=(int)(cap/SegmentMiB)*SegmentMiB;
         if(size<=baseline.Size)return baseline;
-        return (size,cap==MaxMiB?5:cap==video?3:host==commit-ReserveMiB?2:1);
+        return (size,cap==DefaultMaxMiB?5:cap==video?3:host==commit-ReserveMiB?2:1);
+    }
+    public readonly record struct Allocation(int Size,int Reason,int Required,bool Probe) {
+        public void CheckFit(int? restoredMiB=null) {
+            // Keep historical checkpoint sizes and partial diagnostics for cards
+            // beyond the 32-bit OpenCL word-index range. Never assert full coverage.
+            if(restoredMiB is int prior) {
+                if(prior<MinMiB||prior>MaxMiB||prior%SegmentMiB!=0)
+                    throw new Stop("Параметры задания не совпали. Начните новый тест.");
+                if(prior>Size)throw new Stop($"Недостаточно свободной памяти. Для продолжения нужен прежний буфер VRAM {prior} МиБ. "+
+                    $"Сейчас доступно для теста {Size} МиБ. Закройте браузер и графические приложения и попробуйте продолжить снова.");
+                return;
+            }
+            if(Required>MaxMiB||Size>=Required)return;
+            string help=Reason switch {
+                3=>"Закройте игры и другие программы, использующие видеокарту.",
+                6=>"Драйвер OpenCL сообщает меньший объём. Сверьте характеристики и обновите драйвер.",
+                4=>"Проверьте драйвер видеокарты и доступность показаний памяти.",
+                _=>"Закройте браузер и лишние программы или перезагрузите компьютер."
+            };
+            throw new Stop($"Для оценки нужно проверить {Required} МиБ видеопамяти. Сейчас для теста доступно {Size} МиБ. {help} Повторите запуск.");
+        }
+    }
+
+    // Only the measured allocation path may go beyond StressBudget. The 16 GiB
+    // ceiling is exactly 2^32 words, the last index is UINT_MAX. A second sweep
+    // of the same pages is never counted towards the requested capacity.
+    public static Allocation PlanAllocation(long physical,long commit,double? free,bool shared,long? totalMiB,long openClBytes) {
+        var (size,reason)=StressBudget(physical,commit,free,shared);
+        int required=shared?128:totalMiB is >0 and <=1048576?
+            Math.Max(MinMiB,(int)((totalMiB.Value+31)/32)*SegmentMiB):0;
+        bool probe=false;
+        if(!shared&&required>size&&required<=MaxMiB&&physical>=StartMiB&&free is >=512) {
+            // Dedicated allocations need not be mirrored in physical system
+            // memory. Try the minimum qualifying size ONLY with measured writes,
+            // full commit backing, a known video budget and a live host reserve.
+            // A low-RAM computer remains capped at 1 GiB. Large cards retain
+            // the 3:1 guard and require sufficient RAM beyond that floor.
+            long host=Math.Max(1024,Math.Min(3*(physical-ReserveMiB),1024+4*Math.Max(0,physical-1024)));
+            double video=Math.Min(free.Value*.8,free.Value-256);
+            double cap=Math.Min(host,Math.Min(commit-ReserveMiB,video));
+            int target=(int)(Math.Min(cap,required)/SegmentMiB)*SegmentMiB;
+            if(target>size) {
+                size=target;
+                reason=cap==video?3:cap==commit-ReserveMiB?2:1;
+                probe=true;
+            }
+        }
+        int driver=OpenCl.PageLimit(openClBytes,shared)*SegmentMiB;
+        if(size>driver){size=driver;reason=6;}
+        return new(size,reason,required,probe);
+    }
+
+    // All probed pages remain allocated and are re-used for both memory stages.
+    // Charge fresh physical/commit readings before every write and after the
+    // final one. Refuse further growth under pressure, even with ample VRAM.
+    public static void CheckProbe(int touched,int target,long physical,long commit,double? video) {
+        Check(physical,commit);
+        int next=touched<target?SegmentMiB:0;
+        if(Math.Min(physical,commit)<ReserveMiB+next||commit-ReserveMiB<target-touched)
+            throw new Stop($"Нельзя безопасно выделить {target} МиБ для проверки видеопамяти. Закройте браузер и лишние программы и повторите запуск.");
+        if(video is not double available||!double.IsFinite(available)||available<256+next)
+            throw new Stop($"Для проверки {target} МиБ не хватает запаса видеопамяти. Закройте игры и графические программы и повторите запуск.");
     }
     public static int BufferMiB(long physicalMiB,long commitMiB,double? freeVramMiB,bool shared=false) =>
         Budget(physicalMiB,commitMiB,freeVramMiB,shared,true).Size;
@@ -64,11 +126,11 @@ public static class GpuMemoryBudget {
         // Leave at least half the reported space and 64 MiB free, whichever
         // is greater. UMA and unknown budgets use the small profile.
         double video=freeVramMiB is double v?Math.Min(v/2,v-64):256;
-        int cap=(int)(Math.Min(Math.Min(host,video),shared?256:MaxMiB)/SegmentMiB)*SegmentMiB;
+        int cap=(int)(Math.Min(Math.Min(host,video),shared?256:DefaultMaxMiB)/SegmentMiB)*SegmentMiB;
         if(cap<MinMiB)throw new Stop("Недостаточно памяти для минимального буфера GPU. Закройте другие программы и повторите проверку.");
         int reason=physicalMiB<=commitMiB?1:2;
         if(video<host)reason=freeVramMiB.HasValue?3:4;
-        if(Math.Min(video,host)>(shared?256:MaxMiB))reason=shared?4:5;
+        if(Math.Min(video,host)>(shared?256:DefaultMaxMiB))reason=shared?4:5;
         return (cap,reason);
     }
 }

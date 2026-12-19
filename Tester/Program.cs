@@ -182,6 +182,7 @@ sealed partial class MainForm : Form {
             var m=doc.RootElement;
             switch(m.GetProperty("action").GetString()) {
                 case "previewRead":previewPending=false;break;
+                case "flowFullscreen":ShowFlow(m.GetProperty("active").GetBoolean());break;
                 case "resumeChoice" when resumeChoice!=null:
                     resumeChoice.TrySetResult(m.GetProperty("index").GetInt32());break;
                 case "ready" when !initialized:
@@ -444,6 +445,7 @@ sealed partial class MainForm : Form {
                     // Never queue previews behind a slow or suspended WebView.
                     // Keep consuming worker output so checks and safety can run.
                     if(plan.Kind=="gpu"&&!previewPending&&!IsDisposed&&Visible&&WindowState!=FormWindowState.Minimized&&web.CoreWebView2!=null){
+                        flowAvailable=!plan.Combined&&!plan.DxProbe;
                         previewPending=true;
                         web.CoreWebView2.PostWebMessageAsJson(line);
                     }
@@ -460,6 +462,7 @@ sealed partial class MainForm : Form {
                     if(type=="pick")Send(new{type="laptopPick",names=message.GetProperty("names")});
                     if(type=="sample")Send(new{type="laptopSample",sample=message.GetProperty("sample"),
                         sceneFps=message.TryGetProperty("counters",out var counters)&&counters.TryGetProperty("sceneFps",out var fps)?fps:(JsonElement?)null,
+                        counters=plan.Kind=="gpu"&&counters.ValueKind==JsonValueKind.Object?counters:(JsonElement?)null,
                         dxWarmupSec=counters.ValueKind==JsonValueKind.Object&&counters.TryGetProperty("dxWarmupSec",out var warmup)?warmup:(JsonElement?)null});
                 }else Send(message);
                 if(type=="problem") return;
@@ -475,7 +478,7 @@ sealed partial class MainForm : Form {
             if(partial==null)throw;
             saved=JsonSerializer.SerializeToElement(partial,Wire.Opt);
             if(!laptop&&!plan.Scenario)Send(new{type="done",report=saved});
-        } finally {waiting=false; StopWorker();currentLog=null;}
+        } finally {waiting=false; StopWorker();currentLog=null;flowAvailable=false;RestoreWindow();}
         if(laptop)return;
         if(ServerProgress&&assignment!=null&&saved is {} report){
             if(report.GetProperty("state").GetString()=="incomplete"&&Pending(plan.Kind)!=null){

@@ -15,7 +15,9 @@ internal sealed unsafe partial class DirectXStress {
     int head,pending,drawCount=1;
     bool sampling,timerSet,streamStarted;
     uint drawScene;
-    bool preheating;
+    bool preheating,headroom;
+    FlowCalibration? flow;
+    double nextCalibrationPreview;
     double nextSample,pendingSeconds;
     bool budgetPause;
     // A slow comparison is not a reason to idle the GPU. Sample the full
@@ -37,6 +39,7 @@ internal sealed unsafe partial class DirectXStress {
 
     void BeginStream(){
         var v=report.Results;
+        flow=new FlowCalibration(report.Plan.SelectedMode);
         frame=previous=checked((uint)v.GetValueOrDefault("dxFrames"));
         window=v.GetValueOrDefault("sceneElapsed");
         activeSeconds=v.GetValueOrDefault("dxActiveSec");
@@ -67,7 +70,7 @@ internal sealed unsafe partial class DirectXStress {
 
     void Dispatch(int iterations,bool sample) {
         int slot=(head+pending)%2;
-        uint scene=sample?checked(frame+(comparison==null?1u:2u)):unchecked(0x40000000u+(++drawScene));
+        uint scene=sample&&!preheating?checked(frame+(comparison==null?1u:2u)):unchecked(0x40000000u+(++drawScene));
         var pair=new Pair(scene,slot,sample?0:drawCount,Stopwatch.GetTimestamp());
         if(sample) {
             SetScene(scene,iterations);
@@ -150,11 +153,13 @@ internal sealed unsafe partial class DirectXStress {
             var v=report.Results;
             string key=preheating?"dxWarmupDraws":"dxStressDraws";
             v[key]=v.GetValueOrDefault(key)+pair.Extra;
-            // Adjust only after the driver has confirmed a bounded batch.
-            // Two events may both complete while polling sensors. A tiny
-            // gap between their retirements is not proof of a fast GPU.
-            if(latency>.020)drawCount=1;
-            else if(latency<.006&&cost<.003)drawCount=Math.Min(8,drawCount+1);
+            // Driver-confirmed latency, never time between adjacent polls.
+            flow!.Observe(latency,headroom);
+            if(preheating){
+                v["dxCalIterations"]=flow.Iterations;
+                v["dxCalBatch"]=flow.Batch;
+                v["dxCalLatencyMs"]=Math.Round(flow.Milliseconds,3);
+            }
         }
     }
 
@@ -167,15 +172,24 @@ internal sealed unsafe partial class DirectXStress {
         }
         var result=comparison.GetAwaiter().GetResult();
         comparison=null;
-        cpuCheck+=result.Seconds;
-        report.Results["dxCpuCheckSec"]=Math.Round(cpuCheck,6);
+        if(!preheating){
+            cpuCheck+=result.Seconds;
+            report.Results["dxCpuCheckSec"]=Math.Round(cpuCheck,6);
+        }
         if(result.Result.Errors!=0)
             RecordFailure(report,cpuPair.Scene,result.Result,pixelsA,pixelsB,EvidenceRoot);
         CheckDevice();
         if(Present!=null&&elapsed3D.Elapsed.TotalSeconds>=nextPreview) {
-            fixed(uint* p=pixelsA)Extract((byte*)p,(uint)Width*4,preview??=new byte[320*320*4],Width,Height);
+            fixed(uint* p=pixelsA)Extract((byte*)p,(uint)Width*4,preview??=new byte[PreviewSize*PreviewSize*4],Width,Height);
             Present(preview!);
             nextPreview=elapsed3D.Elapsed.TotalSeconds+1d/15;
+        }
+        if(preheating){
+            // Preview the actual verified scene, without measured-frame,
+            // FPS, minute-bin or utilization credit.
+            var v=report.Results;
+            v["dxCalPairs"]=v.GetValueOrDefault("dxCalPairs")+1;
+            return true;
         }
         pairSeconds+=result.Seconds;
         report.Results["dxActiveSec"]=Math.Round(activeSeconds,6);
@@ -183,8 +197,8 @@ internal sealed unsafe partial class DirectXStress {
         return true;
     }
 
-    // One load-only event at a time during calibration. Never submit
-    // checked work here or count these draws in the measured window.
+    // Calibrate on isolated draws with periodic control pairs for display.
+    // Always drain both GPU and CPU before the timed window.
     internal bool Warmup(double duty,bool drain,bool allowBatch=false) {
         if(!streamStarted){
             if(drain)return true;
@@ -193,19 +207,25 @@ internal sealed unsafe partial class DirectXStress {
         }
         if(!preheating)throw new InvalidOperationException();
         double now=elapsed3D.Elapsed.TotalSeconds;
+        headroom=allowBatch&&!drain;
         budget.Advance(now,pending>0,duty);
         if(pending>0)PollGraphics();
-        if(drain&&pending==0){
+        PollComparison();
+        if(drain&&StreamEmpty){
             preheating=false;
             budget.RebaseClock();
-            previousTick=precedingEnd=0;
+            previousTick=precedingEnd=nextPreview=nextSample=pairSeconds=0;
             drawCount=1;
             elapsed3D.Restart();
             return true;
         }
-        if(!allowBatch)drawCount=1;
-        if(!drain&&pending==0&&budget.CanSubmit(0,false)&&elapsed3D.Elapsed.TotalSeconds-now<.05)
-            Dispatch(96,false);
+        drawCount=headroom?flow!.Batch:1;
+        if(!drain&&pending==0&&budget.CanSubmit(0,false)&&elapsed3D.Elapsed.TotalSeconds-now<.05){
+            bool previewPair=Present!=null&&comparison==null&&now>=nextCalibrationPreview&&
+                report.Results.GetValueOrDefault("dxWarmupDraws")>=3;
+            if(previewPair)nextCalibrationPreview=now+.25;
+            Dispatch(headroom?flow!.Iterations:96,previewPair);
+        }
         else Thread.Sleep(1);
         return false;
     }
@@ -229,6 +249,7 @@ internal sealed unsafe partial class DirectXStress {
             pendingSeconds+=span;
             v["dxPendingSec"]=Math.Round(pendingSeconds,6);
         }
+        headroom=overlap&&allowLoad&&!drain;
         budget.Advance(now,pending>0,drain?1:duty);
         if(pending>0)PollGraphics();
         if(PollComparison()){
@@ -244,7 +265,8 @@ internal sealed unsafe partial class DirectXStress {
         // With only 11–13 C of stable reserve, submit at most one
         // render instead of a second (heavier) readback pair. No batch
         // growth and no bypass of the wall-time budget or thermal cap.
-        if(!overlap||!allowLoad)drawCount=1;
+        drawCount=headroom?flow!.Batch:1;
+        if(headroom)iterations=Math.Max(iterations,flow!.Iterations);
         bool canSample=!sampling&&comparison==null&&(!overlap||now>=nextSample);
         bool workOnly=overlap&&!canSample;
         if(!drain && (canSample||workOnly) && budget.CanSubmit(pending,overlap)){
