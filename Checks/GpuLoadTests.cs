@@ -15,6 +15,18 @@ static class GpuLoadTests {
             return report;
         }
 
+        Check(GpuMemoryBudget.StressBudget(816,6627,1691.4,false).Size==1296,"GT 720M measured budget");
+        Check(GpuMemoryBudget.StressBudget(816,6627,null,false).Size<=256,"unknown VRAM stays conservative");
+        Check(GpuMemoryBudget.StressBudget(816,6627,1691.4,true).Size<=256,"UMA shares host memory");
+        Check(GpuMemoryBudget.StressBudget(816,512,1691.4,false).Size<=128,"commit headroom");
+        var batch=new RenderControl(2);
+        batch.Observe(At(0,20),80);
+        for(int i=0;i<80;i++)batch.PairCompleted(.01);
+        Check(batch.DrawBudget(true)==32,"bounded GPU work");
+        batch.PairCompleted(.15);
+        Check(batch.DrawBudget(true)==0,"slow draw resets work");
+        batch.Observe(At(1,20) with{Temp=72},80);
+        Check(batch.DrawBudget(true)==0,"thermal backoff stops extra draws");
         var scene=Read(2);
         foreach(double t in new[]{0d,59.99,60,179.5,180,600.01})
             GpuLoadEvidence.RecordPair(scene,t,600);
@@ -76,7 +88,7 @@ static class GpuLoadTests {
             report.Results["dxErrors"]=0;
             report.Finish("completed","В выполненных тестах ошибок не обнаружено.");
             Check(report.State==expected,"a completed run requires measured GPU load");
-            if(load==32)Check(report.Reason.Contains("стресс-тест"),"explain incomplete load evidence");
+            if(load==32)Check(report.Reason.Contains("Стресс-тест"),"explain incomplete load evidence");
         }
 
         foreach(var gap in new[]{At(2,null),At(2,double.NaN),At(2,double.PositiveInfinity),At(2,-1),

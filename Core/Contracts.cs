@@ -146,12 +146,10 @@ public class Report(Plan plan) {
         if(Plan.Kind=="cpu" && Results.GetValueOrDefault("cpuIntegerChecks")==0) Miss("Целочисленная сверка CPU");
         if(Plan.Kind=="ram" && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
         if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
-        if(state=="completed" && Plan.Kind=="gpu" && !Plan.DxProbe && !Plan.Combined && Plan.Valid()) {
-            double planned=RenderControl.Schedule(Plan.Seconds).Render;
-            if(!Results.TryGetValue("dxObservedSec",out var observed) || observed<planned*.9 ||
-               !Results.TryGetValue("dxTargetSec",out var target) || target<planned*.1) {
+        if(state=="completed" && Errors==0 && Plan.Kind=="gpu" && !Plan.DxProbe && !Plan.Combined && Plan.Valid()) {
+            if(!GpuLoadEvidence.ProfileReached(this)) {
                 state="incomplete";
-                reason="Целевая загрузка видеокарты не подтверждена. Проверка памяти и сверка кадров выполнены, но стресс-тест под заявленной нагрузкой не пройден.";
+                reason="Недостаточно данных о длительной нагрузке GPU. Стресс-тест не подтверждён. Проверьте график и температурные ограничения.";
                 Miss("Подтверждённая нагрузка GPU в выбранном диапазоне");
             }
         }

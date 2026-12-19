@@ -48,6 +48,11 @@ try{
     var cycle=new LaptopProgress(suite,"GPU",PagesJob.ForNotebookHistory(),"device",t.AddHours(-6).ToUnixTimeMilliseconds());
     foreach(var stage in suite.SkipLast(1)){
         var r=new Report(stage){Model="Fixture",Elapsed=stage.Seconds};
+        if(r.Plan.Kind=="gpu") {
+            var window=RenderControl.Schedule(r.Plan.Seconds);
+            for(int tick=0;tick<window.Render;tick++)
+                r.Samples.Add(new Sample(window.Vram+window.Compute+tick,"render",55,Load:92));
+        }
         r.Finish("completed","");
         if(!cycle.Accept(stage,System.Text.Json.JsonSerializer.SerializeToElement(r,Wire.Opt)))throw new InvalidDataException();
     }

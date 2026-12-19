@@ -70,6 +70,11 @@ foreach(int l in new[]{1,2})foreach(string disk in new[]{"ssd","hdd","both"}){
         int next=cycle.Next;
         Check(!cycle.Accept(step,JsonSerializer.SerializeToElement(attempt,Wire.Opt))&&cycle.Next==next,"incomplete never advances");
         var done=new Report(step){Model="Fixture",Elapsed=step.Seconds};
+        if(done.Plan.Kind=="gpu") {
+            var window=RenderControl.Schedule(done.Plan.Seconds);
+            for(int tick=0;tick<window.Render;tick++)
+                done.Samples.Add(new Sample(window.Vram+window.Compute+tick,"render",55,Load:92));
+        }
         done.Finish("completed","");
         Check(cycle.Accept(step,JsonSerializer.SerializeToElement(done,Wire.Opt)),"retry from failed stage");
     }

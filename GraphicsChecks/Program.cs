@@ -160,6 +160,11 @@ try{Guard.Check(new Sample(1,"render",80),80);}catch(Stop e){hotReport.Finish("i
 Check(hotReport.Severity=="critical","thermal shutdown");
 var warnReport=new Report(new Plan("gpu",1800));
 warnReport.Results["rateChangePct"]=-6;
+if(warnReport.Plan.Kind=="gpu") {
+    var window=RenderControl.Schedule(warnReport.Plan.Seconds);
+    for(int tick=0;tick<window.Render;tick++)
+        warnReport.Samples.Add(new Sample(window.Vram+window.Compute+tick,"render",55,Load:92));
+}
 warnReport.Samples.Add(new Sample(1770,"bench",65));
 warnReport.Finish("completed","ok");
 Check(warnReport.Severity=="warning"&&warnReport.Results["minute30"]==65,"nonfatal warning and minute 30");

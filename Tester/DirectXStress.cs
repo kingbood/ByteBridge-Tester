@@ -12,6 +12,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     readonly List<nint> resources=[];
     nint device,ctx,target,color,depth,constants,first,second;
     uint frame;
+    internal int ExtraDraws {get;set;}
     double activeSeconds;
     readonly Stopwatch elapsed3D=new();
     double window;
@@ -92,6 +93,10 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         // UpdateSubresource: one 16-byte constant buffer, identical for both renders.
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
             (ctx,constants,0,0,values,0,0);
+        // Keep the command stream busy between CPU checks. Every bounded
+        // batch ends with two independent copies and full pixel verification.
+        int extra=report.Plan.DxProbe?0:Math.Clamp(ExtraDraws,0,32);
+        for(int i=0;i<extra;i++)Render(0);
         Render(first);
         Render(second);
         ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx); // Flush
@@ -124,6 +129,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         } finally { Unmap(first); }
         double seconds=Math.Max(Stopwatch.GetElapsedTime(start).TotalSeconds,1e-6);
         activeSeconds+=seconds;
+        report.Results["dxStressDraws"]=report.Results.GetValueOrDefault("dxStressDraws")+extra;
         report.Results["dxFrames"]=frame;
         report.Results["dxPixels"]=(long)frame*Width*Height;
         report.Results["dxErrors"]=check.Errors;
@@ -143,7 +149,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         ((delegate* unmanaged[Stdcall]<nint,nint,float*,void>)Slot(ctx,50))(ctx,color,clear);
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,float,byte,void>)Slot(ctx,53))(ctx,depth,1,1,0);
         ((delegate* unmanaged[Stdcall]<nint,uint,uint,void>)Slot(ctx,13))(ctx,Vertices,0); // Draw
-        ((delegate* unmanaged[Stdcall]<nint,nint,nint,void>)Slot(ctx,47))(ctx,staging,target); // CopyResource
+        if(staging!=0)((delegate* unmanaged[Stdcall]<nint,nint,nint,void>)Slot(ctx,47))(ctx,staging,target); // CopyResource
     }
 
     Mapped Read(nint staging,long start) {

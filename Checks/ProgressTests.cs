@@ -85,6 +85,11 @@ static class ProgressTests {
                 boot.SelectMode(2);
             }
             var completed=new Report(plan){Model="Fixture",Elapsed=plan.Seconds};
+            if(completed.Plan.Kind=="gpu") {
+                var window=RenderControl.Schedule(completed.Plan.Seconds);
+                for(int tick=0;tick<window.Render;tick++)
+                    completed.Samples.Add(new Sample(window.Vram+window.Compute+tick,"render",55,Load:92));
+            }
             completed.Finish("completed","");
             Require(boot.Accept(plan,JsonSerializer.SerializeToElement(completed,Wire.Opt)));
             notebook=boot;

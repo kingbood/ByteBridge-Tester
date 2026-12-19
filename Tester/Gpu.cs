@@ -233,8 +233,8 @@ internal sealed partial class Worker {
             r.Results["ramAfterDxMiB"]=current.AvailableMiB;
             r.Results["commitAfterDxMiB"]=current.CommitMiB;
             if(free.HasValue)r.Results["videoBudgetMiB"]=Math.Round(free.Value,1);
-            var budget=GpuMemoryBudget.Budget(Math.Min(initial.AvailableMiB,current.AvailableMiB),
-                Math.Min(initial.CommitMiB,current.CommitMiB),free,card.Shared,false);
+            var budget=GpuMemoryBudget.StressBudget(Math.Min(initial.AvailableMiB,current.AvailableMiB),
+                Math.Min(initial.CommitMiB,current.CommitMiB),free,card.Shared);
             Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,bios}));
             int requested=r.Resume==null?budget.Size:(int)r.Resume.Values["vramBufferMiB"];
             if(requested>budget.Size)throw new Stop("Параметры задания не совпали. Освободите видеопамять.");
@@ -247,7 +247,7 @@ internal sealed partial class Worker {
                 r.Results.TryAdd("dxPulseCount",0);
                 r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
             }
-            Engine(limits).Gpu(workload,Read,limits.Core,dx.Step);
+            Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n);
         } finally {comp.Close();}
     }
 }

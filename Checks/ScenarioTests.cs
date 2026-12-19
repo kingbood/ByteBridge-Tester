@@ -39,6 +39,8 @@ static class ScenarioTests {
                     if(mode=="cancel")cancel.Cancel();
                     var r=new Report(mode=="wrong"?new Plan("mb",0):p);
                     if(mode=="sensor")r.Results["sensorLosses"]=1;
+                    if(p.Kind=="gpu" && mode=="complete")
+                        for(int t=540;t<1440;t++)r.Samples.Add(new Sample(t,"render",55,Load:75));
                     r.Finish(mode switch {"fault"=>"fault","power" or "incomplete"=>"incomplete",_=>"completed"},"fixture",mode=="critical");
                     return Task.FromResult(JsonSerializer.SerializeToElement(r,Wire.Opt));
                 },(index,seconds,token)=>{

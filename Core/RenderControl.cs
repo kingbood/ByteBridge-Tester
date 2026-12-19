@@ -96,7 +96,7 @@ public sealed class RenderControl {
         }
         if(Cooling){
             // Back off immediately, including when load is below the target.
-            Duty=Math.Min(Duty,Math.Clamp((margin-2)*.055,.08,.60));
+            if(margin<=12||rising)Duty=Math.Min(Duty,Math.Clamp((margin-2)*.055,.08,.60));
             if(rising)Duty=Math.Max(.08,Duty*.65);
             Iterations=96;
             lastAdjustment=s.Sec;
@@ -128,8 +128,18 @@ public sealed class RenderControl {
         slow=false;
     }
 
+    // Extra offscreen draws are never counted as verified frames. Grow only
+    // after a fast, verified pair and collapse immediately on a slow batch.
+    public int ExtraDraws {get;private set;}
+    public int DrawBudget(bool allowed) {
+        if(!allowed || mode==1 || !CanCreditSleep || Cooling || stalled)ExtraDraws=0;
+        return ExtraDraws;
+    }
     public bool PulseBlocked(double time)=>Cooling||stalled||time<blockUntil;
     public void PairCompleted(double seconds) {
+        if(seconds>=.075)ExtraDraws=0;
+        else if(seconds<.045 && mode>1 && CanCreditSleep && !Cooling)
+            ExtraDraws=Math.Min(32,ExtraDraws+1);
         if(seconds>=.035){
             slow=true;
             // Don't classify a fast GPU by its first (cold) frame.

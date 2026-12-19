@@ -179,7 +179,7 @@ public unsafe sealed partial class OpenCl : IDisposable {
             // Separate allocations keep dispatches short on older GPUs. The
             // global word index spans the entire allocation, not each page.
             int budget=Math.Min(maxMiB,card.Shared?256:GpuMemoryBudget.MaxMiB);
-            int count=(int)Math.Min(card.Bytes/2/Size,budget/GpuMemoryBudget.SegmentMiB);
+            int count=(int)Math.Min((card.Shared?card.Bytes/2:card.Bytes/5*4)/Size,budget/GpuMemoryBudget.SegmentMiB);
             if(count*GpuMemoryBudget.SegmentMiB<GpuMemoryBudget.MinMiB) throw new Stop("Недостаточно доступной видеопамяти.");
             hostReads=new uint[count];
             for(int p=0;p<count;p++) {

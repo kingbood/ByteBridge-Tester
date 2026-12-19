@@ -11,6 +11,18 @@ public static class GpuMemoryBudget {
             throw new Stop($"Недостаточно свободной памяти. ОЗУ: {physicalMiB} МиБ, запас выделения Windows: {commitMiB} МиБ. "+
                 $"Нужно не менее {minimum} МиБ. Закройте браузер и другие программы или перезагрузите компьютер, затем запустите проверку снова.");
     }
+    // Dedicated allocations live on the GPU. Keep commit backing and a
+    // separate host reserve, then check both budgets after each 16 MiB page.
+    public static (int Size,int Reason) StressBudget(long physical,long commit,double? free,bool shared) {
+        var baseline=Budget(physical,commit,free,shared,false);
+        if(shared || free is not double available || physical<StartMiB || available<512)return baseline;
+        long host=Math.Min(commit-ReserveMiB,3*(physical-ReserveMiB));
+        double video=Math.Min(available*.8,available-256);
+        double cap=Math.Min(MaxMiB,Math.Min(host,video));
+        int size=(int)(cap/SegmentMiB)*SegmentMiB;
+        if(size<=baseline.Size)return baseline;
+        return (size,cap==MaxMiB?5:cap==video?3:host==commit-ReserveMiB?2:1);
+    }
     public static int BufferMiB(long physicalMiB,long commitMiB,double? freeVramMiB,bool shared=false) =>
         Budget(physicalMiB,commitMiB,freeVramMiB,shared,true).Size;
     // The D3D device itself can consume some of the initial 512 MiB. Keep

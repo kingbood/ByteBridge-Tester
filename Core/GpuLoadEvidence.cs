@@ -47,9 +47,11 @@ public static class GpuLoadEvidence {
         }
     }
 
-    public static void Summarize(Report report) {
+    public static void Summarize(Report report) => Measure(report);
+    public static bool ProfileReached(Report report) => Measure(report);
+    static bool Measure(Report report) {
         var plan=report.Plan;
-        if(plan.Kind!="gpu"||plan.DxProbe||plan.Combined||!plan.Valid())return;
+        if(plan.Kind!="gpu"||plan.DxProbe||plan.Combined||!plan.Valid())return false;
         MinuteLoads(report);
         var (low,high)=plan.SelectedMode switch {
             1=>(40,60), 2=>(70,85), 3=>(90,report.Results.GetValueOrDefault("dxAdaptive")==1?100:95),
@@ -92,7 +94,7 @@ public static class GpuLoadEvidence {
                     streak+=dt;
                     longest=Math.Max(longest,streak);
                 } else streak=0;
-                if(previousLoad>=70&&load>=70) {
+                if(previousLoad>=low&&load>=low) {
                     adaptive+=dt;
                     run+=dt;
                     best=Math.Max(best,run);
@@ -104,7 +106,7 @@ public static class GpuLoadEvidence {
         }
         // No evidence is different from an observed interval at 0% load.
         // Truncate once, after summing, so 59.999 s never becomes 60 s.
-        if(observed==0)return;
+        if(observed==0)return false;
         static double Seconds(long ms)=>(ms/10)/100d;
         // Presence (including zero attempts) identifies automatic limited-sensor runs.
         if(plan.SelectedMode==2&&values.ContainsKey("dxPulseCount")){
@@ -115,6 +117,9 @@ public static class GpuLoadEvidence {
         values["dxHighSec"]=Seconds(busy);
         values["dxTargetSec"]=Seconds(target);
         values["dxLongestHighSec"]=Seconds(longest);
+        long duration=RenderControl.Schedule(plan.Seconds).Render*1000L;
+        return observed>=duration*.9 && observed<=duration+2000 &&
+            adaptive>=duration*.8 && best>=60000;
     }
 
     // The denominator is the full planned graphics window, even if the
