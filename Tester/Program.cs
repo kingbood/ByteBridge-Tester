@@ -438,6 +438,9 @@ sealed partial class MainForm : Form {
                 if(type=="pick") waiting=true;
                 if(type=="sample") {
                     loading=true;
+                    if(plan.Kind=="gpu"&&message.GetProperty("sample").TryGetProperty("temp",out var coreTemp)
+                        &&coreTemp.ValueKind==JsonValueKind.Number)
+                        GpuThermals.CheckSupervisor(coreTemp.GetDouble());
                     if(assignment!=null)bridge.Observe(assignment,message.GetProperty("sample"));
                 }
                 if(start.Elapsed.TotalSeconds>GpuTiming.Maximum(plan)+300) throw new Stop("Превышено время проверки.");

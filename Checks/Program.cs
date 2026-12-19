@@ -16,6 +16,8 @@ ContinuousTests.Run();
 ContinuousSimulationTests.Run();
 GpuLoadTests.Run();
 GpuTimingTests.Run();
+Boundary32.Run();
+SaturationTests.Run();
 FlowTests.Run();
 GraphicsBenchmarkTests.Run();
 BoardReportTests.Run();

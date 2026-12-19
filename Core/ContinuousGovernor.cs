@@ -2,7 +2,7 @@ namespace ByteBridge;
 
 // Two independent limits: the load loop requests work and the thermal
 // loop can veto it on every poll. Neither contributes to load evidence.
-public sealed class ContinuousGovernor(int mode) {
+public sealed class ContinuousGovernor(int mode,bool saturation=false) {
     readonly int target=mode==3?90:70;
     readonly double ceiling=mode==3?1:.90;
     double holdUntil,request=.18,loadTrend;
@@ -19,6 +19,8 @@ public sealed class ContinuousGovernor(int mode) {
     public bool RiseCut {get;private set;}
     public bool Ripple {get;private set;}
     public bool Gap {get;private set;}
+    public bool Recheck {get;private set;}
+    public bool ClockDrop {get;private set;}
     public bool Holding {get;private set;}
 
     // A cooler hotspot must never hide a simultaneous rise on another sensor.
@@ -70,11 +72,26 @@ public sealed class ContinuousGovernor(int mode) {
     public void Observe(Sample s,GpuThermals limits,bool limited) {
         limits.Check(s);
         RenderControl.CheckSensors(mode,s);
+        if(saturation){
+            if(mode is not (2 or 3)||s.Mhz is not (>0 and <=30000))
+                throw new Stop("Нет достоверной частоты ядра GPU. Нагрузка снята.",protection:true);
+            // A sudden clock collapse under load is a reason to back off.
+            // It is not proof of heat or a hardware fault.
+            ClockDrop=previous is { Load:>=90,Mhz:>0 } && s.Load>=90 &&
+                s.Mhz<previous.Mhz*.8;
+            limited|=ClockDrop;
+        }
         double margin=limits.Margin(s),now=s.Sec,dt=now-(previous?.Sec??now);
         Gap=dt>1.5||dt<=0||!double.IsFinite(dt);
         double step=Gap?0:Math.Min(1,dt);
         double rise=previous==null?0:Rise(s,previous);
         bool rapid=TrackRise(s,limits,rise,Gap||limited);
+        // In the local diagnostic, recheck a single far-from-limit
+        // change within 250 ms, without increasing the queue depth.
+        // Confirmed heat, a large rise, a missed poll, or any device
+        // limit preempts this on the very first reading.
+        Recheck=saturation&&margin>=14&&Watching&&!limited&&!Gap&&!rapid&&
+            !Holding&&baseline!=null&&now==peak!.Sec&&rise<8;
         // Near a stop threshold even a slow drift, without a sudden
         // rise, requires a controlled recovery. Never smooth the raw cap.
         if(margin>10||Gap)nearSince=double.NaN;
@@ -102,13 +119,18 @@ public sealed class ContinuousGovernor(int mode) {
         loadTrend=Gap||limited?load:loadTrend+(load-loadTrend)*(1-Math.Exp(-dt/2));
         if(!Cooling&&!Ripple){
             thermalCeiling=Math.Min(1,thermalCeiling+.065*step);
-            if(mode==2&&loadTrend>85&&load>85)
+            // A local saturation run can request the whole queue continuously,
+            // including on older boards. Never infer utilization from duty.
+            // Keep the raw sensor cap, delays on heat/driver flags and all
+            // preflight checks independent from the occupancy controller.
+            if(saturation)request=Math.Min(1,request+.04*step);
+            else if(mode==2&&loadTrend>85&&load>85)
                 request=Math.Max(.08,request-step*Math.Clamp((loadTrend-84)*.003,.005,.035));
             else if(load<(mode==3?100:85)&&loadTrend<(mode==3?100:82))
                 request=Math.Min(ceiling,request+step*(loadTrend<target ? .04 : mode==3&&margin>=14 ? .02 : .012));
         }
         Duty=Math.Min(Math.Min(request,thermalCeiling),cap);
-        if(Watching)Duty=Math.Min(Duty,transientCap);
+        if(Watching&&!Recheck)Duty=Math.Min(Duty,transientCap);
         // At 10°C reserve a stable, known temperature remains subject
         // to the raw cap and no overlap. New rises receive an additional
         // temporary cut. Never use a learned ripple below 11°C reserve.
@@ -116,8 +138,8 @@ public sealed class ContinuousGovernor(int mode) {
         Overlap=!Cooling&&margin>=11;
         Extra=Overlap&&!Ripple&&margin>=14;
         // Readiness gates only calibration, never credit for measured load.
-        var readyTarget=s.Phase=="gpuWarmup"?(mode==3?94:78):target;
-        stable=!Cooling&&!Ripple&&s.Load>=readyTarget?stable+1:0;
+        var readyTarget=saturation?99:s.Phase=="gpuWarmup"?(mode==3?94:78):target;
+        stable=!Cooling&&!Ripple&&s.Load>=readyTarget&&(!saturation||Duty==1)?stable+1:0;
         beforePrevious=Gap||limited ? null : previous;
         previous=s;
     }

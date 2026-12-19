@@ -34,6 +34,10 @@ public sealed class RunJournal : IDisposable {
     }
     public void Observe(JsonElement packet) {
         switch(packet.GetProperty("type").GetString()) {
+            case "gpuSelected" when recovery.Plan.Kind=="gpu"&&recovery.Samples.Count==0:
+                if(packet.TryGetProperty("mode",out var selected)&&selected.TryGetInt32(out int mode)&&mode is >=1 and <=3)
+                    recovery.SelectGpuLoad(mode);
+                break;
             case "identified":
                 recovery.Model=packet.GetProperty("model").GetString()??"";
                 recovery.Vendor=packet.GetProperty("vendor").GetString()??"";

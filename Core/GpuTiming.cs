@@ -12,6 +12,16 @@ public static class GpuTiming {
     // extends evidence past either actual observation.
     public static double MeasurementOffset(double elapsed)=>
         Math.Min(MaxWarmupSec,Math.Ceiling(elapsed*100)/100);
+    // At millisecond precision a late first reading or an early last
+    // reading must not round outward to a full, unobserved window.
+    internal static double RenderStamp(Report report,double at){
+        long start=report.Plan.Seconds*300L+(long)Math.Round(Warmup(report)*1000);
+        long end=start+report.Plan.Seconds*500L;
+        double stamp=Math.Round(at,3);
+        if(at>start/1000d&&stamp<=start/1000d)return (start+1)/1000d;
+        if(at<end/1000d&&stamp>=end/1000d)return (end-1)/1000d;
+        return stamp;
+    }
     public static bool ValidWarmup(double value)=>value is >=0 and <=MaxWarmupSec && Math.Round(value,2)==value;
     public static double Warmup(Report r) {
         double seconds=r.Results.GetValueOrDefault("dxWarmupSec");

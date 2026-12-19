@@ -1,0 +1,35 @@
+name: Flow 99 portable diagnostic
+on:
+  push:
+    branches: [feature/flow-99]
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - name: Compile isolated diagnostics and check software graphics on Windows
+        shell: pwsh
+        run: |
+          dotnet restore Tester --locked-mode
+          if ($LASTEXITCODE) {throw 'Restore failed'}
+          dotnet publish Tester -c Release --no-restore -o out/Flow99 -p:DebugType=None -p:PortableDiagnostics=true -p:Flow99Diagnostics=true
+          if ($LASTEXITCODE) {throw 'Publish failed'}
+          Copy-Item Licenses out/Flow99/Licenses -Recurse
+          node Checks/inspect-windows.cjs out/Flow99/ByteBridge.exe
+          if ($LASTEXITCODE) {throw 'Windows checks failed'}
+          Compress-Archive -Path out/Flow99 -DestinationPath out/ByteBridge-Flow99-win-x64.zip
+          Get-FileHash out/ByteBridge-Flow99-win-x64.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Flow99
+          path: out/ByteBridge-Flow99-win-x64.zip
+          retention-days: 7
+          if-no-files-found: error

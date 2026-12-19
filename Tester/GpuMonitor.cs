@@ -9,6 +9,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
     readonly DriverReasons driver=new(gpu);
     readonly HashSet<string> loadSources=[];
     public GpuLink? Link {get;init;}
+    public GpuCoreReadings? CrossCheck {get;init;}
     public bool Dedicated {get;init;}
 
     public Sample Read() {
@@ -28,6 +29,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         double? wddm=watch.Track("WDDM · GPU",windows.Temp);
         memory=ThermalWatch.Maximum(memory,watch.Track("NVML · VRAM",ml.MemoryTemperature()));
         watch.Complete();
+        CrossCheck?.Observe(core,nvC,wddm);
         var names=new List<string>();
         if(core.HasValue)names.Add("LibreHardwareMonitor");
         if(nvC.HasValue)names.Add("NVML");

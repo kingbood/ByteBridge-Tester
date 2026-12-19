@@ -9,10 +9,22 @@ public enum GpuPlatform { Unknown, Desktop, Mobile }
 public sealed class GpuThermals {
     public GpuPlatform Platform {get;}
     public int Core {get;}
+    public int RegulationC {get;}
+    public int? RestC {get;}
+    readonly int startLimit;
+    public bool Resting {get;private set;}
+    double pauseSince,pauseTemperature;
     public int Hotspot {get;}
     public int Memory {get;}
     public string Source {get;}
     public const int Reserve=5;
+    // Independent last line of defence in the parent. Never promote a
+    // lower board-specific limit to this absolute ceiling.
+    public const int EmergencyC=100;
+    public static void CheckSupervisor(double core) {
+        if(!double.IsFinite(core)||core>=EmergencyC)
+            throw new Stop($"Аварийная остановка GPU · температура ядра {core:0.#} °C, предел {EmergencyC} °C.",protection:true);
+    }
     public static GpuPlatform Detect(string name,int systemType,IEnumerable<int> chassis,bool battery) {
         var cases=chassis.Select(t=>t&127).ToArray();
         if(battery||systemType is 2 or 8||cases.Any(t=>t is 8 or 9 or 10 or 11 or 14 or 30 or 31 or 32)||
@@ -25,7 +37,9 @@ public sealed class GpuThermals {
     public static int? DeciC(uint raw)=>raw is >=400 and <=1450?(int)(raw/10):null;
 
     public GpuThermals(Report r,GpuPlatform platform,int? warning=null,int? damage=null,
-        uint? nvCore=null,uint? nvMemory=null) {
+        uint? nvCore=null,uint? nvMemory=null,bool localSaturation=false) {
+        if(localSaturation&&(r.Plan is not {Kind:"gpu",Level:1,Seconds:1200,Combined:false,Scenario:false,DxProbe:false}
+           ||r.Resume!=null))throw new ArgumentException("Only a new standalone Basic diagnostic");
         Platform=platform;
         bool compact=platform!=GpuPlatform.Desktop, dual=r.Plan.Combined;
         int cap=dual?(compact?70:72):(compact?75:80);
@@ -50,11 +64,25 @@ public sealed class GpuThermals {
             memory=Math.Min(memory,(int)nvMemory-(compact?10:7));
         }
         Memory=memory;
-        if(!bounds.Any(x=>x.source!="Предельная температура WDDM"))
-            bounds.Add((compact?73:76,"Резервный порог"));
+        // Preserve the cold-start envelope. Only the separate portable
+        // diagnostic uses a cooling band instead of a fixed fallback trip.
+        bool fallback=!bounds.Any(x=>x.source!="Предельная температура WDDM");
+        startLimit=Math.Min(cap,fallback?(compact?73:76):cap);
+        if(localSaturation){
+            bounds.Add((EmergencyC,"Аварийный предел ядра"));
+            cap=EmergencyC;
+        }else if(fallback)bounds.Add((compact?73:76,"Резервный порог"));
         var lowest=bounds.MinBy(x=>x.stop);
         Core=Math.Min(cap,lowest.stop);
         Source=lowest.stop<=cap?lowest.source:"Ограничение ByteBridge";
+        RegulationC=localSaturation?Math.Min(Core,compact?81:84):Core;
+        if(localSaturation){
+            // The fan and clock controllers remain entirely under the OEM.
+            // Back off before this point and stop dispatching work here.
+            RestC=RegulationC-6;
+            r.Results["gpuRestC"]=RestC.Value;
+            r.Field("Пауза охлаждения GPU",$"От {RestC} °C, возврат после остывания до {RestC-6} °C");
+        }
         var profile=platform switch {GpuPlatform.Mobile=>"Ноутбук",GpuPlatform.Desktop=>"Стационарный ПК",_=>"Тип ПК неизвестен · щадящие пороги"};
         r.Field("Термозащита GPU",profile+" · "+Source);
         r.Field("Остановка GPU / Hotspot / VRAM, °C",$"{Core} / {Hotspot} / {Memory}");
@@ -63,7 +91,22 @@ public sealed class GpuThermals {
         r.Results["vramStopC"]=Memory;
     }
 
-    public double Margin(Sample s)=>Math.Min(Core-(s.Temp??double.PositiveInfinity),
+    // A hold never extends the measured window. Poll the sensors and
+    // retire pending work, but submit nothing until the board cools.
+    public void ObserveRest(Sample s) {
+        if(RestC is not int threshold)return;
+        if(s.Temp is not double t||!double.IsFinite(t))throw new Stop("Потерян датчик GPU.",protection:true);
+        if(!Resting){
+            if(t<threshold)return;
+            Resting=true;
+            pauseSince=s.Sec;pauseTemperature=t;
+        }
+        if(t>=pauseTemperature+4||s.Sec-pauseSince>=30)
+            throw new Stop("GPU не остывает при снятой нагрузке. Проверьте охлаждение.",protection:true);
+        if(t<=threshold-6)Resting=false;
+    }
+
+    public double Margin(Sample s)=>Math.Min(RegulationC-(s.Temp??double.PositiveInfinity),
         Math.Min(Hotspot-(s.Hotspot??0),Memory-(s.MemoryC??0)));
 
     public void Check(Sample s,bool idle=false) {
@@ -75,7 +118,7 @@ public sealed class GpuThermals {
         Verify("Hotspot",s.Hotspot,Hotspot);
         Verify("VRAM",s.MemoryC,Memory);
         Guard.Check(s,Core,idle);
-        if(idle&&Margin(s)<=8)throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
+        if(idle&&(Margin(s)<=8||s.Temp>=startLimit-8))throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }
 
     // Hard stops and preflight margins apply independently. Only a stable

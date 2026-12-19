@@ -85,6 +85,8 @@ public static class GpuLoadEvidence {
             _=>throw new InvalidOperationException("Неизвестный режим GPU.")
         };
         var values=report.Results;
+        bool saturation=values.GetValueOrDefault("dxFlow99")==1;
+        if(saturation)(low,high)=(99,100);
         values.Remove("dxProfileSec");
         values.Remove("dxProfileLongestSec");
         values.Remove("dxObservedSec");
@@ -102,7 +104,10 @@ public static class GpuLoadEvidence {
         long previous=-1,latest=-1;
         double previousLoad=0;
         var warmup=GpuTiming.Warmup(report);
-        bool timed=values.ContainsKey("dxWarmupSec");
+        bool timed=values.TryGetValue("dxWarmupSec",out var offset);
+        // Legacy reports may have an unanchored render window. Flow 99
+        // must never use that fallback to count an arbitrary 600 seconds.
+        if(saturation&&(!timed||!GpuTiming.ValidWarmup(offset)||plan.SelectedMode is not (2 or 3)))return false;
         long begin=plan.Seconds*300L+(long)Math.Round(warmup*1000),end=begin+plan.Seconds*500L;
         foreach(var sample in report.Samples) {
             // Samples use millisecond timestamps. Subtract integer ticks so
@@ -114,7 +119,7 @@ public static class GpuLoadEvidence {
             long now=(long)Math.Round(sample.Sec*1000,MidpointRounding.AwayFromZero);
             bool rewind=now<latest;
             latest=Math.Max(latest,now);
-            if(rewind||sample.Phase!="render"||sample.Load is not (>=0 and <=100)) {
+            if(rewind||sample.GpuCooling||sample.Phase!="render"||sample.Load is not (>=0 and <=100)) {
                 previous=-1;streak=run=maxLoadRun=0;
                 continue;
             }
@@ -125,8 +130,8 @@ public static class GpuLoadEvidence {
                 observed+=dt;
                 // Require both endpoints. Never interpolate a threshold
                 // crossing or bridge across missing/out-of-phase readings.
-                // Near saturation is useful for diagnosing the renderer, but
-                // is neither a pass requirement nor a substitute for one.
+                // Only the local Flow 99 diagnostic requires saturation.
+                // Ordinary test profiles retain their original thresholds.
                 if(previousLoad>=99&&load>=99) {
                     maxLoadTime+=dt;
                     maxLoadRun+=dt;
@@ -152,7 +157,7 @@ public static class GpuLoadEvidence {
         if(observed==0)return false;
         static double Seconds(long ms)=>(ms/10)/100d;
         // Presence (including zero attempts) identifies automatic limited-sensor runs.
-        if(plan.SelectedMode==2&&values.ContainsKey("dxPulseCount")){
+        if(!saturation&&plan.SelectedMode==2&&values.ContainsKey("dxPulseCount")){
             values["dx70Sec"]=Seconds(adaptive);
             values["dx70LongestSec"]=Seconds(best);
         }
@@ -165,6 +170,7 @@ public static class GpuLoadEvidence {
         values["dxTargetSec"]=Seconds(target);
         values["dxLongestHighSec"]=Seconds(longest);
         long duration=RenderControl.Schedule(plan.Seconds).Render*1000L;
+        if(saturation)return maxLoadBest==duration&&observed==duration;
         return observed>=duration*.9 && observed<=duration+2000 &&
             adaptive>=duration*.8 && best>=60000;
     }

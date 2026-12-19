@@ -25,6 +25,21 @@ window.FlowHUD=(()=>{
   <div id="flowSteps"></div>
   <div id="flowState" role="status"></div>
  </section>
+ <section id="flowChart" aria-label="График температуры и загрузки GPU">
+  <div id="flowLegend">
+   <div class="flowHeat">Температура <b id="flowCelsius"></b></div>
+   <div class="flowUtil">Загрузка <b id="flowUsage"></b></div>
+  </div>
+  <div id="flowPlot" aria-hidden="true">
+   <div class="flowScale"><span>100</span><span>50</span><span>0</span></div>
+   <svg viewBox="0 0 1000 100" preserveAspectRatio="none">
+    <path d="M0 0H1000M0 25H1000M0 50H1000M0 75H1000M0 100H1000M0 0V100M125 0V100M250 0V100M375 0V100M500 0V100M625 0V100M750 0V100M875 0V100M1000 0V100" class="flowGrid"/>
+    <path id="flowUsageLine" class="flowUtil"/>
+    <path id="flowTempLine" class="flowHeat"/>
+   </svg>
+   <div id="flowAxis"><span></span><span></span><span></span><span></span><span></span></div>
+  </div>
+ </section>
  <div id="flowActions">
   <button id="flowExit" aria-label="Свернуть без остановки теста" title="Вернуться к проверке без остановки">Свернуть <kbd>Esc</kbd></button>
   <button id="flowTheme" class="icon" aria-label="Сменить тему"></button>
@@ -34,6 +49,44 @@ window.FlowHUD=(()=>{
  const expand=document.createElement('button')
  expand.id='flowExpand'
  expand.textContent='На весь экран'
+ // Draw only at telemetry cadence. A repeated UI render is not a new
+ // sample. Keep history on Esc, but never join separate stages or tests.
+ const history=[]
+ let zero=0
+ function record(s,laptop){
+  if(!Number.isFinite(s.sec))return
+  const prior=history.at(-1)
+  if(!prior||last?.laptop!==laptop||s.phase!==prior.phase||s.sec<prior.sec){
+   history.length=0
+   zero=s.sec
+  }else if(s.sec===prior.sec)history.pop()
+  history.push({sec:s.sec,phase:s.phase,temp:s.temp,load:s.load})
+  while(history.length>256||history[0].sec<s.sec-120)history.shift()
+ }
+ function chart(){
+  if(!history.length)return
+  const current=history.at(-1)
+  const span=current.phase==='gpuWarmup'?60:120
+  const start=Math.max(0,current.sec-zero-span)
+  const axis=el('flowAxis').children
+  for(let i=0;i<axis.length;i++)axis[i].textContent=time(start+i*span/4)
+  function plot(field,id,label,suffix){
+   let d='',prev=-Infinity
+   const valid=y=>Number.isFinite(y)&&y>=0&&y<=(field==='load'?100:145)
+   for(const p of history){
+    const t=p.sec-zero-start
+    if(t<0||!valid(p[field])){prev=-Infinity;continue}
+    const x=(t*1000/span).toFixed(2),y=(100-Math.min(100,p[field])).toFixed(2)
+    // An isolated sample is a dot. Skip intervals with missing readings.
+    d+=(p.sec-prev<=2?'L':'M')+x+' '+y+(p.sec-prev<=2?'':'h0')
+    prev=p.sec
+   }
+   el(id).setAttribute('d',d)
+   el(label).textContent=valid(current[field])?display(current[field])+suffix:'—'
+  }
+  plot('load','flowUsageLine','flowUsage','%')
+  plot('temp','flowTempLine','flowCelsius',' °C')
+ }
  function sky(){
   window.hardwareParticleSky(el('flowSky'),document.documentElement.classList.contains('dark'))
   el('flowTheme').innerHTML=el('theme').innerHTML
@@ -103,7 +156,8 @@ window.FlowHUD=(()=>{
   const used=n(v.gpuUsedMiB)?unit(v.gpuUsedMiB)+(n(v.gpuTotalMiB)?' / '+unit(v.gpuTotalMiB):'')+' МиБ':'—'
   el('flowBrand').textContent=v.dxFlowVersion===1?'ByteBridge / Flow':'ByteBridge / GPU'
   el('flowModel').textContent=name||'Видеокарта'
-  el('flowMode').textContent='DirectX 11 · '+width+' × '+width*9/16
+  el('flowMode').textContent='DirectX 11 · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель 99–100%':'')
+  chart()
   el('flowStats').innerHTML=
    stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,v.stopC))+
    (warm?'':stat('FPS',unit(v.sceneFps))+stat('Сверка',unit(s.rate,' пар/с')))+
@@ -122,7 +176,7 @@ window.FlowHUD=(()=>{
    copy.querySelector('small')?.remove()
    return copy
   }))
-  const state=warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
+  const state=v.gpuResting?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
   if(el('flowState').textContent!==state)el('flowState').textContent=state
   tick()
  }
@@ -130,7 +184,9 @@ window.FlowHUD=(()=>{
   tick,
   sample(target,s,v,width,name){
    if(s.phase!=='gpuWarmup'&&s.phase!=='render')return
-   last={s,v:v||{},laptop:target.id==='nbLive',width,name}
+   const laptop=target.id==='nbLive'
+   record(s,laptop)
+   last={s,v:v||{},laptop,width,name}
    refresh()
   },
   frame(target){
@@ -143,7 +199,7 @@ window.FlowHUD=(()=>{
    open()
   },
   clear(target){
-   if(last&&last.laptop===(target.id==='nbLive'))last=null
+   if(last&&last.laptop===(target.id==='nbLive')){last=null;history.length=0}
    if(!canvas||canvas!==target)return
    exit()
    slot.remove();expand.remove()
