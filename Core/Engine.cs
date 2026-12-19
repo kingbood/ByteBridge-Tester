@@ -103,6 +103,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 // Count this idle time once, never bank long scheduler stalls.
                 bool credit=measuredPhase=="render"&&control?.CanCreditSleep==true;
                 waitCredit=Math.Max(credit?-.016:0,waitCredit-(Active-start));
+                if(measuredPhase=="render")report.Results["dxSleepSec"]=Math.Round(
+                    report.Results.GetValueOrDefault("dxSleepSec")+Active-start,3);
                 Account(report.Plan.Kind=="ram"?measuredPhase!:stage(start),start);
                 continue;
             }
