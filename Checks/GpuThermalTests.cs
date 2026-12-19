@@ -48,6 +48,42 @@ static class GpuThermalTests {
         Protected(()=>scene.Observe(new Sample(121,"render",null,Load:65),73,mobile),"lost core under stress");
         Protected(()=>scene.Observe(new Sample(121,"render",73,Load:65),73,mobile),"mobile limit under stress");
         Protected(()=>adaptive.Observe(121,double.NaN,true),"invalid thermal reading");
+        // A mobile sensor alternating by two degrees used to renew a
+        // five-second hold on every second reading, indefinitely.
+        var oscillating=new RenderControl(2);
+        var ramp=new AdaptiveDuty(true);
+        void Feed(int t,int temp){
+            oscillating.Observe(new Sample(t,"render",temp,Load:31),73,mobile);
+            ramp.Observe(t,73-temp,true);
+            oscillating.PairCompleted(.148);
+        }
+        for(int t=0;t<100;t++){
+            Feed(t,60+2*(t%2));
+            if(t is >=1 and <=5)Require(oscillating.Cooling&&ramp.Cooling,"first two-degree increase held");
+            if(t>=6)Require(!oscillating.Cooling&&!ramp.Cooling,"repeated peak must not renew cooling");
+        }
+        Require(Math.Min(oscillating.Duty,ramp.Budget)>=.84,"both budgets recover after oscillation");
+        Require(oscillating.CanOverlap(99,.61,11)&&!oscillating.CanOverlap(99,.59,11)
+            &&!oscillating.CanOverlap(99,.7,10),"overlap only after ramp and with reserve");
+        oscillating.PairCompleted(.24);
+        Require(!oscillating.CanOverlap(99,.85,11),"stall immediately disables queue");
+        for(int t=100;t<=106;t++)Feed(t,59);
+        Feed(107,60);
+        Feed(108,61);
+        Require(oscillating.Cooling&&ramp.Cooling&&!oscillating.CanOverlap(108,.7,12),
+            "sustained cooling rearms the two-degree guard, even in one-degree steps");
+        Feed(115,61);
+        Require(oscillating.Cooling&&ramp.Cooling,"sensor gap restarts recovery");
+        for(int t=116;t<125;t++)Feed(t,64);
+        Require(oscillating.Cooling&&ramp.Cooling&&ramp.Budget<=.41,"nine-degree reserve cannot recover");
+        var fresh=new RenderControl(2);
+        fresh.Observe(new Sample(0,"render",59,Load:31),73,mobile);
+        for(int i=0;i<3;i++)fresh.PairCompleted(.025);
+        Require(!fresh.CanOverlap(1,.70,14),"wait for four retired pairs");
+        fresh.PairCompleted(.025);
+        Require(fresh.CanOverlap(1,.70,14),"queue eligible after four retired pairs");
+        fresh.PairCompleted(.20);
+        Require(!fresh.CanOverlap(1,.70,14),"unstable latency drops queued work");
         for(int i=1;i<=200;i++){
             var budget=GpuThermals.DutyCeiling(i/10d,true);
             Require(budget>=GpuThermals.DutyCeiling((i-1)/10d,true)&&budget<=1&&

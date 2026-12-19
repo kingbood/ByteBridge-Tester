@@ -41,7 +41,7 @@
  <section class="scene">
  <div class="scenehead"><div><div class="eyebrow">Ноутбук / Комплексная проверка</div><h2 id="nbName"></h2></div>
  <div class="scene-tools"><button class="icon" id="nbReset" title="Исходный ракурс">${icon('reset',17)}</button><button class="icon" id="nbZoom" title="Приблизить или отдалить">${icon('zoom',17)}</button></div></div>
- <img hidden id="nbLive" alt="Проверенный кадр DirectX 11">
+ <canvas hidden id="nbLive" width="0" height="0" role="img" aria-label="Проверенный кадр DirectX 11"></canvas>
  <canvas id="nbSky" aria-hidden="true"></canvas><canvas id="nbView" aria-label="Вращайте ноутбук мышью, приближайте колесом"></canvas>
  <div class="scenebottom"><span id="nbPhase">Ожидание запуска</span><span class="orbit">↔ Вращайте мышью</span><span id="nbTime"></span></div></section>
  <section class="control card"><div class="line"><h2 id="nbTitle">Этапы проверки</h2><strong id="nbPercent">0%</strong></div>
@@ -229,9 +229,9 @@
  $('nbReset').onclick=()=>{zoom=false;render?.view('front')}
  $('nbZoom').onclick=()=>{render?.zoom(zoom?1/1.35:1.35);zoom=!zoom}
  function hideFrame(){
-  if($('nbLive').hidden)return
-  $('nbLive').hidden=true
-  $('nbLive').removeAttribute('src')
+  const wasHidden=$('nbLive').hidden
+  clearPreview($('nbLive'))
+  if(wasHidden)return
   panel.classList.remove('rendering')
   setText('nbPhase','Измерение показателей')
  }
@@ -514,9 +514,9 @@
     }
     if(!$('nbDisk').dataset.chosen)$('nbDisk').value=a.disk;plan();break
    }
-   case 'preview':
-    if(running&&sequence[i]==='gpu'&&m.png){
-     $('nbLive').src='data:image/png;base64,'+m.png
+   case 'previewFrame':
+    if(running&&sequence[i]==='gpu'){
+     drawPreview($('nbLive'),m.bitmap)
      if($('nbLive').hidden){
       $('nbLive').hidden=false
       panel.classList.add('rendering')

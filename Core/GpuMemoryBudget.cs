@@ -11,12 +11,31 @@ public static class GpuMemoryBudget {
             throw new Stop($"Недостаточно свободной памяти. ОЗУ: {physicalMiB} МиБ, запас выделения Windows: {commitMiB} МиБ. "+
                 $"Нужно не менее {minimum} МиБ. Закройте браузер и другие программы или перезагрузите компьютер, затем запустите проверку снова.");
     }
-    // Dedicated allocations live on the GPU. Keep commit backing and a
-    // separate host reserve, then check both budgets after each 16 MiB page.
+    // Record the triggering sample before stopping. Never infer physical RAM
+    // use from the VRAM buffer size or from Windows' remaining commit.
+    public static void Observe(Report report,long physicalMiB,long commitMiB,string? phase=null) {
+        var values=report.Results;
+        void Minimum(string key,long value) {
+            if(!values.TryGetValue(key,out var old)||value<old)values[key]=value;
+        }
+        if(physicalMiB>0&&commitMiB>0){
+            Minimum("ramMinMiB",physicalMiB);
+            Minimum("commitMinMiB",commitMiB);
+            if(phase is "vram" or "stress" or "render" or "warmVram" or "bench")
+                Minimum(phase+"RamMinMiB",physicalMiB);
+        }
+        Check(physicalMiB,commitMiB);
+    }
+    // Windows controls residency. Dedicated VRAM can still require host
+    // backing when the driver evicts pages during the long DirectX phase.
     public static (int Size,int Reason) StressBudget(long physical,long commit,double? free,bool shared) {
         var baseline=Budget(physical,commit,free,shared,false);
         if(shared || free is not double available || physical<StartMiB || available<512)return baseline;
-        long host=Math.Min(commit-ReserveMiB,3*(physical-ReserveMiB));
+        // With <=1 GiB available, keep the target at most 1 GiB (half of
+        // a 2 GiB card). Recover the usual budget gradually as RAM frees up.
+        // This is an upper bound, never a minimum or a residency guarantee.
+        long lowRamCap=1024+4*Math.Max(0,physical-1024);
+        long host=Math.Min(commit-ReserveMiB,Math.Min(3*(physical-ReserveMiB),lowRamCap));
         double video=Math.Min(available*.8,available-256);
         double cap=Math.Min(MaxMiB,Math.Min(host,video));
         int size=(int)(cap/SegmentMiB)*SegmentMiB;

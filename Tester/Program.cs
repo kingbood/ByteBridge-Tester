@@ -171,6 +171,7 @@ sealed partial class MainForm : Form {
             view.Navigate(Home);
         } catch {Program.StartupHelp("Не удалось открыть интерфейс.","BB-WEBVIEW","1. Закройте тестер.\n2. Проверьте Microsoft Edge WebView2 Runtime в установленных приложениях Windows. Восстановите его или установите с официального сайта Microsoft.\n3. Перезагрузите компьютер. Если окно по-прежнему не открывается, передайте поддержке версию Windows и код BB-WEBVIEW.");Close();}
     }
+    bool previewPending;
     void Send(object msg) {
         if(!IsDisposed&&web.CoreWebView2!=null) web.CoreWebView2.PostWebMessageAsJson(Wire.Json(msg));
     }
@@ -180,6 +181,7 @@ sealed partial class MainForm : Form {
             using var doc=JsonDocument.Parse(e.WebMessageAsJson);
             var m=doc.RootElement;
             switch(m.GetProperty("action").GetString()) {
+                case "previewRead":previewPending=false;break;
                 case "resumeChoice" when resumeChoice!=null:
                     resumeChoice.TrySetResult(m.GetProperty("index").GetInt32());break;
                 case "ready" when !initialized:
@@ -433,6 +435,15 @@ sealed partial class MainForm : Form {
                     if(assignment!=null)bridge.Observe(assignment,message.GetProperty("sample"));
                 }
                 if(start.Elapsed.TotalSeconds>plan.Seconds+300) throw new Stop("Превышено время проверки.");
+                if(type=="preview"){
+                    // Never queue previews behind a slow or suspended WebView.
+                    // Keep consuming worker output so checks and safety can run.
+                    if(plan.Kind=="gpu"&&!previewPending&&!IsDisposed&&Visible&&WindowState!=FormWindowState.Minimized&&web.CoreWebView2!=null){
+                        previewPending=true;
+                        web.CoreWebView2.PostWebMessageAsJson(line);
+                    }
+                    continue;
+                }
                 if(type=="done") {
                     saved=message.GetProperty("report").Clone();
                     if(!laptop&&!plan.Scenario)Send(message);
@@ -442,7 +453,6 @@ sealed partial class MainForm : Form {
                 if(laptop){
                     if(type=="saveWarning")Send(message);
                     if(type=="pick")Send(new{type="laptopPick",names=message.GetProperty("names")});
-                    if(type=="preview"&&plan.Kind=="gpu")Send(message);
                     if(type=="sample")Send(new{type="laptopSample",sample=message.GetProperty("sample"),
                         sceneFps=message.TryGetProperty("counters",out var counters)&&counters.TryGetProperty("sceneFps",out var fps)?fps:(JsonElement?)null});
                 }else Send(message);

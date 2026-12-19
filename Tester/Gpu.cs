@@ -153,7 +153,7 @@ internal sealed partial class Worker {
             void DuringAllocation() {
                 Power();
                 var memory=SystemMemory.Read();
-                GpuMemoryBudget.Check(memory.AvailableMiB,memory.CommitMiB);
+                GpuMemoryBudget.Observe(r,memory.AvailableMiB,memory.CommitMiB);
                 CheckSpace();
             }
             if(probe){
@@ -268,8 +268,13 @@ internal sealed partial class Worker {
                r.Resume.Values.TryGetValue("vramTotalMiB",out double before)&&before!=mib))
                 throw new Stop("Параметры задания не совпали. Изменились сведения о памяти GPU. Начните новый тест.");
             int requested=r.Resume==null?budget.Size:(int)r.Resume.Values["vramBufferMiB"];
-            if(requested>budget.Size)throw new Stop("Параметры задания не совпали. Освободите видеопамять.");
+            if(requested>budget.Size)throw new Stop($"Недостаточно свободной памяти. Для продолжения нужен прежний буфер VRAM {requested} МиБ. "+
+                $"Сейчас доступно для теста {budget.Size} МиБ. Закройте браузер и графические приложения и попробуйте продолжить снова.");
             using var workload=new OpenCl(card with {Shared=shared},requested,DuringAllocation);
+            var allocated=SystemMemory.Read();
+            r.Results["ramAfterClMiB"]=allocated.AvailableMiB;
+            r.Results["commitAfterClMiB"]=allocated.CommitMiB;
+            GpuMemoryBudget.Observe(r,allocated.AvailableMiB,allocated.CommitMiB);
             r.Results["vramLimit"]=workload.MiB<budget.Size?6:budget.Reason;
             WarmSensors(comp);
             bool allowPulses=(automatic||cycle&&!restoring||restoring&&r.Results.ContainsKey("dxPulseCount")) &&

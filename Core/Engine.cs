@@ -143,11 +143,14 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 : control==null || adaptive?.Cooling!=false || !(gpuLimits?.Margin(last)>12)))waitCredit=0;
             try {
                 // At most one extra pair, and only on a fresh, stable reading.
-                canOverlap=measuredPhase=="render" && control!=null && !control.PulseBlocked(begin)
-                    && adaptive?.Cooling==false && duty>=.70 && begin-sampleAt<1.5
-                    && gpuLimits?.Margin(last)>=11 && report.Results.GetValueOrDefault("thermalFlags")==0
-                    && report.Plan.SelectedMode>1 && last.Load is >=0 and <=100 && !powerLimited
+                canOverlap=measuredPhase=="render" && control!=null && gpuLimits!=null
+                    && control.CanOverlap(begin,duty,gpuLimits.Margin(last))
+                    && adaptive?.Cooling==false && begin-sampleAt<1.5
+                    && report.Results.GetValueOrDefault("thermalFlags")==0
+                    && last.Load is >=0 and <=100 && !powerLimited
                     && report.Results.GetValueOrDefault("slowdownFlags")==0;
+                if(measuredPhase=="render" && control!=null)
+                    report.Results["dxMaxDuty"]=Math.Max(report.Results.GetValueOrDefault("dxMaxDuty"),Math.Round(duty,4));
                 rate=step(begin);
                 double cost=Active-begin;
                 activity+=cost;

@@ -15,10 +15,29 @@ static class GpuLoadTests {
             return report;
         }
 
-        Check(GpuMemoryBudget.StressBudget(816,6627,1691.4,false).Size==1296,"GT 720M measured budget");
+        Check(GpuMemoryBudget.StressBudget(816,6627,1691.4,false)==(1024,1),"GT 720M low RAM leaves host headroom");
+        Check(GpuMemoryBudget.StressBudget(868,6188,1691.4,false)==(1024,1),"GT 720M 1.6.25 replay: half of 2048 MiB");
+        Check(GpuMemoryBudget.StressBudget(1140,6188,1691.4,false)==(1344,3),"old 1344 MiB checkpoint fits after freeing RAM");
+        Check(GpuMemoryBudget.StressBudget(4096,16384,12000,false)==(8192,5),"normal dedicated GPU budget unchanged");
+        Check(GpuMemoryBudget.StressBudget(868,6188,900,false).Size==640,"low RAM never overrides the video reserve");
+        var sizes=Enumerable.Range(512,2048).Select(m=>GpuMemoryBudget.StressBudget(m,6188,1691.4,false).Size).ToArray();
+        Check(sizes.SequenceEqual(sizes.Order())&&sizes.All(m=>m%16==0&&m<=1344),"smooth page aligned host recovery");
         Check(GpuMemoryBudget.StressBudget(816,6627,null,false).Size<=256,"unknown VRAM stays conservative");
         Check(GpuMemoryBudget.StressBudget(816,6627,1691.4,true).Size<=256,"UMA shares host memory");
         Check(GpuMemoryBudget.StressBudget(816,512,1691.4,false).Size<=128,"commit headroom");
+        var pressure=new Report(new Plan("gpu",1200));
+        GpuMemoryBudget.Observe(pressure,868,6188);
+        GpuMemoryBudget.Observe(pressure,610,4780,"vram");
+        GpuMemoryBudget.Observe(pressure,650,4800,"vram");
+        GpuMemoryBudget.Observe(pressure,300,3999,"render");
+        try {
+            GpuMemoryBudget.Observe(pressure,199,4008,"render");
+            throw new InvalidOperationException("199 MiB must stop GPU workload");
+        }catch(Stop low){
+            Check(!low.Fault&&low.Message.Contains("199"),"RAM pressure is not a GPU defect");
+        }
+        Check(pressure.Results["ramMinMiB"]==199&&pressure.Results["commitMinMiB"]==3999&&
+            pressure.Results["renderRamMinMiB"]==199&&pressure.Results["vramRamMinMiB"]==610,"save phase minima before abort");
         var batch=new RenderControl(2);
         batch.Observe(At(0,20),80);
         for(int i=0;i<80;i++)batch.PairCompleted(.01);

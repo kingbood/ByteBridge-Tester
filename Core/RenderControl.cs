@@ -4,14 +4,28 @@ namespace ByteBridge;
 // forever. Allow slow recovery only after fresh, stable observations. Keep
 // the old cut on the first dip, on renewed heating and close to any limit.
 sealed class RenderReserve {
-    double last=double.NaN,baseline=double.NaN,since=double.NaN,holdUntil;
+    double last=double.NaN,baseline=double.NaN,coolSince=double.NaN,coolMargin,holdUntil;
     public bool Hold(double sec,double margin,bool rising) {
         bool gap=!double.IsFinite(last)||sec<=last||sec-last>2;
         last=sec;
         bool trend=baseline-margin>=2;
-        if(gap||trend||margin>baseline||sec-since>5){
+        // A single cooler reading must not re-arm the same two-degree
+        // peak. Rebase immediately on heating, but only after five seconds
+        // continuously cooler on recovery. Use the warmest of those readings.
+        if(gap||trend||rising){
             baseline=margin;
-            since=sec;
+            coolSince=double.NaN;
+        }else if(margin<=baseline){
+            coolSince=double.NaN;
+        }else if(double.IsNaN(coolSince)){
+            coolSince=sec;
+            coolMargin=margin;
+        }else{
+            coolMargin=Math.Min(coolMargin,margin);
+            if(sec-coolSince>=5){
+                baseline=coolMargin;
+                coolSince=double.NaN;
+            }
         }
         if(rising||margin<=9||(margin<=12&&(gap||trend)))holdUntil=sec+5;
         return sec<holdUntil;
@@ -157,7 +171,13 @@ public sealed class RenderControl {
         return ExtraDraws;
     }
     public bool PulseBlocked(double time)=>Cooling||stalled||time<blockUntil;
+    int queueReady;
+    // Allow a second pair during a stable ramp. The scheduler still charges
+    // all measured work, and the engine checks sensor freshness and limits.
+    public bool CanOverlap(double time,double duty,double margin) =>
+        mode>1 && !PulseBlocked(time) && margin>=11 && duty>=.60 && queueReady>=4;
     public void PairCompleted(double seconds) {
+        queueReady=seconds is >0 and <.190 ? Math.Min(4,queueReady+1) : 0;
         if(seconds>=.075)ExtraDraws=0;
         else if(seconds<.045 && shaderHeadroom && mode>1 && CanCreditSleep && !Cooling)
             ExtraDraws=Math.Min(32,ExtraDraws+1);

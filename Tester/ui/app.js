@@ -311,7 +311,7 @@ function render(){
  updateHud(run,last)
  const in3d=run&&!demo&&kind==='gpu'&&last?.phase==='render'
  document.body.classList.toggle('dxScene',in3d)
- if(!in3d){$('dxLive').hidden=true;$('dxLive').removeAttribute('src')}
+ if(!in3d)clearPreview($('dxLive'))
  const secs=(end?result?.elapsed:null)??Math.max(clockSec,last?.sec||0)
  $('notebook').hidden=$('builder').hidden=$('systemInfo').hidden=!local()||run
  $('history').hidden=demo||kind==='mb'||!samples.length
@@ -974,7 +974,46 @@ function offerRecovery(items){
   rows.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)))
  })
 }
+// The host waits for previewRead before forwarding another checked frame.
+// Keep one canvas, no data-URI image cache, and close every decoded bitmap.
+let previewGeneration=0
+function clearPreview(canvas){
+ previewGeneration++
+ if(canvas.hidden)return
+ canvas.hidden=true
+ canvas.width=canvas.height=0
+}
+function drawPreview(canvas,bitmap){
+ if(canvas.width!==bitmap.width||canvas.height!==bitmap.height){
+  canvas.width=bitmap.width
+  canvas.height=bitmap.height
+ }
+ const ctx=canvas.getContext('2d')
+ ctx.clearRect(0,0,canvas.width,canvas.height)
+ ctx.drawImage(bitmap,0,0)
+}
+async function presentPreview(png){
+ const generation=previewGeneration
+ let bitmap
+ try{
+  if(document.hidden||!png)return
+  let bytes
+  if(Uint8Array.fromBase64)bytes=Uint8Array.fromBase64(png)
+  else{
+   const binary=atob(png)
+   bytes=new Uint8Array(binary.length)
+   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i)
+  }
+  bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}))
+  if(generation===previewGeneration)receive({type:'previewFrame',bitmap})
+ }catch{/* Preview failure does not invalidate a checked frame. */}
+ finally{
+  bitmap?.close()
+  send('previewRead')
+ }
+}
 function receive(m){
+ if(m.type==='preview')return presentPreview(m.png)
  if(m.type==='resumeOffers')return offerRecovery(m.items)
  if(window.notebookMessage?.(m))return
  if(m.type.startsWith('scenario')&&(!series||series.finish))return
@@ -987,9 +1026,9 @@ function receive(m){
   case 'scenarioRest':scenarioRest(m);break
   case 'scenarioDone':finishScenario(m);break
   case 'inspection':InspectorUI.packet(m);break
-  case 'preview':
+  case 'previewFrame':
    if(document.body.classList.contains('dxScene')&&state==='running'){
-     $('dxLive').src='data:image/png;base64,'+m.png
+     drawPreview($('dxLive'),m.bitmap)
      $('dxLive').hidden=false
    }
    break

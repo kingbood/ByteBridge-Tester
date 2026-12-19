@@ -24,7 +24,7 @@ internal sealed partial class Worker(Report r) {
         Power();
         if(r.Plan.Kind=="gpu") {
             var memory=SystemMemory.Read();
-            GpuMemoryBudget.Check(memory.AvailableMiB,memory.CommitMiB);
+            GpuMemoryBudget.Observe(r,memory.AvailableMiB,memory.CommitMiB,r.Samples.LastOrDefault()?.Phase);
         }
     },gpuLimits);
     public static void MainLoop() {
