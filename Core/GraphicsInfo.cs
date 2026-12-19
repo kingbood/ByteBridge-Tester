@@ -20,6 +20,51 @@ public readonly record struct GraphicsAddress(uint Domain,uint Bus,uint Device,u
 }
 
 public static class GraphicsInfo {
+    // Transport labels and dynamic sensor availability are not GPU identity.
+    public static bool IsSource(string name)=>name is "Источник модели" or "Источник PCI ID" or
+        "Источник VBIOS" or "Источник объёма видеопамяти" or "Источник типа памяти" or
+        "Источник PCIe" or "Источник загрузки GPU";
+
+    // A round increments only after every word in all 16 MiB buffers was
+    // written and verified. More rounds never increase distinct buffer size.
+    public static void MemoryCoverage(Report report) {
+        var m=report.Results;
+        if(!m.ContainsKey("gpuShared"))return;
+        double allocated=m.GetValueOrDefault("vramBufferMiB");
+        double verified=m.GetValueOrDefault("vramRounds")>=1&&
+            allocated is >=GpuMemoryBudget.MinMiB and <=GpuMemoryBudget.MaxMiB&&
+            allocated%GpuMemoryBudget.SegmentMiB==0&&
+            m.GetValueOrDefault("vramSegments")*GpuMemoryBudget.SegmentMiB==allocated?allocated:0;
+        m["vramCheckedMiB"]=verified;
+        m.Remove("vramCoveragePct");
+        if(m["gpuShared"]==0&&m.TryGetValue("vramTotalMiB",out double total)&&
+            total is >0 and <=1048576 && verified<=total)
+            m["vramCoveragePct"]=Math.Floor(verified*10000/total)/100;
+    }
+
+    public static bool MemorySufficient(Report report) {
+        var m=report.Results;
+        if(!m.TryGetValue("vramCheckedMiB",out double verified)||verified<=0||
+            verified!=m.GetValueOrDefault("vramBufferMiB")||
+            !m.TryGetValue("vramErrors",out double errors)||errors!=0||
+            m.GetValueOrDefault("vramInitialRounds")<OpenCl.MemoryPatterns||
+            m.GetValueOrDefault("vramWarmRounds")<OpenCl.MemoryPatterns||
+            m.GetValueOrDefault("vramRounds")<m["vramInitialRounds"]+m["vramWarmRounds"]||
+            !m.TryGetValue("gpuShared",out double shared))return false;
+        // A shared GPU has no independent physical VRAM denominator.
+        if(shared==1)return verified is >=128 and <=256&&!m.ContainsKey("vramTotalMiB");
+        return shared==0&&m.TryGetValue("vramTotalMiB",out double total)&&
+            verified<=total&&verified*2>=total;
+    }
+
+    // Win32_VideoController.VideoMemoryType is a legacy category. It
+    // does not identify a modern GDDR standard or a particular memory chip.
+    public static string? MemoryClass(long type)=>type switch {
+        3=>"VRAM (WMI)",4=>"DRAM (WMI)",5=>"SRAM (WMI)",6=>"WRAM (WMI)",
+        7=>"EDO RAM (WMI)",8=>"Burst Synchronous DRAM (WMI)",9=>"Pipelined Burst SRAM (WMI)",
+        10=>"CDRAM (WMI)",11=>"3DRAM (WMI)",12=>"SDRAM (WMI)",13=>"SGRAM (WMI)",_=>null
+    };
+
     // Limit comparisons to IDs. WMI also returns a private device-instance suffix.
     public static bool PciDisagrees(string? left,string? right) {
         const string pattern=@"VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})(?:&SUBSYS_([0-9A-F]{8}))?";
@@ -39,10 +84,16 @@ public static class GraphicsInfo {
 
     // Link generation and lane count are independent peaks. Neither is the
     // width of the GPU's memory bus. A low idle reading is normal.
-    public static void ObserveLink(Report report,uint? generation,uint? width) {
+    public static void ObserveLink(Report report,uint? generation,uint? width,string? phase=null) {
         var m=report.Results;
         void Record(string key,string cap,uint n) {
-            if((!m.TryGetValue(cap,out double limit)||n<=limit)&&n>m.GetValueOrDefault(key))m[key]=n;
+            if(m.TryGetValue(cap,out double limit)&&n>limit)return;
+            if(n>m.GetValueOrDefault(key))m[key]=n;
+            if(phase=="idle")m.TryAdd(key.Replace("Peak","Idle"),n);
+            if(phase=="render"){
+                string render=key.Replace("Peak","Render");
+                if(n>m.GetValueOrDefault(render))m[render]=n;
+            }
         }
         if(generation is >=1 and <=8)Record("gpuPciePeakGen","gpuPcieMaxGen",generation.Value);
         if(ValidWidth(width))Record("gpuPciePeakWidth","gpuPcieMaxWidth",width!.Value);

@@ -17,6 +17,7 @@ internal sealed partial class Worker {
         bool nv=card.Vendor==0x10de;
         bool amd=card.Vendor==0x1002;
         r.Vendor=nv?"NVIDIA":amd?"AMD":"Intel"; r.Model=card.Name;
+        r.Field("Источник модели","OpenCL");
         r.Field("OpenCL · драйвер",card.Driver);
         r.Field("PCI Vendor",card.Vendor.ToString("X4"));
         r.Field("Глобальная память OpenCL, МиБ",card.Bytes>>20);
@@ -62,13 +63,16 @@ internal sealed partial class Worker {
                 (memoryType,bios)=AmdInfo.Read(idx,card.Shared?null:r);
             }
             if(memoryType==null&&single) {
-                memoryType=win[0].Num("VideoMemoryType") switch {3=>"VRAM (WMI)",4=>"DRAM (WMI)",5=>"SRAM (WMI)",6=>"WRAM (WMI)",8=>"SDRAM (WMI)",_=>null};
+                memoryType=GraphicsInfo.MemoryClass(win[0].Num("VideoMemoryType"));
             }
             var pci=Regex.Match(pnp??"","VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(&SUBSYS_[0-9A-F]{8})?",RegexOptions.IgnoreCase);
-            r.Field("PCI ID",pci.Success?pci.Value:null);
-            r.Field("VRAM, МиБ",!card.Shared&&mib>0?mib:null);
-            if(card.Shared) r.Field("Память GPU","Общая с ОЗУ по данным OpenCL");
-            else if(mib>0)r.Field("Источник объёма видеопамяти",ml.Memory>0?"NVML":"LibreHardwareMonitor");
+            if(pci.Success){
+                r.Field("PCI ID",pci.Value);
+                r.Field("Источник PCI ID",ml.Pci!=null?"NVML":single?"Windows WMI":"LibreHardwareMonitor");
+            }
+            if(!string.IsNullOrWhiteSpace(bios))r.Field("Источник VBIOS",nv?"NVML":"AMD ADL");
+            if(!string.IsNullOrWhiteSpace(memoryType))r.Field("Источник типа памяти",memoryType.Contains("WMI")?"Windows WMI":"AMD ADL");
+            r.Miss("Подлинность и история изменений VBIOS");
             r.Field("VBIOS",bios);
             r.Field("Тип видеопамяти",memoryType);
             if(string.IsNullOrEmpty(memoryType)||memoryType.Contains("WMI")) r.Miss("Точный стандарт GDDR / HBM");
@@ -89,8 +93,8 @@ internal sealed partial class Worker {
             r.Results["availableRamMiB"]=initial.AvailableMiB;
             r.Results["availableCommitMiB"]=initial.CommitMiB;
             GpuMemoryBudget.Check(initial.AvailableMiB,initial.CommitMiB,true);
-            // Four D3D surfaces plus room for both CPU evidence copies.
-            long renderMiB=((long)r.Plan.Width*r.Plan.Height*24+1048575)/1048576;
+            // Color, depth, two staging pairs and two CPU evidence copies.
+            long renderMiB=((long)r.Plan.Width*r.Plan.Height*32+1048575)/1048576;
             if(r.Plan.Width>640){
                 GpuMemoryBudget.Check(initial.AvailableMiB-renderMiB,initial.CommitMiB-renderMiB,true);
                 if(ml.Free is long room && room<renderMiB+128)
@@ -99,14 +103,37 @@ internal sealed partial class Worker {
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
             using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid){Present=Preview};
+            if(!pci.Success){
+                r.Field("PCI ID",dx.PciId);
+                if(dx.PciId!=null)r.Field("Источник PCI ID","Windows DXGI");
+            }
+            bool shared=GpuSelection.Integrated(card)||(dx.DedicatedMiB==0&&ml.Memory is not >0);
+            r.Results["gpuShared"]=shared?1:0;
+            if(shared){
+                r.Field("Источник объёма видеопамяти",card.Shared?"OpenCL · общая память":
+                    dx.DedicatedMiB==0?"Windows DXGI":"По модели OpenCL · предположительно");
+                r.Field("Память GPU",card.Shared?"Общая с ОЗУ по данным OpenCL":
+                    dx.DedicatedMiB==0?"Нет выделенной видеопамяти по DXGI":"Встроенный GPU · проверка в общей памяти");
+            } else {
+                string source=ml.Memory>0?"NVML":"LibreHardwareMonitor";
+                if(mib is null or <=0){
+                    mib=dx.DedicatedMiB;
+                    source="Windows DXGI";
+                }
+                if(mib is >0 and <=1048576){
+                    r.Field("VRAM, МиБ",mib.Value);
+                    r.Field("Источник объёма видеопамяти",source);
+                    r.Results["vramTotalMiB"]=mib.Value;
+                } else r.Miss("VRAM, МиБ");
+            }
             var caps=DirectXStress.WindowsLimits(dx.Luid??card.Luid);
             var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC);
             Identify();
             var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
-                Dedicated=!card.Shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
+                Dedicated=!shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
             };
             double? Free() {
-                if(card.Shared) return null;
+                if(shared) return null;
                 // DXGI reports the remaining process budget, not physical free
                 // VRAM. Use the tighter limit from the available sources.
                 double? driver=ml.Free??Peak(gpu?.Sensors??[],SensorType.SmallData,"GPU Memory Free");
@@ -234,20 +261,25 @@ internal sealed partial class Worker {
             r.Results["commitAfterDxMiB"]=current.CommitMiB;
             if(free.HasValue)r.Results["videoBudgetMiB"]=Math.Round(free.Value,1);
             var budget=GpuMemoryBudget.StressBudget(Math.Min(initial.AvailableMiB,current.AvailableMiB),
-                Math.Min(initial.CommitMiB,current.CommitMiB),free,card.Shared);
+                Math.Min(initial.CommitMiB,current.CommitMiB),free,shared);
             Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,bios}));
+            if(r.Resume!=null&&(
+               r.Resume.Values.TryGetValue("gpuShared",out double wasShared)&&wasShared!=(shared?1:0)||
+               r.Resume.Values.TryGetValue("vramTotalMiB",out double before)&&before!=mib))
+                throw new Stop("Параметры задания не совпали. Изменились сведения о памяти GPU. Начните новый тест.");
             int requested=r.Resume==null?budget.Size:(int)r.Resume.Values["vramBufferMiB"];
             if(requested>budget.Size)throw new Stop("Параметры задания не совпали. Освободите видеопамять.");
-            using var workload=new OpenCl(card,requested,DuringAllocation);
+            using var workload=new OpenCl(card with {Shared=shared},requested,DuringAllocation);
             r.Results["vramLimit"]=workload.MiB<budget.Size?6:budget.Reason;
             WarmSensors(comp);
             bool allowPulses=(automatic||cycle&&!restoring||restoring&&r.Results.ContainsKey("dxPulseCount")) &&
-                !card.Shared && r.Plan.SelectedMode==2 && (idle.Hotspot==null||idle.MemoryC==null);
+                !shared && r.Plan.SelectedMode==2 && (idle.Hotspot==null||idle.MemoryC==null);
             if(allowPulses){
                 r.Results.TryAdd("dxPulseCount",0);
                 r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
             }
-            Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n);
+            Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n,
+                enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark);
         } finally {comp.Close();}
     }
 }

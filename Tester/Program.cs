@@ -269,7 +269,7 @@ sealed partial class MainForm : Form {
                     await OpenProfile(m.TryGetProperty("choose",out var pick)&&pick.ValueKind==JsonValueKind.True);
                     break;
                 case "returnToSite" when launch.Pages!=null:
-                    OpenInBrowser(returnLink??PagesJob.Site);
+                    OpenInBrowser(returnLink==null?PagesJob.Site:launch.Pages.BrowserDestination(returnLink));
                     break;
                 case "copyReturn" when returnLink!=null:
                     Clipboard.SetText(returnLink);
@@ -312,14 +312,20 @@ sealed partial class MainForm : Form {
                 Send(new{type="transfer",state="waitingTab"});
                 connecting?.Cancel();
                 await connection;
-                if(restoredDraft&&!Buyer){
+                bool large=returnLink.Length>=1900;
+                if(restoredDraft&&!Buyer&&!large){
                     OpenInBrowser(returnLink);
                     Send(new{type="transfer",state="reopened"});return;
                 }
                 bool delivered=false;JsonElement? comparison=null;
-                try { delivered=await TabReturn.SendAsync(launch.Pages,returnLink,updateCancel.Token,value=>comparison=value,RememberBrowser); }
+                try {
+                    var transfer=TabReturn.SendAsync(launch.Pages,returnLink,updateCancel.Token,value=>comparison=value,RememberBrowser);
+                    if(large&&restoredDraft&&!Buyer&&!transfer.IsCompleted)
+                        OpenInBrowser(launch.Pages.BrowserDestination(returnLink));
+                    delivered=await transfer;
+                }
                 catch(Exception e) when(e is OperationCanceledException or System.Net.Sockets.SocketException or IOException) {}
-                if(!delivered&&!IsDisposed&&!updateCancel.IsCancellationRequested&&sourceBrowser!=null)
+                if(!large&&!delivered&&!IsDisposed&&!updateCancel.IsCancellationRequested&&sourceBrowser!=null)
                     LaunchIn(sourceBrowser,returnLink);
                 if(!IsDisposed)Send(new{type="transfer",state=delivered?"browser":"manualTab",comparison});
             } else {

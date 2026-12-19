@@ -62,6 +62,19 @@ static class PassportTests {
             foreach(var k in localOnly)
                 if(sent.TryGetProperty(k,out _))throw new Exception("Local diagnostic escaped "+k);
         }
+        // A full GPU report can exceed Windows' URL budget. Preserve all charts
+        // for the local receiver and restrict the shell command to the original route.
+        var large=new Report(new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=640}){Finished=DateTimeOffset.UtcNow};
+        large.Results["gpuProof"]=1;
+        for(int i=0;i<200;i++)large.Results["counter"+i]=Random.Shared.NextInt64(1L<<50);
+        foreach(var mode in new[]{"pages","order"}) {
+            var suffix=mode=="order"?"/1200/2/640/1":"";
+            var target=PagesJob.Parse($"bytebridge://{mode}/gpu/{id}/{Convert.ToHexStringLower(key)}{suffix}")!;
+            var link=target.ReturnLink(JsonSerializer.SerializeToElement(large,Wire.Opt));
+            string route=mode=="pages"?"product":"orders";
+            if(link.Length<=1900||link.Length>16100||target.BrowserDestination(link)!=PagesJob.Site+"#"+route+"/"+Guid.Parse(id).ToString("D"))
+                throw new Exception("GPU loopback size or fallback route");
+        }
         // The 32-row cap applies to the summary only. All other metrics are
         // delivered as expandable groups in the same authenticated packet.
         var buyer=PagesJob.Parse($"bytebridge://order/gpu/{id}/{Convert.ToHexStringLower(key)}/1800/3/3840")!;

@@ -130,6 +130,7 @@ public class Report(Plan plan) {
             if(!Samples.Any(s=>s.Watts.HasValue)) Miss("Энергопотребление");
             if(!Samples.Any(s=>s.Phase=="bench")) Miss("Бенчмарк");
             if(Plan.Kind=="gpu") {
+                GraphicsInfo.MemoryCoverage(this);
                 if(!Samples.Any(s=>s.Hotspot.HasValue)) Miss("Hotspot");
                 if(!Samples.Any(s=>s.Rpm.HasValue)) Miss("Обороты вентиляторов");
                 if(!Samples.Any(s=>s.MemoryC.HasValue)) Miss("Температура видеопамяти");
@@ -147,7 +148,12 @@ public class Report(Plan plan) {
         if(Plan.Kind=="ram" && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
         if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
         if(state=="completed" && Errors==0 && Plan.Kind=="gpu" && !Plan.DxProbe && !Plan.Combined && Plan.Valid()) {
-            if(!GpuLoadEvidence.ProfileReached(this)) {
+            string? missing=Results.ContainsKey("gpuProof")?GraphicsBenchmark.Missing(this):null;
+            if(missing!=null){
+                state="incomplete";
+                reason=missing;
+                Miss(missing);
+            } else if(!GpuLoadEvidence.ProfileReached(this)) {
                 state="incomplete";
                 reason="Недостаточно данных о длительной нагрузке GPU. Стресс-тест не подтверждён. Проверьте график и температурные ограничения.";
                 Miss("Подтверждённая нагрузка GPU в выбранном диапазоне");
@@ -169,7 +175,7 @@ public class Report(Plan plan) {
         if(Model!="") {
             string key=Plan.Kind+"|"+Vendor+"|"+Model;
             if(UnitHash!=null) DeviceId=Wire.Hash(key+"|"+UnitHash);
-            Configuration=Wire.Hash(key+"|"+Wire.Json(Facts.Where(x=>!BoardSensorReport.IsReading(x.Key)).OrderBy(x=>x.Key,StringComparer.Ordinal)));
+            Configuration=Wire.Hash(key+"|"+Wire.Json(Facts.Where(x=>!BoardSensorReport.IsReading(x.Key)&&!GraphicsInfo.IsSource(x.Key)).OrderBy(x=>x.Key,StringComparer.Ordinal)));
         }
         Snapshot=Wire.Hash(Wire.Json(new{State,Started,Finished,Samples,Results,Errors,Passes}));
     }

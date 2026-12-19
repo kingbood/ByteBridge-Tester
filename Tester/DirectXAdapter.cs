@@ -7,6 +7,8 @@ namespace ByteBridge;
 // display adapter, WARP or reference fallback, even on switchable-graphics laptops.
 internal sealed unsafe partial class DirectXStress {
     public long? Luid { get; private set; }
+    public long DedicatedMiB {get; private set;}
+    public string? PciId {get; private set;}
     nint adapter3;
 
     // WDDM's current LOCAL budget for this process, not measured free physical VRAM.
@@ -46,6 +48,8 @@ internal sealed unsafe partial class DirectXStress {
                     selected=current;
                     current=0;
                     Luid=id;
+                    DedicatedMiB=(long)(desc.DedicatedVideo>>20);
+                    PciId=$"VEN_{desc.Vendor:X4}&DEV_{desc.Device:X4}&SUBSYS_{desc.Subsystem:X8}";
                 } finally { Release(current); }
             }
             if(selected==0) throw new Stop("Direct3D 11 · Не удалось связать аппаратный адаптер с выбранной видеокартой.");

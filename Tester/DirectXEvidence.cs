@@ -32,7 +32,7 @@ internal sealed unsafe partial class DirectXStress {
         values["dxSceneId"]=scene;values["dxX"]=x;values["dxY"]=y;
         string why=c.Different==0?"Кадры одинаковы, нарушено правило проверки":
             c.InvalidEither==0?"Два кадра различаются":"Кадры различаются и нарушено правило проверки";
-        r.Field("Direct3D · первое расхождение",$"Пара {values.GetValueOrDefault("dxFrames")}, точка ({x}, {y})");
+        r.Field("Direct3D · первое расхождение",$"Сцена {scene}, точка ({x}, {y})");
         r.Field("DX · проверка",why);
         r.Field("DX · кадр A",ColorText(c.PixelA)+" · "+Explain(c.RuleA));
         r.Field("DX · кадр B",ColorText(c.PixelB)+" · "+Explain(c.RuleB));

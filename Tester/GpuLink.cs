@@ -20,6 +20,7 @@ internal sealed class GpuLink(Report report,Nvml nvml,string? instance) {
     }
 
     long next;
+    bool fromNvml,fromWindows;
     public void Observe() {
         long now=Environment.TickCount64;
         if(now<next)return;
@@ -27,16 +28,27 @@ internal sealed class GpuLink(Report report,Nvml nvml,string? instance) {
         var (generation,width)=nvml.Link();
         bool needGen=!report.Results.ContainsKey("gpuPcieMaxGen");
         bool needWidth=!report.Results.ContainsKey("gpuPcieMaxWidth");
+        if(generation!=null||width!=null||(!fromWindows&&(!needGen||!needWidth)))fromNvml=true;
         if((generation==null||width==null||needGen||needWidth)&&
            instance?.StartsWith(@"PCI\",StringComparison.OrdinalIgnoreCase)==true){
             try {
                 if(CM_Locate_DevNodeW(out uint node,instance,0)==0) {
-                    if(needGen||needWidth)GraphicsInfo.PcieLimits(report,needGen?Property(node,11):null,needWidth?Property(node,12):null);
-                    generation??=Property(node,9);
-                    width??=Property(node,10);
+                    if(needGen||needWidth){
+                        GraphicsInfo.PcieLimits(report,needGen?Property(node,11):null,needWidth?Property(node,12):null);
+                        if((needGen&&report.Results.ContainsKey("gpuPcieMaxGen"))||
+                           (needWidth&&report.Results.ContainsKey("gpuPcieMaxWidth")))fromWindows=true;
+                    }
+                    if(generation==null&&Property(node,9) is uint gen){generation=gen;fromWindows=true;}
+                    if(width==null&&Property(node,10) is uint lanes){width=lanes;fromWindows=true;}
                 }
             } catch(EntryPointNotFoundException){} catch(DllNotFoundException){}
         }
-        GraphicsInfo.ObserveLink(report,generation,width);
+        // The current sample is added after Read() returns. Require an
+        // earlier render sample as well, so boundary readings stay unlabelled.
+        string? phase=report.Samples.Count==0?"idle":
+            report.Samples[^1].Phase=="render"&&report.Results.GetValueOrDefault("renderWallSec")<report.Plan.Seconds/2d?"render":null;
+        GraphicsInfo.ObserveLink(report,generation,width,phase);
+        if(fromNvml||fromWindows)report.Field("Источник PCIe",
+            fromNvml?(fromWindows?"NVML + Windows PnP":"NVML"):"Windows PnP");
     }
 }

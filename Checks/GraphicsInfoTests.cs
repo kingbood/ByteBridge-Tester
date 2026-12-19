@@ -106,6 +106,48 @@ static class GraphicsInfoTests {
             &&!intel.Facts.ContainsKey("NVIDIA Compute Capability"),"Intel extensions");
         data.Remove(0x1030);
         Require(!ReadVendor(0x10de).Facts.ContainsKey("NVIDIA Compute Capability"),"no guessed vendor properties");
+        Require(GraphicsInfo.MemoryClass(8)=="Burst Synchronous DRAM (WMI)"&&
+            GraphicsInfo.MemoryClass(12)=="SDRAM (WMI)"&&GraphicsInfo.MemoryClass(2)==null,"WMI memory categories");
+        var sample=new Report(new Plan("gpu",1200));
+        GraphicsInfo.ObserveLink(sample,1,1,"idle");
+        GraphicsInfo.ObserveLink(sample,3,8,"render");
+        GraphicsInfo.ObserveLink(sample,2,4,"render");
+        GraphicsInfo.ObserveLink(sample,4,16);
+        Require(sample.Results["gpuPcieIdleGen"]==1&&sample.Results["gpuPcieIdleWidth"]==1&&
+            sample.Results["gpuPcieRenderGen"]==3&&sample.Results["gpuPcieRenderWidth"]==8&&
+            sample.Results["gpuPciePeakGen"]==4,"separate idle and 3D PCIe readings");
+        var m=sample.Results;
+        m["gpuShared"]=0;
+        m["vramTotalMiB"]=2048;
+        void Allocate(int size){
+            m["vramBufferMiB"]=size;
+            m["vramSegments"]=size/16;
+            GraphicsInfo.MemoryCoverage(sample);
+        }
+        Allocate(1344);
+        Require(m["vramCheckedMiB"]==0&&!GraphicsInfo.MemorySufficient(sample),"allocated does not mean verified");
+        m["vramRounds"]=24;m["vramInitialRounds"]=12;m["vramWarmRounds"]=12;m["vramErrors"]=0;
+        GraphicsInfo.MemoryCoverage(sample);
+        Require(m["vramCoveragePct"]==65.62&&m["vramCheckedMiB"]==1344&&
+            GraphicsInfo.MemorySufficient(sample),"GT 720M buffer, not cumulative bytes");
+        m["vramErrors"]=1;
+        Require(!GraphicsInfo.MemorySufficient(sample),"VRAM mismatch");
+        m["vramErrors"]=0;
+        m["vramWarmRounds"]=11;
+        Require(!GraphicsInfo.MemorySufficient(sample),"incomplete warm verification");
+        m["vramWarmRounds"]=12;
+        Allocate(208);
+        Require(!GraphicsInfo.MemorySufficient(sample),"small 208 MiB buffer");
+        Allocate(1024);
+        Require(GraphicsInfo.MemorySufficient(sample),"50% coverage");
+        m.Remove("vramTotalMiB");
+        GraphicsInfo.MemoryCoverage(sample);
+        Require(!m.ContainsKey("vramCoveragePct")&&!GraphicsInfo.MemorySufficient(sample),"unknown denominator");
+        m["gpuShared"]=1;
+        Allocate(64);
+        Require(!m.ContainsKey("vramCoveragePct")&&!GraphicsInfo.MemorySufficient(sample),"small shared buffer");
+        Allocate(128);
+        Require(!m.ContainsKey("vramCoveragePct")&&GraphicsInfo.MemorySufficient(sample),"shared memory buffer");
         Console.WriteLine($"{count} GPU inventory and sensor checks passed");
     }
 }

@@ -8,6 +8,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
     readonly double offset=report.Resume?.Seconds??0;
     double Active=>offset+clock.Elapsed.TotalSeconds;
     readonly RenderControl? control=report.Plan.Kind=="gpu"&&!report.Plan.DxProbe?new(report.Plan.SelectedMode):null;
+    bool canOverlap, powerLimited;
     public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false) {
         void CheckDimm(Sample value) {
             if(report.Plan.Kind=="ram"&&value.MemoryC is double dimm) {
@@ -57,8 +58,10 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 sampleAt=sec;
                 checkPower();
                 var phase=stage(sec);
+                double previousPower=report.Results.GetValueOrDefault("powerFlags");
                 var current=read() with {Sec=Math.Round(sec,3), Phase=phase, Rate=phase==measuredPhase?rate:null};
                 var stamp=Active;
+                powerLimited=report.Results.GetValueOrDefault("powerFlags")>previousPower;
                 if(stamp-tm>3) throw new Stop("Измерение заняло слишком много времени. Проверка прервана.",protection:true);
                 tm=stamp; report.Elapsed=Math.Round(stamp,3);
                 report.Samples.Add(current);notify(current);
@@ -74,14 +77,14 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 if(adaptive!=null) {
                     var margin=gpuLimits?.Margin(current)??Math.Min(limit-current.Temp!.Value,
                         Math.Min(92-(current.Hotspot??0),88-(current.MemoryC??0)));
-                    adaptive.Observe(sec-offset,margin);
+                    adaptive.Observe(sec-offset,margin,phase=="render");
                     report.Results["thermalBackoff"]=adaptive.Cooling?1:0;
                 }
                 if(control!=null && phase=="render"){
                     control.Observe(current,limit,gpuLimits);
                     if(pulse!=null){
                         pulse.Observe(current,gpuLimits!,control.Duty,control.PulseBlocked(sec)||
-                            adaptive!.Cooling||report.Results.GetValueOrDefault("powerFlags")>0);
+                            adaptive!.Cooling||powerLimited);
                         report.Results["dxPulseCount"]=previousPulses+pulse.Count;
                     }
                     report.Results["dxCooling"]=control.Cooling||adaptive?.Cooling==true?1:0;
@@ -128,8 +131,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 duty=Math.Max(duty,pulse.Budget(begin));
             if(gpuLimits!=null) {
                 double margin=gpuLimits.Margin(last);
-                duty=Math.Min(duty,GpuThermals.DutyCeiling(margin));
-                if(margin<=12)waitCredit=Math.Max(0,waitCredit);
+                duty=Math.Min(duty,GpuThermals.DutyCeiling(margin,measuredPhase=="render"));
+                if(margin<=12 && (measuredPhase!="render"||control?.CanCreditSleep!=true))waitCredit=Math.Max(0,waitCredit);
             }
             if(adaptive!=null) {
                 if(report.Plan.Kind=="cpu")duty=adaptive.Budget;
@@ -139,23 +142,27 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 ? control?.CanCreditSleep!=true || duty<control.Duty
                 : control==null || adaptive?.Cooling!=false || !(gpuLimits?.Margin(last)>12)))waitCredit=0;
             try {
-                double checkedBefore=report.Results.GetValueOrDefault("dxCpuCheckSec");
+                // At most one extra pair, and only on a fresh, stable reading.
+                canOverlap=measuredPhase=="render" && control!=null && !control.PulseBlocked(begin)
+                    && adaptive?.Cooling==false && duty>=.70 && begin-sampleAt<1.5
+                    && gpuLimits?.Margin(last)>=11 && report.Results.GetValueOrDefault("thermalFlags")==0
+                    && report.Plan.SelectedMode>1 && last.Load is >=0 and <=100 && !powerLimited
+                    && report.Results.GetValueOrDefault("slowdownFlags")==0;
                 rate=step(begin);
                 double cost=Active-begin;
                 activity+=cost;
-                // CPU verification already leaves the GPU idle. Avoid a second
-                // pause for that time when the controller requests more work.
-                double cpu=measuredPhase=="render" && control?.CanCreditSleep==true &&
-                    adaptive?.Cooling==false && duty>=control.Duty
-                    ? Math.Clamp(report.Results.GetValueOrDefault("dxCpuCheckSec")-checkedBefore,0,cost) : 0;
-                waitCredit+=Math.Max(gentle?.020:0,Math.Max(cost-cpu,.0001)*(1/duty-1)-cpu);
+                // CPU verification may overlap GPU work; never subtract it from the duty budget.
+                waitCredit+=Math.Max(gentle?.020:0,Math.Max(cost,.0001)*(1/duty-1));
             } finally {
                 Account(measuredPhase,begin);
             }
         }
         report.Results["activeSec"]=Math.Round(activity,3);
     }
-    public void Gpu(OpenCl gpu,Func<Sample> read,double limit,Func<int,double> render,Action<int>? setDraws=null) {
+    public void Gpu(OpenCl gpu,Func<Sample> read,double limit,Func<int,double> render,Action<int>? setDraws=null,
+            Action<bool>? pipeline=null,Func<bool>? drain=null,Func<uint,double>? benchmark=null) {
+        if(benchmark!=null)report.Results["gpuProof"]=1;
+        var scene=new GraphicsBenchmark(report);
         report.Results["vramBufferMiB"]=gpu.MiB;
         report.Results["vramPatterns"]=OpenCl.MemoryPatterns;
         report.Results["vramSegments"]=gpu.Segments;
@@ -237,10 +244,14 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 var start=Stopwatch.GetTimestamp();
                 int iterations=control!.Iterations;
                 setDraws?.Invoke(control.DrawBudget(report.Results.GetValueOrDefault("thermalBackoff")==0 &&
-                    report.Results.GetValueOrDefault("powerFlags")==0 && !control.PulseBlocked(t)));
+                    !powerLimited && !control.PulseBlocked(t)));
+                pipeline?.Invoke(canOverlap);
                 double pairsPerSecond=render(iterations);
                 double pairSeconds=Stopwatch.GetElapsedTime(start).TotalSeconds;
-                control.PairCompleted(pairSeconds);
+                // In steady overlap, latency spans work for two pairs. Never
+                // hide a single slow submission or blocking read from the governor.
+                double latency=report.Results.GetValueOrDefault("dxPairLatencySec",pairSeconds);
+                control.PairCompleted(Math.Max(pairSeconds,canOverlap?latency/2:latency));
                 GpuLoadEvidence.RecordPair(report,t-renderStart!.Value+pairSeconds,schedule.Render);
                 report.Results["dxMaxIterations"]=Math.Max(iterations,report.Results.GetValueOrDefault("dxMaxIterations"));
                 renderTime+=Stopwatch.GetElapsedTime(start).TotalSeconds;
@@ -249,13 +260,27 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             }
             if(phase=="warmVram") {
                 if(warmStart==null) {
+                    var drainAt=Stopwatch.GetTimestamp();
+                    if(drain?.Invoke()==true) {
+                        GpuLoadEvidence.RecordPair(report,schedule.Render,schedule.Render);
+                        renderTime+=Stopwatch.GetElapsedTime(drainAt).TotalSeconds;
+                        report.Results["dxActiveSec"]=Math.Round(renderTime,6);
+                    }
                     CheckRender();
                     gpu.BeginMemoryCycle();warmStart=gpu.Rounds;
+                    return null; // back to the watchdog before any OpenCL work
                 }
                 Sweep(phase);return null;
             }
             if(phase=="bench"&&report.Results.GetValueOrDefault("vramWarmRounds")<OpenCl.MemoryPatterns)
                 throw new Stop("Не завершена сверка 12 шаблонов VRAM после прогрева.");
+            // The final window has 2 s of scheduling slack. Keep polling sensors
+            // and power on the normal engine clock. Never mix FPS with OpenCL rates.
+            if(benchmark!=null && phase=="bench" && t>=report.Plan.Seconds-32) {
+                if(report.Results.GetValueOrDefault("gfxSec")>=30)Thread.Sleep(5);
+                else scene.Step(t,benchmark,()=>Active);
+                return null;
+            }
             // VRAM sweeps run only in their scheduled windows.
             if(runs%64==0){
                 Verify("integerErrors",gpu.IntegerStep((uint)runs),"Целочисленная сверка GPU с CPU");
@@ -274,6 +299,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         CheckRender();
         if(report.Results.GetValueOrDefault("vramWarmRounds")<OpenCl.MemoryPatterns||integers==0||dispatches==0||time<=0)
             throw new Stop("Недостаточно проходов по VRAM или измерений скорости.");
+        report.Results["clBenchActiveSec"]=Math.Round(time,6);
         report.Results["checkedGflops"]=Math.Round(dispatches*OpenCl.OpsPerDispatch/time/1e9,2);
     }
     public void Cpu(Func<Sample> read, double limit) {

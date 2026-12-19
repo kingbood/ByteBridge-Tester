@@ -1,8 +1,26 @@
 namespace ByteBridge;
 
+// A constant 11–12 °C reserve previously renewed both governors’ holds
+// forever. Allow slow recovery only after fresh, stable observations. Keep
+// the old cut on the first dip, on renewed heating and close to any limit.
+sealed class RenderReserve {
+    double last=double.NaN,baseline=double.NaN,since=double.NaN,holdUntil;
+    public bool Hold(double sec,double margin,bool rising) {
+        bool gap=!double.IsFinite(last)||sec<=last||sec-last>2;
+        last=sec;
+        bool trend=baseline-margin>=2;
+        if(gap||trend||margin>baseline||sec-since>5){
+            baseline=margin;
+            since=sec;
+        }
+        if(rising||margin<=9||(margin<=12&&(gap||trend)))holdUntil=sec+5;
+        return sec<holdUntil;
+    }
+}
+
 // One decision per sensor interval. A target describes measured GPU utilization,
 // not the fraction of wall time spent inside a render call (which also reads
-// back, verifies and previews the pair). Never queue additional unchecked pairs.
+// back, verifies and previews the pair). Only retired pairs feed the controller.
 public sealed class RenderControl {
     readonly int mode, low, high, maxIterations;
     readonly double ceiling;
@@ -11,7 +29,8 @@ public sealed class RenderControl {
     public bool Cooling {get;private set;}
     double lastAdjustment=double.NegativeInfinity;
     double previousMargin=double.PositiveInfinity;
-    double holdUntil;
+    readonly RenderReserve reserve=new();
+    bool shaderHeadroom;
     bool slow, paced, stalled;
     int stablePairs, slowStreak, fastStreak;
     double stableSince=double.NaN, blockUntil;
@@ -83,8 +102,10 @@ public sealed class RenderControl {
         double margin=limits?.Margin(s)??Math.Min(limit-s.Temp!.Value,Math.Min(92-(s.Hotspot??0),88-(s.MemoryC??0)));
         bool rising=double.IsFinite(previousMargin)&&previousMargin-margin>=3;
         previousMargin=margin;
-        if(margin<=12||rising)holdUntil=s.Sec+5;
-        Cooling=margin<=12||s.Sec<holdUntil;
+        Cooling=reserve.Hold(s.Sec,margin,rising);
+        shaderHeadroom=margin>=14&&!Cooling;
+        if(!shaderHeadroom){Iterations=96;ExtraDraws=0;}
+        Duty=Math.Min(Duty,GpuThermals.DutyCeiling(margin,true));
         // Long readback/verification time is normal on some mobile GPUs.
         // Never treat a single slow frame as proof of sustained headroom.
         if(stalled){blockUntil=s.Sec+5;stalled=false;}
@@ -112,7 +133,7 @@ public sealed class RenderControl {
             Iterations=Math.Max(96,Iterations-32);
             lastAdjustment=s.Sec;
         }else if(s.Load<low && s.Sec-lastAdjustment>=1.5){
-            if(Duty>=ceiling&&s.Sec>=blockUntil){
+            if(shaderHeadroom&&Duty>=ceiling&&s.Sec>=blockUntil){
                 if(paced){
                     // Slow path: a small step only after multiple independently
                     // verified pairs and fresh below-target sensor samples.
@@ -122,7 +143,7 @@ public sealed class RenderControl {
                     }
                 }else if(!slow)Iterations=Math.Min(maxIterations,Iterations+32);
             }
-            Duty=Math.Min(ceiling,Duty+.04);
+            Duty=Math.Min(GpuThermals.DutyCeiling(margin,true),Math.Min(ceiling,Duty+.04));
             lastAdjustment=s.Sec;
         }
         slow=false;
@@ -132,13 +153,13 @@ public sealed class RenderControl {
     // after a fast, verified pair and collapse immediately on a slow batch.
     public int ExtraDraws {get;private set;}
     public int DrawBudget(bool allowed) {
-        if(!allowed || mode==1 || !CanCreditSleep || Cooling || stalled)ExtraDraws=0;
+        if(!allowed || !shaderHeadroom || mode==1 || !CanCreditSleep || Cooling || stalled)ExtraDraws=0;
         return ExtraDraws;
     }
     public bool PulseBlocked(double time)=>Cooling||stalled||time<blockUntil;
     public void PairCompleted(double seconds) {
         if(seconds>=.075)ExtraDraws=0;
-        else if(seconds<.045 && mode>1 && CanCreditSleep && !Cooling)
+        else if(seconds<.045 && shaderHeadroom && mode>1 && CanCreditSleep && !Cooling)
             ExtraDraws=Math.Min(32,ExtraDraws+1);
         if(seconds>=.035){
             slow=true;

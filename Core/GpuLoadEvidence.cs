@@ -27,6 +27,32 @@ public static class GpuLoadEvidence {
         var schedule=RenderControl.Schedule(seconds);
         var start=schedule.Vram+schedule.Compute;
         var count=(schedule.Render+59)/60;
+        var clocks=new (double sum,int count)[count];
+        var peaks=new int[seconds/60];
+        foreach(var s in report.Samples){
+            if(!double.IsFinite(s.Sec)||s.Sec<0||s.Sec>seconds||s.Phase=="idle")continue;
+            int k=Math.Min(peaks.Length-1,(int)(s.Sec/60));
+            if(s.Temp is >0 and <=255)peaks[k]=Math.Max(peaks[k],(int)Math.Round(s.Temp.Value));
+            double t=s.Sec-start;
+            if(s.Phase=="render"&&t>=0&&t<schedule.Render&&s.Mhz is >0 and <=8191){
+                ref var clock=ref clocks[(int)(t/60)];
+                clock.sum+=s.Mhz.Value;clock.count++;
+            }
+        }
+        // Keep each integer within 52 bits for lossless JSON/JavaScript round trips.
+        void Pack(string prefix,int bits,int size,int length,Func<int,long> read){
+            for(int i=0;i<length;i+=size){
+                long n=0;
+                for(int j=i;j<Math.Min(i+size,length);j++)n|=read(j)<<(bits*(j-i));
+                string key=prefix+i/size;
+                if(n>0)report.Results[key]=n;
+                else report.Results.Remove(key);
+            }
+        }
+        if(report.Results.ContainsKey("gpuProof")){
+            Pack("mhzBin",13,4,count,i=>clocks[i].count>0?(long)Math.Round(clocks[i].sum/clocks[i].count):0);
+            if(seconds>1800)Pack("tBin",8,6,peaks.Length,i=>peaks[i]);
+        }
         var sums=new double[count];
         var samples=new int[count];
         foreach(var s in report.Samples) {
@@ -58,6 +84,8 @@ public static class GpuLoadEvidence {
             _=>throw new InvalidOperationException("Неизвестный режим GPU.")
         };
         var values=report.Results;
+        values.Remove("dxProfileSec");
+        values.Remove("dxProfileLongestSec");
         values.Remove("dxObservedSec");
         values.Remove("dxHighSec");
         values.Remove("dxTargetSec");
@@ -113,6 +141,8 @@ public static class GpuLoadEvidence {
             values["dx70Sec"]=Seconds(adaptive);
             values["dx70LongestSec"]=Seconds(best);
         }
+        values["dxProfileSec"]=Seconds(adaptive);
+        values["dxProfileLongestSec"]=Seconds(best);
         values["dxObservedSec"]=Seconds(observed);
         values["dxHighSec"]=Seconds(busy);
         values["dxTargetSec"]=Seconds(target);

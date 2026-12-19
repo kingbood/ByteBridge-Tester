@@ -29,7 +29,7 @@ const shapes={
 const icon=(name,size=19)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${['play','stop'].includes(name)?'currentColor':'none'}" stroke="currentColor" stroke-width="${name==='pause'?2.8:1.85}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${shapes[name]}"/></svg>`
 const esc=value=>String(value??'—').replace(/[<>&"']/g,s=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[s])
 const profiles={
- gpu:['Видеокарта','видеокарты','Графический процессор',['Определение и проба OpenCL','VRAM до прогрева','Вычисления OpenCL','Рендеринг DirectX 11','VRAM после прогрева','Бенчмарк OpenCL'],'OpenCL · DirectX 11'],
+ gpu:['Видеокарта','видеокарты','Графический процессор',['Определение и проба OpenCL','VRAM до прогрева','Вычисления OpenCL','Рендеринг DirectX 11','VRAM после прогрева','Бенчмарки OpenCL и 3D'],'OpenCL · DirectX 11'],
  cpu:['Процессор','процессора','Центральный процессор',['Определение процессора','Плавный прогрев','FP32, FP64 и целые числа','Бенчмарк SHA-256','Формирование отчёта'],'Intel / AMD · x64'],
  ram:['Оперативная память','оперативной памяти','Оперативная память',['Поиск модулей','Запись и сверка шаблонов','Формирование отчёта'],'Модули и доступная ОЗУ'],
  ssd:['SSD','SSD','Твердотельный накопитель',['Определение SSD','Чтение SMART','Выборочное чтение','Формирование отчёта'],'SATA / NVMe'],
@@ -51,6 +51,8 @@ const labels={
   gpuComputeUnits:'Вычислительные блоки OpenCL',gpuPcieMaxGen:'Максимум PCIe · поколение',gpuPcieMaxWidth:'Максимум PCIe · линии',gpuMemoryBusyPeakPct:'Активность контроллера памяти · пик, %',gpuCorePeakMv:'Пиковое напряжение GPU, мВ',
   readOps:'Операции чтения',readIOPS:'Операций в секунду активного чтения',readMeanMs:'Средняя задержка, мс',readP50Ms:'Медиана задержки, мс',readP95Ms:'Задержка P95, мс',readP99Ms:'Задержка P99, мс',readWorstOffset:'Смещение самого долгого чтения, байт',
   sataCrcRaw:'Ошибки передачи SATA за всё время',nvmeWarningMinutes:'Выше порога предупреждения NVMe, мин',nvmeCriticalMinutes:'Критический нагрев NVMe, мин',
+  gfxVersion:'Методика ByteBridge DX11',gfxFps:'Бенчмарк DX11, FPS',gfxPairs:'Сверено пар в бенчмарке',gfxErrors:'Ошибки графического бенчмарка',gfxSec:'Бенчмарк DX11, с',gfxIterations:'Итерации шейдера',clBenchActiveSec:'Активные вычисления OpenCL, с',
+  dxProfileSec:'Выше или на пороге режима, с',dxProfileLongestSec:'Наибольший отрезок подряд, с',dxOverlapPairs:'Пар с перекрытием',dxQueueDepth:'Максимум пар в работе',vramTotalMiB:'Всего VRAM, МиБ',vramCheckedMiB:'Проверено в буфере, МиБ',vramCoveragePct:'Охват VRAM, %',
   sceneFrames:"Отрисовано кадров",sceneFps:"Последнее окно, FPS",sceneAvg:"Средняя скорость, FPS",sceneMin:"Минимум, FPS",sceneMax:"Максимум, FPS",sceneMs:"Время кадра в последнем окне, мс",sceneElapsed:"Время серии 3D, с",gpuUsedMiB:"Занято VRAM, МиБ",gpuTotalMiB:"Объём VRAM, МиБ",gpuLimitW:"Лимит мощности, Вт",fan0Pct:"Вентилятор 0, %",fan1Pct:"Вентилятор 1, %",fan0Rpm:"Вентилятор 0, об/мин",fan1Rpm:"Вентилятор 1, об/мин",
   wheaEvents:'Предупреждения и ошибки WHEA',displayResets:'Сбросы видеодрайвера',diskEvents:'Ошибки и повторы операций диска',
   dxPairMismatch:'Различий между кадрами',dxInvalidA:'Нарушений в A',dxInvalidB:'Нарушений в B',dxRuleMismatch:'Точек с нарушением правил',dxSceneId:'Номер сцены',dxX:'Координата X',dxY:'Координата Y',
@@ -296,7 +298,7 @@ function updateHud(live,s){
  $('gpuTime').textContent=(demo?'ДЕМО · ':'')+'GPU  /  '+time(Math.max(clockSec,s.sec))
  $('gpuReadings').innerHTML='<div class="hudId">D3D11 · '+renderWidth+' × '+(renderWidth*9/16)+''+(id?' · '+id[1]+'-'+id[2]:'')+'</div>'+
  (dx&&!demo?'<div>'+(gpuMode===3||v.dxPulseCount!=null?'Авто':'Ограничение')+' · '+(v.dxCooling?'Снижаем нагрузку':modeTargets[gpuMode])+'</div>':'')+
- (dx?'<div class="hudFps"><strong>'+unit(v.sceneFps)+'</strong> FPS · '+unit(v.sceneMs,' мс')+'</div><div>Мин '+unit(v.sceneMin)+' · Макс '+unit(v.sceneMax)+' · Сред '+unit(v.sceneAvg)+'</div><div>'+unit(v.sceneFrames,' кадров')+' · '+unit(v.dxFrames,' пар')+' · '+time(v.sceneElapsed||0)+'</div>':
+ (v.gfxVersion===1&&s.phase==='bench'?'<div class="hudFps">Бенчмарк DX11 · '+unit(v.gfxFps,' FPS')+'</div>':dx?'<div class="hudFps"><strong>'+unit(v.sceneFps)+'</strong> FPS · '+unit(v.sceneMs,' мс')+'</div><div>Мин '+unit(v.sceneMin)+' · Макс '+unit(v.sceneMax)+' · Сред '+unit(v.sceneAvg)+'</div><div>'+unit(v.sceneFrames,' кадров')+' · '+unit(v.dxFrames,' пар')+' · '+time(v.sceneElapsed||0)+'</div>':
  '<div>'+(v.sceneFrames?unit(v.sceneAvg,' FPS в среднем')+' · '+unit(v.sceneFrames,' кадров'):'FPS появится на этапе 3D')+'</div>')+
  row('GPU',s.temp,v.stopC||100,' °C','#ffab60',n(v.stopC)?' / '+v.stopC:'')+row('Hotspot',s.hotspot,v.hotspotStopC||100,' °C','#ff8262',n(v.hotspotStopC)&&n(s.hotspot)?' / '+v.hotspotStopC:'')+row('Нагрузка',s.load,100,'%','#65baff')+
  row('VRAM °C',s.memoryC,v.vramStopC||100,' °C','#ffab60',n(v.vramStopC)&&n(s.memoryC)?' / '+v.vramStopC:'')+row('VRAM',n(used)&&total?Math.round(100*used/total):null,100,'%','#68dfae',n(used)?' · '+display(used)+' МиБ':'')+
@@ -571,9 +573,9 @@ function stageEvidence(r){
      const rounds=x[key]
      const failure=x.vramErrors>0&&(warm?hasPhase('warmVram')||hasPhase('bench'):!hasPhase('warmVram')&&!hasPhase('bench'))
      const timing=warm?'warmVramSec':'vramSec'
-     const data=rounds!=null||x[timing]>0||failure?' vramBufferMiB vramSegments vramPatterns vramHostWords vramRetentionRounds vramAddressRounds vramWalkingRounds vramHostCoverageKiB vramErrors':''
+     const data=rounds!=null||x[timing]>0||failure?' vramTotalMiB vramBufferMiB vramCheckedMiB vramCoveragePct vramSegments vramPatterns vramHostWords vramRetentionRounds vramAddressRounds vramWalkingRounds vramHostCoverageKiB vramErrors':''
      stage(warm?'VRAM после прогрева':'VRAM до прогрева',key+' '+timing+data,
-       rounds>=12&&x.vramPatterns===12&&x.vramHostWords>0&&x.vramErrors!=null,failure,
+       rounds>=12&&(!x.gpuProof||(x.gpuShared===1?x.vramCheckedMiB>=128:x.vramCoveragePct>=50))&&x.vramPatterns===12&&x.vramHostWords>0&&x.vramErrors!=null,failure,
        rounds==null?'':counted(rounds,'проход','прохода','проходов'),
        'Минимум 12 шаблонов в выделенном буфере. Слова, сверенные на CPU, и ошибки VRAM подсчитаны за весь тест. Память, занятую системой, проверить нельзя.')
    }
@@ -582,14 +584,20 @@ function stageEvidence(r){
      x.integerRuns>0&&x.integerErrors===0&&x.computeErrors===0&&(complete||hasPhase('render')),
      x.computeErrors>0||x.integerErrors>0,'','Сверяются операции FP32 и целые числа. Счётчики вычислений включают бенчмарк.')
    const minimum=Math.ceil(Math.min(60,(r.plan?.seconds??seconds)/8))
-   stage('Рендеринг DirectX 11','renderSec dxLoad dxObservedSec dxTargetSec dxCoolingSec dxSleepSec dxMapWaitSec dxCpuCheckSec dxStressDraws dxCoolingSamples dxMaxIterations gpuMemoryBusyPeakPct gpuCorePeakMv sceneFrames sceneAvg sceneMin sceneMax sceneMs dxActiveSec dxFrames dxPixels dxErrors dxFps dxHresult'+(x.dxFrames!=null?' dxWidth dxHeight':''),
-     x.dxFrames>=minimum&&x.dxPixels===x.dxFrames*(x.dxWidth??640)*(x.dxHeight??360)&&x.dxErrors===0&&x.dxActiveSec>0&&(complete||hasPhase('warmVram')),
+   const planSec=(r.plan?.seconds??seconds)/2
+   const sustained=!x.gpuProof||x.dxObservedSec>=planSec*.9&&x.dxProfileSec>=planSec*.8&&x.dxProfileLongestSec>=60
+   stage('Стресс-тест DirectX 11','renderSec dxProfileSec dxProfileLongestSec dxQueueDepth dxOverlapPairs dxLoad dxObservedSec dxTargetSec dxCoolingSec dxSleepSec dxMapWaitSec dxCpuCheckSec dxStressDraws dxCoolingSamples dxMaxIterations gpuMemoryBusyPeakPct gpuCorePeakMv sceneFrames sceneAvg sceneMin sceneMax sceneMs dxActiveSec dxFrames dxPixels dxErrors dxFps dxHresult'+(x.dxFrames!=null?' dxWidth dxHeight':''),
+     sustained&&x.dxFrames>=minimum&&x.dxPixels===x.dxFrames*(x.dxWidth??640)*(x.dxHeight??360)&&x.dxErrors===0&&x.dxActiveSec>0&&(complete||hasPhase('warmVram')),
      x.dxErrors>0||x.dxHresult!=null,x.dxFrames==null?'':counted(x.dxFrames,'пара','пары','пар'),
-     'Два кадра одной сцены сравниваются попиксельно. Минимум '+minimum+' пар. Скорость включает сверку. Во время чтения кадров, сравнения на процессоре и пауз для охлаждения загрузка GPU может снижаться. Повторяемый дефект в обоих кадрах может остаться незамеченным.',
+     (x.gpuProof?'Нужны замеры за 90% этапа и загрузка от '+[0,40,70,90][x.dxMode]+'% не менее 80% времени, включая минуту подряд. ':'')+'Два кадра одной сцены сравниваются попиксельно. Минимум '+minimum+' пар. Скорость включает сверку. Во время чтения кадров, сравнения на процессоре и пауз для охлаждения загрузка GPU может снижаться. Повторяемый дефект в обоих кадрах может остаться незамеченным.',
      facts['Direct3D · первое расхождение']?{'Первое расхождение':facts['Direct3D · первое расхождение']}:{})
    vram(true)
-   stage('Бенчмарк OpenCL','benchSec checkedGflops',x.checkedGflops>0,false,
+   stage('Бенчмарк OpenCL','clBenchActiveSec checkedGflops',x.checkedGflops>0,false,
      x.checkedGflops==null?'':display(x.checkedGflops)+' GFLOP/s','Скорость собственных вычислений ByteBridge. Не эквивалентна баллам 3DMark.')
+   if(x.gpuProof)stage('Графический бенчмарк DX11','gfxVersion dxWidth dxHeight gfxIterations gfxSec gfxPairs gfxFps gfxErrors',
+     x.gfxSec>=30&&x.gfxSec<=33&&x.gfxPairs>=30&&x.gfxErrors===0,x.gfxErrors>0,
+     x.gfxSec>=30&&x.gfxErrors===0&&x.gfxPairs>=30?display(x.gfxFps)+' FPS':'',
+     'ByteBridge DX11 v1 · вращающийся тор · 96 итераций · 30 с. Два кадра на каждую сверенную пару, делённые на время со сверкой и паузами. В играх FPS будет другим.')
    return stages
  }
  stage(profiles[kind][3][0],'',!!r.model,false,'','',model)
@@ -669,7 +677,7 @@ function evidence(r){
  const missing=r.missing?.length?disclosure('Не проверено или недоступно','<ul>'+r.missing.map(t=>'<li>'+esc(labels[t]||t)+'</li>').join('')+'</ul>',String(r.missing.length),'missing',!complete):''
  return '<h3>Этапы проверки</h3>'+stages+'<h3>Подробности</h3>'+sensors+system+missing+
    disclosure('Характеристики и идентификация',rows({...r.facts,...(r.deviceId?{'Device ID':r.deviceId}:{})}))+
-   disclosure('Все измерения',rows({'Выполнено, с':r.elapsed,'Ошибки сверки':r.passes||r.errors?r.errors:null,'Проходов':r.passes,...x}))
+   disclosure('Все измерения',rows({'Выполнено, с':r.elapsed,'Ошибки сверки':r.passes||r.errors?r.errors:null,'Проходов':r.passes,...Object.fromEntries(Object.entries(x).filter(([k])=>! /^(fpsBin|dxMin|mhzBin|tBin)\d+$/.test(k)))}))
 }
 function dxEvidence(r){
  const x=r.results||{},f=r.facts||{}

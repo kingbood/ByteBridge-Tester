@@ -9,6 +9,7 @@ void Check(bool ok,string name) {
     checks++;
 }
 
+WindowTests.Run(Check);
 if(IntPtr.Size!=8) throw new PlatformNotSupportedException("The tester uses the 64-bit Windows ABI.");
 foreach(var (name,expected) in new (string,int)[]{
     ("AdapterDesc",312), ("QueryInfo",24), ("OpenAdapter",12), ("AdapterAddress",12),

@@ -96,7 +96,7 @@ public sealed class PagesJob {
         "Производитель","Источник отпечатка","Серийный номер платы","Частота WMI, МГц","Кэш L2, КиБ","Кэш L3, КиБ",
         "ОЗУ, МиБ","Опрошено устройств PnP","PCI Vendor","HealthStatus Windows","Датчик температуры","Контроль троттлинга","Direct3D","Direct3D · первое расхождение","VRAM · место расхождения","Память GPU","PawnIO","Термодатчики DIMM"];
     static readonly string[] Groups=["Устройства PCI / PCIe","Контроллеры SATA","USB","Сеть","Аудио"];
-    static bool PublicField(string k)=>Fields.Contains(k)||Groups.Any(g=>k==g||k==g+" · устройств")
+    static bool PublicField(string k)=>GraphicsInfo.IsSource(k)||Fields.Contains(k)||Groups.Any(g=>k==g||k==g+" · устройств")
         ||Regex.IsMatch(k,@"\A(Модуль [0-9]+|(Настроено|Паспортная скорость) [0-9]+, MT/s|SPD [0-9]+ · [^, ]{1,24}, нс)\z");
     // Drop optional descriptions first. Preserve the comparison keys used by
     // identity.js, especially the GPU fingerprint source (UUID vs board ID).
@@ -107,6 +107,7 @@ public sealed class PagesJob {
         // Detailed GPU reports can exhaust the URL budget. Keep the sources
         // of the thermal readings ahead of optional marketing descriptions.
         "Термозащита GPU" or "Датчик температуры" or "Контроль троттлинга"=>0,
+        _ when GraphicsInfo.IsSource(name)=>0,
         _=>Groups.Contains(name)?4:name.StartsWith("SPD ")?3:Fields.Contains(name)?1:2
     };
     static byte[] Pack(byte[] bytes) {
@@ -149,6 +150,12 @@ public sealed class PagesJob {
             .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "extendedMiB" or "readUniqueMiB" or "readCoveragePct" or "dxActiveSec"?6:2));
         return (peaks,values);
     }
+    // Never pass a long encrypted payload to ShellExecute. Opening the existing
+    // listing/order wakes its authenticated loopback receiver in the original profile.
+    public string BrowserDestination(string link) {
+        if(link.Length<1900)return link;
+        return Site+(Buyer?"#orders/":"#product/")+Guid.ParseExact(Id,"N").ToString("D");
+    }
     public string ReturnLink(JsonElement r) {
         Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
         if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||plan.Scenario||(plan.LocalSensors&&!History)||
@@ -171,7 +178,10 @@ public sealed class PagesJob {
         var model=Trim(r.GetProperty("model").GetString(),98);
         bool truncated=facts.Values.Any(x=>x.EndsWith('…'));
         byte[] plain;
-        // Bound the Windows ShellExecute URL even with long localized WMI fields.
+        // Modern GPU graphs and provenance use the local listener, with the
+        // short original route as the shell destination. Other profiles and
+        // older clients keep their original self-contained URL budget.
+        int maxBytes=Kind=="gpu"&&values.ContainsKey("gpuProof")?11900:1280;
         while(true){
             plain=Pack(JsonSerializer.SerializeToUtf8Bytes(new{
                 v=2,version=r.GetProperty("version").GetString(),truncated,unit,buyer=Buyer,kind=Kind,level=plan.Level,seconds=plan.Seconds,model,state,reason=state=="completed"?"":reason,
@@ -180,7 +190,7 @@ public sealed class PagesJob {
                 errors=r.GetProperty("errors").GetInt64(),passes=r.GetProperty("passes").GetInt64(),
                 values,packed,peaks,facts,absent,missingCount
             },Compact));
-            if(plain.Length<=1280 && facts.Count<=96 && absent.Count<=128)break;
+            if(plain.Length<=maxBytes && facts.Count<=96 && absent.Count<=128)break;
             truncated=true;
             if(facts.Count>96||facts.Count>0&&Groups.Contains(facts.Keys.Last()))facts.Remove(facts.Keys.Last());
             else if(absent.Count!=0)absent.RemoveAt(absent.Count-1);

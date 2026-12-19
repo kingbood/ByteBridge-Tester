@@ -22,6 +22,37 @@ static class GpuThermalTests {
         Require(RenderControl.Automatic([ready,ready with{Hotspot=null},ready],mobile)==2,"limited without hotspot");
         Require(RenderControl.Automatic([ready,ready with{Load=null},ready],mobile)==1,"limited without load");
         Protected(()=>RenderControl.Automatic([ready,ready with{Temp=null}],mobile),"never without temperature");
+        // Repeat the measured 720M peak and low load as a constant synthetic
+        // input. We can check the scheduler, never infer what utilization
+        // a real card will achieve from the duty budget.
+        var scene=new RenderControl(2);
+        var adaptive=new AdaptiveDuty(true);
+        var compute=new AdaptiveDuty(true);
+        for(int i=0;i<120;i++){
+            var reading=new Sample(i,"render",62,Load:32.61);
+            scene.Observe(reading,73,mobile);
+            scene.PairCompleted(.144);
+            adaptive.Observe(i,11,true);
+            compute.Observe(i,11);
+            Require(scene.Duty<=.851&&adaptive.Budget<=.851&&
+                scene.Iterations==96&&scene.DrawBudget(true)==0,"moderate reserve keeps work bounded");
+            if(i<5)Require(scene.Cooling&&adaptive.Cooling,"first dip holds both governors");
+        }
+        Require(!scene.Cooling&&!adaptive.Cooling&&scene.Duty>.84&&adaptive.Budget>.84,
+            "stable 62/73 recovers, no endless cooldown");
+        Require(compute.Cooling&&compute.Budget<.54,"OpenCL does not adopt renderer policy");
+        scene.Observe(new Sample(120,"render",65,Load:30),73,mobile);
+        adaptive.Observe(120,8,true);
+        Require(scene.Cooling&&scene.Duty<.4&&adaptive.Cooling&&adaptive.Budget<.4,"rapid heat cuts work");
+        Protected(()=>scene.Observe(new Sample(121,"render",65,Load:null),73,mobile),"lost load under stress");
+        Protected(()=>scene.Observe(new Sample(121,"render",null,Load:65),73,mobile),"lost core under stress");
+        Protected(()=>scene.Observe(new Sample(121,"render",73,Load:65),73,mobile),"mobile limit under stress");
+        Protected(()=>adaptive.Observe(121,double.NaN,true),"invalid thermal reading");
+        for(int i=1;i<=200;i++){
+            var budget=GpuThermals.DutyCeiling(i/10d,true);
+            Require(budget>=GpuThermals.DutyCeiling((i-1)/10d,true)&&budget<=1&&
+                (i>50||budget<=.12),"monotone renderer cap and reserve");
+        }
         var selected=new Report(new Plan("gpu",1200){GpuMode=1});
         selected.SelectGpuLoad(3);
         Require(selected.Plan.GpuMode==3&&selected.Results["dxMode"]==3,"actual plan in report");

@@ -78,7 +78,16 @@ public sealed class GpuThermals {
         if(idle&&Margin(s)<=8)throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }
 
-    public static double DutyCeiling(double margin)=>margin<=Reserve?.12:margin<=12?.12+(margin-Reserve)*.08:1;
+    // Hard stops and preflight margins apply independently. Only a stable
+    // renderer can approach these caps; the transient controller cuts sooner.
+    public static double DutyCeiling(double margin,bool render=false) {
+        if(margin<=Reserve)return .12;
+        if(!render||margin<=9)return margin<=12?.12+(margin-Reserve)*.08:1;
+        if(margin<=10)return .44+(margin-9)*.24;
+        if(margin<=11)return .68+(margin-10)*.17;
+        if(margin<=12)return .85+(margin-11)*.10;
+        return Math.Min(1,.95+(margin-12)*.05);
+    }
     public void CheckRise(Sample before,Sample now) {
         if(Margin(now)<=12&&(now.Temp-before.Temp>=12||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12))
             throw new Stop("Быстрый рост температуры у порога остановки.",protection:true);

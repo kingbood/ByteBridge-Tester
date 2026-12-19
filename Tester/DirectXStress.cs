@@ -4,13 +4,18 @@ using System.Text;
 
 namespace ByteBridge;
 
-// Single-worker, offscreen D3D11 test. The engine requests one bounded pair at
-// a time; it owns sensor polling, pacing, thermal limits and cancellation. The
+// Single-worker D3D11. Each engine step retires one checked pair, with at
+// most one further pair in flight. The engine owns pacing and limits. The
 // supervisor still enforces a deadline if a native driver call never returns.
 internal sealed unsafe partial class DirectXStress : IDisposable {
     readonly Report report;
     readonly List<nint> resources=[];
-    nint device,ctx,target,color,depth,constants,first,second;
+    nint device,ctx,target,color,depth,constants;
+    readonly nint[] first=new nint[2],second=new nint[2];
+    PairWindow? queue;
+    internal bool Pipeline {get;set;}
+    double mapWait,cpuCheck;
+    long stepStart;
     uint frame;
     internal int ExtraDraws {get;set;}
     double activeSeconds;
@@ -76,42 +81,91 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         }
     }
     public double Step(int iterations){
-        if(frame==0&&report.Resume!=null){
+        if(queue==null){
             frame=previous=checked((uint)report.Results.GetValueOrDefault("dxFrames"));
             window=report.Results.GetValueOrDefault("sceneElapsed");
             activeSeconds=report.Results.GetValueOrDefault("dxActiveSec");
+            mapWait=report.Results.GetValueOrDefault("dxMapWaitSec");
+            cpuCheck=report.Results.GetValueOrDefault("dxCpuCheckSec");
+            queue=new PairWindow(frame,Submit,Retire);
         }
-        return StepScene(frame+1,iterations);
+        elapsed3D.Start();
+        stepStart=Stopwatch.GetTimestamp();
+        bool overlap=Pipeline&&!report.Plan.DxProbe;
+        queue.Step(iterations,Math.Clamp(ExtraDraws,0,32),overlap);
+        if(overlap)report.Results["dxOverlapPairs"]=report.Results.GetValueOrDefault("dxOverlapPairs")+1;
+        report.Results["dxQueueDepth"]=Math.Max(report.Results.GetValueOrDefault("dxQueueDepth"),overlap?2:1);
+        return 1/Math.Max(Stopwatch.GetElapsedTime(stepStart).TotalSeconds,1e-6);
     }
+    internal bool Drain() {
+        stepStart=Stopwatch.GetTimestamp();
+        bool retired=queue?.Drain()==true;
+        elapsed3D.Stop();
+        return retired;
+    }
+    // Probes and paired notebook checks retain the single-pair path.
     internal double StepScene(uint scene,int iterations=96) {
+        elapsed3D.Start();
+        stepStart=Stopwatch.GetTimestamp();
+        Retire(Submit(scene,0,iterations,0));
+        return 1/Math.Max(Stopwatch.GetElapsedTime(stepStart).TotalSeconds,1e-6);
+    }
+    // Fixed scene parameters and synchronous verification. No preview, no
+    // adaptive shader work and no credit towards stress-test speed or pairs.
+    internal double Benchmark(uint scene) {
+        if(queue?.Pending==true)throw new InvalidOperationException("Direct3D 11 · Не завершена проверка кадров.");
+        var pair=Submit(scene,0,96,0);
+        Verify(pair,true);
+        return Math.Max(Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds,1e-6);
+    }
+    Pair Submit(uint scene,int slot,int iterations,int extra) {
         if(iterations is <96 or >576)throw new ArgumentOutOfRangeException(nameof(iterations));
         ObjectDisposedException.ThrowIf(ctx==0,this);
-        elapsed3D.Start();
         long start=Stopwatch.GetTimestamp();
-        frame++;
         uint* values=stackalloc uint[4]{scene,(uint)iterations,0,0};
         // UpdateSubresource: one 16-byte constant buffer, identical for both renders.
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
             (ctx,constants,0,0,values,0,0);
         // Keep the command stream busy between CPU checks. Every bounded
         // batch ends with two independent copies and full pixel verification.
-        int extra=report.Plan.DxProbe?0:Math.Clamp(ExtraDraws,0,32);
         for(int i=0;i<extra;i++)Render(0);
-        Render(first);
-        Render(second);
+        Render(first[slot]);
+        Render(second[slot]);
         ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx); // Flush
 
-        bool show=Present!=null&&elapsed3D.Elapsed.TotalSeconds>=nextPreview;
+        return new Pair(scene,slot,extra,start);
+    }
+    void Retire(Pair pair) {
+        Verify(pair,false);
+        frame++;
+        activeSeconds+=Stopwatch.GetElapsedTime(stepStart).TotalSeconds;
+        var v=report.Results;
+        v["dxStressDraws"]=v.GetValueOrDefault("dxStressDraws")+pair.Extra;
+        v["dxFrames"]=frame;
+        v["dxPixels"]=(long)frame*Width*Height;
+        v["dxErrors"]=0;
+        v["dxFps"]=Math.Round(frame/Math.Max(activeSeconds,1e-6),2);
+        // Dispatch to completion minus deliberate inter-step pacing. Do not
+        // infer GPU headroom from a near-instant read of an older pair.
+        v["dxPairLatencySec"]=Math.Round(pair.PriorActive+Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds,6);
+        Timing();
+    }
+    void Verify(Pair pair,bool benchmark) {
+        uint scene=pair.Scene;
+        nint aTex=first[pair.Slot],bTex=second[pair.Slot];
+        bool show=!benchmark&&Present!=null&&elapsed3D.Elapsed.TotalSeconds>=nextPreview;
         Comparison check;
         uint[]? copyA=null,copyB=null;
-        var a=Read(first,start);
+        var a=Read(aTex,pair,benchmark);
         try {
-            var b=Read(second,start);
+            var b=Read(bTex,pair,benchmark);
             try {
                 long inspectStart=Stopwatch.GetTimestamp();
                 check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch,Width,Height);
-                report.Results["dxCpuCheckSec"]=Math.Round(
-                    report.Results.GetValueOrDefault("dxCpuCheckSec")+Stopwatch.GetElapsedTime(inspectStart).TotalSeconds,3);
+                if(!benchmark) {
+                    cpuCheck+=Stopwatch.GetElapsedTime(inspectStart).TotalSeconds;
+                    report.Results["dxCpuCheckSec"]=Math.Round(cpuCheck,6);
+                }
                 // Read-only diagnostic sample. Never override the comparison.
                 if(report.Plan.DxProbe && scene==1991){
                     uint pixelA=((uint*)(a.Data+130*a.RowPitch))[224];
@@ -125,23 +179,17 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
                     }catch(OutOfMemoryException){ /* keep the comparison even without images */ }
                 }
                 if(show&&check.Errors==0)Extract(a.Data,a.RowPitch,preview??=new byte[320*320*4],Width,Height);
-            } finally { Unmap(second); }
-        } finally { Unmap(first); }
-        double seconds=Math.Max(Stopwatch.GetElapsedTime(start).TotalSeconds,1e-6);
-        activeSeconds+=seconds;
-        report.Results["dxStressDraws"]=report.Results.GetValueOrDefault("dxStressDraws")+extra;
-        report.Results["dxFrames"]=frame;
-        report.Results["dxPixels"]=(long)frame*Width*Height;
-        report.Results["dxErrors"]=check.Errors;
-        report.Results["dxFps"]=Math.Round(frame/activeSeconds,2);
-        if(check.Errors!=0) RecordFailure(report,scene,check,copyA,copyB,EvidenceRoot);
+            } finally { Unmap(bTex); }
+        } finally { Unmap(aTex); }
+        if(check.Errors!=0) {
+            if(benchmark)report.Results["gfxErrors"]=check.Errors;
+            RecordFailure(report,scene,check,copyA,copyB,EvidenceRoot);
+        }
         Check(RemovedReason(),"Состояние устройства");
         if(show) {
             Present!(preview!);
             nextPreview=elapsed3D.Elapsed.TotalSeconds+1d/15;
         }
-        Timing();
-        return 1/seconds;
     }
 
     void Render(nint staging) {
@@ -152,7 +200,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         if(staging!=0)((delegate* unmanaged[Stdcall]<nint,nint,nint,void>)Slot(ctx,47))(ctx,staging,target); // CopyResource
     }
 
-    Mapped Read(nint staging,long start) {
+    Mapped Read(nint staging,Pair pair,bool benchmark) {
         long waitStart=Stopwatch.GetTimestamp();
         Mapped map=default;
         var read=(delegate* unmanaged[Stdcall]<nint,nint,uint,uint,uint,Mapped*,int>)Slot(ctx,14);
@@ -160,14 +208,16 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         while(true) {
             int hr=read(ctx,staging,0,1,0x100000,&map); // MAP_READ | MAP_FLAG_DO_NOT_WAIT
             if((uint)hr!=0x887A000A) { Check(hr,"Чтение кадра"); break; }
-            if(Stopwatch.GetElapsedTime(start).TotalSeconds>=1.5) {
+            if(pair.PriorActive+Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds>=1.5) {
                 Check(RemovedReason(),"Ожидание кадра");
                 throw new Stop("Direct3D 11 · Превышено время ожидания кадра. Нагрузка снята.",protection:true);
             }
             spin.SpinOnce(-1);
         }
-        report.Results["dxMapWaitSec"]=Math.Round(
-            report.Results.GetValueOrDefault("dxMapWaitSec")+Stopwatch.GetElapsedTime(waitStart).TotalSeconds,3);
+        if(!benchmark) {
+            mapWait+=Stopwatch.GetElapsedTime(waitStart).TotalSeconds;
+            report.Results["dxMapWaitSec"]=Math.Round(mapWait,6);
+        }
         if(map.Data==null || map.RowPitch<Width*4 || map.RowPitch>int.MaxValue/Height) {
             Unmap(staging);
             throw new Stop("Direct3D 11 · Драйвер не вернул корректный буфер кадра.");
@@ -179,12 +229,14 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,void>)Slot(ctx,15))(ctx,staging,0);
 
     void Prepare() {
-        // R8G8B8A8_UINT, D32_FLOAT, then two CPU-readable copies. 16 bytes per pixel across all four buffers.
+        // R8G8B8A8_UINT, D32_FLOAT, then independent readback surfaces for each queued pair.
         target=Texture(30,0x20);
         color=View(9,target);
         depth=View(10,Texture(40,0x40));
-        first=Texture(30,0);
-        second=Texture(30,0);
+        for(int i=0;i<(report.Plan.DxProbe?1:2);i++) {
+            first[i]=Texture(30,0);
+            second[i]=Texture(30,0);
+        }
 
         nint buffer=0;
         BufferDesc desc=new(){ByteWidth=16,BindFlags=4};
