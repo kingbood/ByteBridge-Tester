@@ -1,0 +1,205 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace ByteBridge;
+
+// Single owner of the D3D11 immediate context. Two EVENT queries bound all
+// submitted work, including draws without a readback. The CPU verifier never
+// touches a mapped resource, the context, report, or UI.
+internal sealed unsafe partial class DirectXStress {
+    readonly record struct Batch(Pair Pair,bool Sample);
+    readonly record struct Checked(Comparison Result,double Seconds);
+    readonly Batch[] ring=new Batch[2];
+    readonly nint[] events=new nint[2];
+    readonly RenderBudget budget=new();
+    int head,pending,drawCount=1;
+    bool sampling,timerSet,streamStarted;
+    uint drawScene;
+    uint[]? pixelsA,pixelsB;
+    Task<Checked>? comparison;
+    Pair cpuPair;
+    long cpuSince;
+    double previousTick,precedingEnd,pairSeconds;
+    bool StreamEmpty=>pending==0&&comparison==null;
+
+    [DllImport("winmm.dll",ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern uint timeBeginPeriod(uint period);
+    [DllImport("winmm.dll",ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern uint timeEndPeriod(uint period);
+
+    void BeginStream(){
+        var v=report.Results;
+        frame=previous=checked((uint)v.GetValueOrDefault("dxFrames"));
+        window=v.GetValueOrDefault("sceneElapsed");
+        activeSeconds=v.GetValueOrDefault("dxActiveSec");
+        mapWait=v.GetValueOrDefault("dxMapWaitSec");
+        cpuCheck=v.GetValueOrDefault("dxCpuCheckSec");
+        // Exactly the private pair included in the original evidence budget.
+        pixelsA=new uint[checked(Width*Height)];
+        pixelsB=new uint[pixelsA.Length];
+        uint* desc=stackalloc uint[2]{0,0}; // D3D11_QUERY_EVENT
+        for(int i=0;i<2;i++) {
+            nint q=0;
+            Check(((delegate* unmanaged[Stdcall]<nint,uint*,nint*,int>)Slot(device,24))
+                (device,desc,&q),"Создание события Direct3D");
+            events[i]=Keep(q);
+        }
+        timerSet=timeBeginPeriod(1)==0;
+        streamStarted=true;
+        elapsed3D.Start();
+    }
+    void EndStream(){
+        if(timerSet){timeEndPeriod(1);timerSet=false;}
+        elapsed3D.Stop();
+        // On an emergency stop only managed arrays may remain on the CPU
+        // worker. No outstanding native access, callbacks, or report writes.
+        pixelsA=pixelsB=null;
+    }
+
+    void Dispatch(int iterations,bool sample) {
+        int slot=(head+pending)%2;
+        uint scene=sample?checked(frame+(comparison==null?1u:2u)):unchecked(0x40000000u+(++drawScene));
+        var pair=new Pair(scene,slot,sample?0:drawCount,Stopwatch.GetTimestamp());
+        if(sample) {
+            SetScene(scene,iterations);
+            Render(first[slot]);
+            Render(second[slot]);
+            sampling=true;
+        }else{
+            for(int i=0;i<drawCount;i++){
+                SetScene(unchecked(scene+(uint)i*997u),iterations);
+                Render(0);
+            }
+        }
+        ((delegate* unmanaged[Stdcall]<nint,nint,void>)Slot(ctx,28))(ctx,events[slot]); // End
+        ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx); // Flush
+        ring[slot]=new(pair,sample);
+        pending++;
+        var v=report.Results;
+        v["dxQueueDepth"]=Math.Max(pending,v.GetValueOrDefault("dxQueueDepth"));
+        v["dxMaxIterations"]=Math.Max(iterations,v.GetValueOrDefault("dxMaxIterations"));
+        if(comparison is {IsCompleted:false})
+            v["dxParallelBatches"]=v.GetValueOrDefault("dxParallelBatches")+1;
+    }
+    static void CopyRows(Mapped src,uint[] dest,int width,int height) {
+        for(int y=0;y<height;y++)
+            new ReadOnlySpan<uint>(src.Data+y*src.RowPitch,width).CopyTo(dest.AsSpan(y*width,width));
+    }
+    static Checked CompareCopy(uint scene,uint[] a,uint[] b,int width,int height) {
+        long start=Stopwatch.GetTimestamp();
+        fixed(uint* left=a,right=b) {
+            var c=Inspect(scene,(byte*)left,(uint)width*4,(byte*)right,(uint)width*4,width,height);
+            return new(c,Stopwatch.GetElapsedTime(start).TotalSeconds);
+        }
+    }
+    void StartComparison(Pair pair) {
+        uint[] a=pixelsA!, b=pixelsB!;
+        int w=Width,h=Height;
+        nint left=first[pair.Slot],right=second[pair.Slot];
+        var l=Read(left,pair,false);
+        try{CopyRows(l,a,w,h);}finally{Unmap(left);}
+        var r=Read(right,pair,false);
+        try{CopyRows(r,b,w,h);}finally{Unmap(right);}
+        cpuSince=Stopwatch.GetTimestamp();
+        cpuPair=pair;
+        comparison=Task.Run(()=>CompareCopy(pair.Scene,a,b,w,h));
+    }
+
+    void PollGraphics() {
+        var batch=ring[head];
+        var pair=batch.Pair;
+        int done=0;
+        int hr=((delegate* unmanaged[Stdcall]<nint,nint,int*,uint,uint,int>)Slot(ctx,29))
+            (ctx,events[head],&done,4,1); // GetData, DONOTFLUSH
+        Check(hr,"Событие Direct3D");
+        if(hr!=0||done==0){ // S_FALSE is pending, not completion
+            if(Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds<1.5)return;
+            CheckDevice();
+            throw new Stop("Direct3D 11 · Превышено время ожидания кадра. Нагрузка снята.",protection:true);
+        }
+        if(batch.Sample&&comparison!=null)return;
+        double now=elapsed3D.Elapsed.TotalSeconds;
+        double cost=Math.Min(Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds,now-precedingEnd);
+        precedingEnd=now;
+        head=1-head;
+        pending--;
+        if(batch.Sample){
+            sampling=false;
+            StartComparison(pair);
+            pairSeconds=cost;
+        }else{
+            var v=report.Results;
+            v["dxStressDraws"]=v.GetValueOrDefault("dxStressDraws")+pair.Extra;
+            // Adjust only after the driver has confirmed a bounded batch.
+            if(cost>.020)drawCount=1;
+            else if(cost<.003)drawCount=Math.Min(8,drawCount+1);
+        }
+    }
+
+    bool PollComparison(){
+        if(comparison==null)return false;
+        if(!comparison.IsCompleted){
+            if(Stopwatch.GetElapsedTime(cpuSince).TotalSeconds>=1.5)
+                throw new Stop("Direct3D 11 · Превышено время ожидания кадра. Нагрузка снята.",protection:true);
+            return false;
+        }
+        var result=comparison.GetAwaiter().GetResult();
+        comparison=null;
+        cpuCheck+=result.Seconds;
+        report.Results["dxCpuCheckSec"]=Math.Round(cpuCheck,6);
+        if(result.Result.Errors!=0)
+            RecordFailure(report,cpuPair.Scene,result.Result,pixelsA,pixelsB,EvidenceRoot);
+        CheckDevice();
+        if(Present!=null&&elapsed3D.Elapsed.TotalSeconds>=nextPreview) {
+            fixed(uint* p=pixelsA)Extract((byte*)p,(uint)Width*4,preview??=new byte[320*320*4],Width,Height);
+            Present(preview!);
+            nextPreview=elapsed3D.Elapsed.TotalSeconds+1d/15;
+        }
+        pairSeconds+=result.Seconds;
+        report.Results["dxActiveSec"]=Math.Round(activeSeconds,6);
+        CommitPair(cpuPair,Stopwatch.GetElapsedTime(cpuPair.Submitted).TotalSeconds);
+        return true;
+    }
+
+    // One bounded poll. A verified result always returns to the engine before
+    // issuing another command, so its FPS bin and checkpoint change together.
+    internal RenderTick Pump(double duty,bool overlap,int iterations,bool drain,bool allowLoad=true) {
+        if(!streamStarted){
+            if(drain)return new(false,true);
+            BeginStream();
+        }
+        double now=elapsed3D.Elapsed.TotalSeconds;
+        double span=now-previousTick;
+        previousTick=now;
+        var v=report.Results;
+        if(!StreamEmpty)activeSeconds+=span;
+        budget.Advance(now,pending>0,drain?1:duty);
+        if(pending>0)PollGraphics();
+        if(PollComparison()){
+            if(drain&&StreamEmpty)EndStream();
+            return new(true,StreamEmpty,pairSeconds);
+        }
+        if(drain&&StreamEmpty){
+            EndStream();
+            return new(false,true);
+        }
+        // After a slow driver call return to the sensor loop first.
+        if(elapsed3D.Elapsed.TotalSeconds-now>.05)return new(false,StreamEmpty);
+        if(!overlap)drawCount=1;
+        bool canSample=!sampling&&(comparison==null||overlap&&!allowLoad);
+        bool workOnly=overlap&&allowLoad&&!canSample;
+        if(!drain && (canSample||workOnly) && budget.CanSubmit(pending,overlap)){
+            Dispatch(iterations,canSample);
+        }else{
+            bool idle=StreamEmpty;
+            long sleepStart=Stopwatch.GetTimestamp();
+            // Only poll again after yielding. Never delay a safety poll for
+            // a complete GPU batch, nor wait synchronously for CPU pixels.
+            Thread.Sleep(idle?Math.Clamp((int)(budget.Remaining*1000),1,8):1);
+            if(idle)v["dxSleepSec"]=v.GetValueOrDefault("dxSleepSec")+Stopwatch.GetElapsedTime(sleepStart).TotalSeconds;
+        }
+        return new(false,StreamEmpty);
+    }
+}

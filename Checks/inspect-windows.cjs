@@ -34,3 +34,8 @@ assert.equal(recovery.status,0,'Windows recovery check')
 const pawn=spawnSync('dotnet',['run','--project',path.resolve(__dirname,'../PawnChecks'),'-c','Release'],{stdio:'inherit',timeout:150000})
 if(pawn.error)throw pawn.error
 assert.equal(pawn.status,0,'Windows PawnIO package validation')
+
+// Exercise D3D11 with the CPU rasterizer only, never the tester's GPU worker.
+const warp=spawnSync('dotnet',['run','--project',path.resolve(__dirname,'../WarpChecks'),'-c','Release'],{stdio:'inherit',timeout:120000})
+if(warp.error)throw warp.error
+assert.equal(warp.status,0,'Windows D3D11 software pipeline')

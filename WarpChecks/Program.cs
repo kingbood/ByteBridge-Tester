@@ -1,0 +1,46 @@
+using ByteBridge;
+using System.Diagnostics;
+
+// A bounded D3D11 software test, independent of the installed graphics adapter.
+// No seller result, stress score or utilization evidence is generated.
+if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException("Windows WARP required");
+var report=new Report(new Plan("gpu",1200){Level=1,GpuMode=3,RenderWidth=640});
+using var dx=new DirectXStress(report);
+var timer=Stopwatch.StartNew();
+int verified=0;
+double Metric(string key)=>report.Results.GetValueOrDefault(key);
+void Require(bool ok,string reason) {
+    if(!ok)throw new InvalidOperationException($"WARP: {reason} after {verified} pairs");
+}
+
+bool Tick(bool drain) {
+    Require(timer.Elapsed<TimeSpan.FromSeconds(20),"deadline exceeded");
+    // No duty wait for this small software fixture. A very slow WARP
+    // renderer might otherwise finish every CPU comparison during the wait.
+    var tick=dx.Pump(1,!drain,96,drain);
+    if(tick.Verified)verified++;
+    Require(Metric("dxFrames")==verified,"unchecked or duplicate pair");
+    Require(Metric("sceneFrames")==2*verified,"unverified frame counted towards FPS");
+    Require(Metric("dxPixels")==verified*report.Plan.Width*report.Plan.Height,"pixel count");
+    Require(Metric("dxErrors")==0&&report.Errors==0,"verification failure");
+    Require(Metric("dxQueueDepth") is >=1 and <=2,"invalid queue depth");
+    return tick.Empty;
+}
+
+Require(!Tick(false)&&verified==0,"submission must not grant frame credit");
+bool blocked=false;
+try { dx.Benchmark(1); }
+catch(InvalidOperationException) { blocked=true; }
+Require(blocked,"benchmark started before drain");
+while(verified<4||Metric("dxStressDraws")==0)Tick(false);
+while(!Tick(true)){}
+int drained=verified;
+double draws=Metric("dxStressDraws");
+Require(Tick(true)&&verified==drained&&Metric("dxStressDraws")==draws,"draining twice changed counters");
+Require(dx.Benchmark(1)>0&&Metric("dxFrames")==drained&&Metric("sceneFrames")==2*drained,
+    "benchmark must not affect stress counters");
+dx.CheckDevice();
+Console.WriteLine($"D3D11 WARP passed: {verified} verified pairs, {Metric("dxStressDraws")} separate stress draws, queue drained, benchmark isolated");
+using var second=new DirectXStress(new Report(report.Plan));
+second.BlockedVerifier();
+Console.WriteLine("D3D11 independent draws and fail-closed CPU verifier passed");

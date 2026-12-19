@@ -12,6 +12,7 @@ InventoryTests.Run();
 ProgressTests.Run();
 GraphicsInfoTests.Run();
 GpuThermalTests.Run();
+ContinuousTests.Run();
 GpuLoadTests.Run();
 GraphicsBenchmarkTests.Run();
 BoardReportTests.Run();

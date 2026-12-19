@@ -113,19 +113,22 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     // Fixed scene parameters and synchronous verification. No preview, no
     // adaptive shader work and no credit towards stress-test speed or pairs.
     internal double Benchmark(uint scene) {
-        if(queue?.Pending==true)throw new InvalidOperationException("Direct3D 11 · Не завершена проверка кадров.");
+        if(queue?.Pending==true||!StreamEmpty)throw new InvalidOperationException("Direct3D 11 · Не завершена проверка кадров.");
         var pair=Submit(scene,0,96,0);
         Verify(pair,true);
         return Math.Max(Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds,1e-6);
     }
-    Pair Submit(uint scene,int slot,int iterations,int extra) {
+    void SetScene(uint scene,int iterations) {
         if(iterations is <96 or >576)throw new ArgumentOutOfRangeException(nameof(iterations));
         ObjectDisposedException.ThrowIf(ctx==0,this);
-        long start=Stopwatch.GetTimestamp();
         uint* values=stackalloc uint[4]{scene,(uint)iterations,0,0};
         // UpdateSubresource: one 16-byte constant buffer, identical for both renders.
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
             (ctx,constants,0,0,values,0,0);
+    }
+    Pair Submit(uint scene,int slot,int iterations,int extra) {
+        long start=Stopwatch.GetTimestamp();
+        SetScene(scene,iterations);
         // Keep the command stream busy between CPU checks. Every bounded
         // batch ends with two independent copies and full pixel verification.
         for(int i=0;i<extra;i++)Render(0);
@@ -137,8 +140,11 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     }
     void Retire(Pair pair) {
         Verify(pair,false);
-        frame++;
         activeSeconds+=Stopwatch.GetElapsedTime(stepStart).TotalSeconds;
+        CommitPair(pair,pair.PriorActive+Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds);
+    }
+    void CommitPair(Pair pair,double latency) {
+        frame++;
         var v=report.Results;
         v["dxStressDraws"]=v.GetValueOrDefault("dxStressDraws")+pair.Extra;
         v["dxFrames"]=frame;
@@ -147,7 +153,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         v["dxFps"]=Math.Round(frame/Math.Max(activeSeconds,1e-6),2);
         // Dispatch to completion minus deliberate inter-step pacing. Do not
         // infer GPU headroom from a near-instant read of an older pair.
-        v["dxPairLatencySec"]=Math.Round(pair.PriorActive+Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds,6);
+        v["dxPairLatencySec"]=Math.Round(latency,6);
         Timing();
     }
     void Verify(Pair pair,bool benchmark) {
@@ -322,6 +328,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     }
 
     public void Dispose() {
+        EndStream();
         if(ctx!=0) ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,110))(ctx); // ClearState
         for(int i=resources.Count-1;i>=0;i--) Release(resources[i]);
         resources.Clear();

@@ -8,8 +8,9 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
     readonly double offset=report.Resume?.Seconds??0;
     double Active=>offset+clock.Elapsed.TotalSeconds;
     readonly RenderControl? control=report.Plan.Kind=="gpu"&&!report.Plan.DxProbe?new(report.Plan.SelectedMode):null;
-    bool canOverlap, powerLimited;
-    public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false) {
+    bool canOverlap, powerLimited, canDrawLoad;
+    double renderDuty;
+    public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false,bool continuous=false) {
         void CheckDimm(Sample value) {
             if(report.Plan.Kind=="ram"&&value.MemoryC is double dimm) {
                 if(!double.IsFinite(dimm)||dimm<5) throw new Stop("Нет достоверной температуры модуля ОЗУ.",protection:true);
@@ -56,7 +57,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         clock.Restart();
         while(true) {
             double sec=Active;
-            if(sec>=next || sec>=report.Plan.Seconds) {
+            if(sec>=next || sec>=report.Plan.Seconds ||
+                (continuous && last.Phase!="render" && stage(sec)=="render")) {
                 sampleAt=sec;
                 checkPower();
                 var phase=stage(sec);
@@ -156,10 +158,25 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                     && report.Results.GetValueOrDefault("thermalFlags")==0
                     && last.Load is >=0 and <=100 && !powerLimited
                     && report.Results.GetValueOrDefault("slowdownFlags")==0;
+                bool streaming=continuous&&measuredPhase=="render";
+                if(streaming){
+                    // Charge the actual in-flight interval inside the pump,
+                    // never a single tiny poll as if it were the whole job.
+                    if(begin-sampleAt>=1.5)throw new Stop("Нет свежей температуры.",protection:true);
+                    if(powerLimited||report.Results.GetValueOrDefault("thermalFlags")!=0||
+                        report.Results.GetValueOrDefault("slowdownFlags")!=0)duty=Math.Min(duty,.35);
+                    renderDuty=duty;
+                    canDrawLoad=canOverlap&&gpuLimits!.Margin(last)>=14;
+                }
                 if(measuredPhase=="render" && control!=null)
                     report.Results["dxMaxDuty"]=Math.Max(report.Results.GetValueOrDefault("dxMaxDuty"),Math.Round(duty,4));
+                double beforeSleep=streaming?report.Results.GetValueOrDefault("dxSleepSec"):0;
                 rate=step(begin);
                 double cost=Active-begin;
+                if(streaming){
+                    activity+=Math.Max(0,cost-(report.Results.GetValueOrDefault("dxSleepSec")-beforeSleep));
+                    continue;
+                }
                 activity+=cost;
                 // CPU verification may overlap GPU work; never subtract it from the duty budget.
                 waitCredit+=Math.Max(gentle?.020:0,Math.Max(cost,.0001)*(1/duty-1));
@@ -180,7 +197,14 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         report.Results["activeSec"]=Math.Round(activity,3);
     }
     public void Gpu(OpenCl gpu,Func<Sample> read,double limit,Func<int,double> render,Action<int>? setDraws=null,
-            Action<bool>? pipeline=null,Func<bool>? drain=null,Func<uint,double>? benchmark=null) {
+            Action<bool>? pipeline=null,Func<bool>? drain=null,Func<uint,double>? benchmark=null,
+            Func<double,bool,int,bool,bool,RenderTick>? pump=null) {
+        // Preserve the methodology of a pre-upgrade checkpoint that already
+        // has verified frames. Probes and paired cooling checks never use this path.
+        bool continuous=pump!=null && gpuLimits!=null && report.Plan.SelectedMode>1 &&
+            !report.Plan.Combined&&!report.Plan.DxProbe &&
+            (report.Results.GetValueOrDefault("dxFrames")==0||report.Results.GetValueOrDefault("dxContinuous")==1);
+        if(continuous)report.Results["dxContinuous"]=1;
         if(benchmark!=null)report.Results["gpuProof"]=1;
         var scene=new GraphicsBenchmark(report);
         report.Results["vramBufferMiB"]=gpu.MiB;
@@ -247,6 +271,25 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                report.Results.GetValueOrDefault("dxPixels")!=frames*report.Plan.Width*report.Plan.Height)
                 throw new Stop("Не удалось проверить достаточно пар кадров Direct3D 11.");
         }
+        RenderTick Poll(bool draining){
+            double before=report.Results.GetValueOrDefault("dxFrames");
+            var tick=pump!(draining?0:renderDuty,!draining&&canOverlap,control!.Iterations,draining,!draining&&canDrawLoad);
+            var v=report.Results;
+            if(v.GetValueOrDefault("dxFrames")!=before+(tick.Verified?1:0))
+                throw new Stop("Не удалось проверить достаточно пар кадров Direct3D 11.");
+            if(tick.Verified){
+                control.PairCompleted(tick.PairSeconds);
+                GpuLoadEvidence.RecordPair(report,Active-renderStart!.Value,schedule.Render);
+                renderTime=v["dxActiveSec"];
+                if(draining&&renderTime>v["renderSec"]){
+                    // Final comparison can finish just outside the load window.
+                    renderTime=v["renderSec"];
+                    v["dxActiveSec"]=renderTime;
+                    v["dxFps"]=Math.Round(v["dxFrames"]/renderTime,2);
+                }
+            }
+            return tick;
+        }
         Run(read,limit,Phase,t=>{
             if(preflight) {
                 var diff=gpu.ComputeStep(0,1);
@@ -261,6 +304,10 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 throw new Stop("Не завершена первая серия из 12 шаблонов VRAM.");
             if(phase=="render") {
                 if(integers==0||runs==0) throw new Stop("Не завершён вычислительный этап OpenCL.");
+                if(continuous){
+                    Poll(false);
+                    return report.Results.TryGetValue("sceneFps",out double fps)?fps/2:null;
+                }
                 var start=Stopwatch.GetTimestamp();
                 int iterations=control!.Iterations;
                 setDraws?.Invoke(control.DrawBudget(report.Results.GetValueOrDefault("thermalBackoff")==0 &&
@@ -281,7 +328,9 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             if(phase=="warmVram") {
                 if(warmStart==null) {
                     var drainAt=Stopwatch.GetTimestamp();
-                    if(drain?.Invoke()==true) {
+                    if(continuous){
+                        if(!Poll(true).Empty)return null;
+                    }else if(drain?.Invoke()==true) {
                         GpuLoadEvidence.RecordPair(report,schedule.Render,schedule.Render);
                         renderTime+=Stopwatch.GetElapsedTime(drainAt).TotalSeconds;
                         report.Results["dxActiveSec"]=Math.Round(renderTime,6);
@@ -315,7 +364,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             batches=seconds<.002?Math.Min(batches*2,32):seconds>.015?Math.Max(1,batches/2):batches;
             report.Passes=runs;
             return speed;
-        });
+        },continuous:continuous);
         CheckRender();
         if(report.Results.GetValueOrDefault("vramWarmRounds")<OpenCl.MemoryPatterns||integers==0||dispatches==0||time<=0)
             throw new Stop("Недостаточно проходов по VRAM или измерений скорости.");

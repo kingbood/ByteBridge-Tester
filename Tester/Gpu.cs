@@ -284,7 +284,7 @@ internal sealed partial class Worker {
                 r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
             }
             Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n,
-                enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark);
+                enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark,dx.Pump);
         } finally {comp.Close();}
     }
 }
