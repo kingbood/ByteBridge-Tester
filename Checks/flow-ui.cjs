@@ -100,6 +100,11 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
      await p.click('#flowTheme')
     }
    }
+   if(!nb) {
+    await msg({type,sample:sample('render',554),counters:{...counters,dxFlow99:1,gpuRestC:75,gpuResting:1,stopC:100}})
+    assert.match(await p.innerText('#flowStats'),/75 \/ 69 °C/)
+    assert.match(await p.innerText('#flowState'),/Пауза охлаждения.*69 °C/)
+   }
    const beforeExit=await path('Temp')
    await p.keyboard.down('Escape');await p.keyboard.down('Escape');await p.keyboard.up('Escape')
    assert(!(await visible()))

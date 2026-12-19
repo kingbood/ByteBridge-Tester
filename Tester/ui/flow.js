@@ -160,6 +160,7 @@ window.FlowHUD=(()=>{
   chart()
   el('flowStats').innerHTML=
    stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,v.stopC))+
+   (v.dxFlow99===1&&n(v.gpuRestC)?stat('Пауза / возврат',display(v.gpuRestC)+' / '+display(v.gpuRestC-6)+' °C'):'')+
    (warm?'':stat('FPS',unit(v.sceneFps))+stat('Сверка',unit(s.rate,' пар/с')))+
    stat('Ядро',unit(s.mhz,' МГц'))+stat('Память',unit(s.memoryMhz,' МГц'))+
    stat('Hotspot',temp(s.hotspot,v.hotspotStopC))+stat('VRAM',temp(s.memoryC,v.vramStopC))+
@@ -176,7 +177,7 @@ window.FlowHUD=(()=>{
    copy.querySelector('small')?.remove()
    return copy
   }))
-  const state=v.gpuResting?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
+  const state=v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
   if(el('flowState').textContent!==state)el('flowState').textContent=state
   tick()
  }

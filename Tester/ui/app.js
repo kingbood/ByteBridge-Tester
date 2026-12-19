@@ -762,7 +762,8 @@ function flow99Evidence(x,d){
    'Загрузка 99–100% · суммарно '+time(x.dx99Sec)+' из '+time(d)+' · подряд до '+time(x.dx99LongestSec):
    'Нет достоверных данных о времени при 99–100%.'
  return '<p><b>DirectX 11 · цель 99–100%</b><br>Средняя загрузка '+load(x.dxLoad)+' · максимум '+load(x.dxLoadPeak)+'<br>'+duration+'</p>'+
-   (x.dxCoolingSamples>0?'<p>Во время замеров тестер снижал нагрузку для защиты.</p>':'')+
+   (Number.isFinite(x.gpuRestC)?'<p>Пауза охлаждения при '+display(x.gpuRestC)+' °C, возврат при '+display(x.gpuRestC-6)+' °C. Пауз за тест — '+display(x.dxRestEvents||0)+'.</p>':'')+
+   (x.dxCoolingSamples>0?'<p>Во время замеров регулятор ограничивал нагрузку.</p>':'')+
    disclosure('Как измерена нагрузка','<p>Учитываем время между двумя замерами от 99%. Показания ниже цели и пропуски дольше двух секунд прерывают серию. Прогрев и время запроса полной нагрузки в результат не входят.</p>'+
     rows(Object.fromEntries(['dxWarmupSec','dxObservedSec','dx99Sec','dx99LongestSec','dx99RequestedSec','dxCoolingSec','gpuEmergencyC','gpuRestC','dxRestEvents','dxClockDropSamples','gpuCoreSpreadC'].filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]]))))
 }
