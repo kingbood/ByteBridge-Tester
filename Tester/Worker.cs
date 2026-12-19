@@ -55,6 +55,7 @@ internal sealed partial class Worker(Report r) {
             line=parts[2];
         }
         if(JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()||((probe||pin!=null)&&plan.Kind is not ("gpu" or "ssd" or "hdd"))) return;
+        if(!plan.DxOnly)return;
         if(plan.Flow99&&(!automatic||scope!=null||online||cycle||resume))return;
         if(automatic&&(probe||pin!=null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
         if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||!Laptop.ValidProbe(plan,paired)))return;

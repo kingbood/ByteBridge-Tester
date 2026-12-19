@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace ByteBridge;
 
 // All workloads return to the thermal controller after one bounded unit of work.
-public sealed class Engine(Report report, Action<Sample> notify, Action checkPower,GpuThermals? gpuLimits=null) {
+public sealed partial class Engine(Report report, Action<Sample> notify, Action checkPower,GpuThermals? gpuLimits=null) {
     readonly Stopwatch clock = new();
     readonly double offset=report.Resume?.Seconds??0;
     double Active=>offset+clock.Elapsed.TotalSeconds;
@@ -63,8 +63,8 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 if(governor?.Cooling??(control.Cooling||adaptive?.Cooling==true))coolingSeconds+=end-begin;
                 report.Results["dxCoolingSec"]=Math.Floor(coolingSeconds*100)/100;
                 if(saturation&&renderDuty>=1){
-                    double first=report.Plan.Seconds*.3+GpuTiming.Warmup(report);
-                    requestedSeconds+=Math.Max(0,Math.Min(end,first+report.Plan.Seconds*.5)-Math.Max(first,begin));
+                    double first=(report.Plan.DxOnly?0:report.Plan.Seconds*.3)+GpuTiming.Warmup(report);
+                    requestedSeconds+=Math.Max(0,Math.Min(end,first+report.Plan.Seconds*(report.Plan.DxOnly?1:.5))-Math.Max(first,begin));
                     report.Results["dx99RequestedSec"]=Math.Floor(requestedSeconds*100)/100;
                 }
             }
@@ -90,7 +90,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 // Anchor the timed window to the first real sensor poll,
                 // after power checks. Never move it for a resumed render.
                 if(timedRender&&last.Phase=="gpuWarmup")
-                    report.Results["dxWarmupSec"]=GpuTiming.MeasurementOffset(sampleAt-report.Plan.Seconds*.3);
+                    report.Results["dxWarmupSec"]=GpuTiming.MeasurementOffset(sampleAt-(report.Plan.DxOnly?0:report.Plan.Seconds*.3));
                 double readingTime=timedRender?GpuTiming.RenderStamp(report,sampleAt):Math.Round(sampleAt,3);
                 double previousPower=report.Results.GetValueOrDefault("powerFlags");
                 var current=read() with {Sec=readingTime, Phase=phase, Rate=phase==measuredPhase?rate:null};

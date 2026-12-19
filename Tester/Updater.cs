@@ -13,9 +13,9 @@ internal static partial class Slots {
     public static readonly string Origin=typeof(Slots).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(x=>x.Key=="BridgeOrigin").Value!;
     public static readonly string Current=typeof(Slots).Assembly.GetName().Version!.ToString(3);
     static readonly DirectoryInfo Here=new(AppContext.BaseDirectory);
-    static bool InSlot=>Here.Parent?.Name=="bb-versions";
+    static bool InSlot=>Here.Parent?.Name=="bb-beta-versions";
     public static readonly string BaseDir=InSlot?Here.Parent!.Parent!.FullName:Here.FullName;
-    public static readonly string Root=Path.Combine(BaseDir,"bb-versions");
+    public static readonly string Root=Path.Combine(BaseDir,"bb-beta-versions");
     public static readonly string Active=Path.Combine(Root,"active");
     static readonly string Previous=Path.Combine(Root,"previous");
     public static string FileAt(string name)=>Path.Combine(Root,name);
@@ -102,7 +102,7 @@ sealed partial class MainForm {
     readonly CancellationTokenSource updateCancel=new();
     static readonly HttpClient feed=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){
         BaseAddress=Slots.Origin=="http://127.0.0.1:39141/"
-            ? new Uri("https://raw.githubusercontent.com/kingbood/ByteBridge-Tester/updates/")
+            ? new Uri("https://raw.githubusercontent.com/kingbood/ByteBridge-Tester/beta-updates/")
             : new Uri(new Uri(Slots.Origin),"updates/"),
         MaxResponseContentBufferSize=512*1024,Timeout=TimeSpan.FromSeconds(90)
     };
@@ -112,18 +112,9 @@ sealed partial class MainForm {
     async Task Begin(){
         bool candidate=Slots.Candidate;
         if(!Slots.Portable&&!Slots.Acknowledge()){Close();return;}
-        if(restartKey==null&&!Slots.RepairProtocol())updateStatus="Не удалось обновить обработчик ссылок ByteBridge. Проверьте приложение по умолчанию для bytebridge.";
         if(restartKey==null&&!Slots.Portable&&!candidate&&await CheckUpdates(false))return;
         if(IsDisposed)return;
-        if(restartKey==null&&LocalOnly&&launch.Notebook==null&&!Slots.Portable)await OfferRecovery();
-        if(IsDisposed)return;
-        if(launch.Ticket!=null&&assignment==null)assignment=await bridge.Claim(launch.Ticket);
-        var formFactor=LocalOnly && launch.Notebook==null?Task.Run(DetectNotebook):Task.FromResult(false);
         bool notebookDetected=false;
-        try{notebookDetected=await formFactor.WaitAsync(TimeSpan.FromSeconds(2));}
-        catch(Exception){/* Optional identification must not block startup. */}
-        if(IsDisposed)return;
-        if(!SignalRestart()){Close();return;}
         booting=false;
         if(!restoredDraft&&(launch.Pages??launch.Notebook) is {Buyer:false} draft)connection=ConnectTab(draft);
         else if(launch.Pages is {Buyer:true} order)connection=ConnectTab(order);
@@ -143,7 +134,7 @@ sealed partial class MainForm {
             if(manual&&!await DrainInspector())return false;
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
-            using var request=new HttpRequestMessage(HttpMethod.Get,"stable.json");
+            using var request=new HttpRequestMessage(HttpMethod.Get,"beta.json");
             request.Headers.CacheControl=new(){NoCache=true};
             using var response=await feed.SendAsync(request,timeout.Token);
             response.EnsureSuccessStatusCode();
@@ -158,7 +149,7 @@ sealed partial class MainForm {
             if(target<=Version.Parse(Slots.Current)){
                 updateStatus="Установлена актуальная версия "+Slots.Current+".";return false;
             }
-            var high=Slots.FileAt("stable.version");
+            var high=Slots.FileAt("beta.version");
             if(Version.TryParse(Slots.Read(high),out var seen)&&target<seen)throw new InvalidDataException();
             if(!Slots.Auto||manual){
                 choice=new(TaskCreationOptions.RunContinuationsAsynchronously);

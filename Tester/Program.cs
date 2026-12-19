@@ -35,10 +35,8 @@ static class Program {
         if(args is ["--inspect"]) {Inspector.Run();return;}
         if(args is ["--worker"]) {Worker.MainLoop();return;}
         ApplicationConfiguration.Initialize();
-        if(Slots.Portable&&args.Length!=0&&args is not ["--sensor-restart",_])return;
+        if(args.Length!=0)return;
         try {
-            if(args is ["--sensor-restart",var key]){MainForm.OpenSensorRestart(key);return;}
-            if(Slots.RouteProtocol(args))return;
             var launch=Launch.Parse(args);
             if(Slots.Portable||!Slots.Dispatch())Application.Run(new MainForm(launch));
         }
@@ -127,13 +125,13 @@ sealed partial class MainForm : Form {
     JsonElement? saved;
     Process? worker;
     bool initialized,busy,waiting,submitted;
-    static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ByteBridge","Hardware Tester");
+    static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ByteBridge","DX11 Beta");
     static readonly string Logs=Path.Combine(Root,"Logs");
     bool LocalOnly=>launch.Ticket==null&&launch.Local==null&&launch.Pages==null;
     RunJournal? currentLog;
     public MainForm(Launch param) {
         launch=param;
-        Text="ByteBridge Hardware Tester";
+        Text="ByteBridge Tester Beta · DirectX 11";
         using var iconData=typeof(MainForm).Assembly.GetManifestResourceStream("ByteBridge.BB.ico")!;
         Icon=new System.Drawing.Icon(iconData);
         StartPosition=FormStartPosition.CenterScreen;
@@ -180,7 +178,9 @@ sealed partial class MainForm : Form {
         try {
             using var doc=JsonDocument.Parse(e.WebMessageAsJson);
             var m=doc.RootElement;
-            switch(m.GetProperty("action").GetString()) {
+            var action=m.GetProperty("action").GetString();
+            if(action is not ("flowFullscreen" or "previewRead" or "ready" or "start" or "choose" or "save" or "cancel" or "updateChoice" or "updateCheck"))return;
+            switch(action) {
                 case "previewRead":previewPending=false;break;
                 case "flowFullscreen":ShowFlow(m.GetProperty("active").GetBoolean());break;
                 case "resumeChoice" when resumeChoice!=null:
@@ -225,7 +225,7 @@ sealed partial class MainForm : Form {
                     _=SendBasic();
                     break;
                 case "saveSurvey" when LocalOnly&&!busy&&surveyText!=null:
-                    using(var file=new SaveFileDialog{FileName=$"ByteBridge-Inspection-{DateTime.Now:yyyyMMdd-HHmmss}.txt",Filter="Текст|*.txt",OverwritePrompt=true}){
+                    using(var file=new SaveFileDialog{FileName=$"ByteBridge-Beta-DX11-Inspection-{DateTime.Now:yyyyMMdd-HHmmss}.txt",Filter="Текст|*.txt",OverwritePrompt=true}){
                         if(file.ShowDialog(this)==DialogResult.OK)await File.WriteAllTextAsync(file.FileName,surveyText,Encoding.UTF8);
                     }
                     break;
@@ -242,7 +242,7 @@ sealed partial class MainForm : Form {
                 case "start" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     inspector?.Cancel();
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-                    if(plan==null||plan.Scenario||plan.LocalSensors||!MatchesOrder(plan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
+                    if(plan==null||!plan.DxOnly||plan.Scenario||plan.LocalSensors||!MatchesOrder(plan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
                         (plan.Flow99&&(!LocalOnly||launch.Notebook!=null||Buyer||!m.TryGetProperty("flowConsent",out var optIn)||optIn.ValueKind!=JsonValueKind.True))||
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
                         ((plan.Extended||plan.Level==3&&(plan.Kind is "ssd" or "hdd"))&&((plan.Extended&&!LocalOnly)||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
@@ -295,7 +295,7 @@ sealed partial class MainForm : Form {
                 case "saveScenario" when LocalOnly&&!busy&&scenarioFile!=null:
                 case "save" when !busy&&saved.HasValue:
                     var export=m.GetProperty("action").GetString() switch {"saveBasic"=>basicPacket,"saveLaptop"=>laptopFile,"saveScenario"=>scenarioFile,_=>saved};
-                    using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
+                    using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-Beta-DX11-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
                         if(dialog.ShowDialog(this)==DialogResult.OK)
                             try { await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(export!.Value,new JsonSerializerOptions{WriteIndented=true})); }
                             catch(Exception error) when (error is IOException or UnauthorizedAccessException) {

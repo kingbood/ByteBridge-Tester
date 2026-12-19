@@ -108,7 +108,7 @@ public static class GpuLoadEvidence {
         // Legacy reports may have an unanchored render window. Flow 99
         // must never use that fallback to count an arbitrary 600 seconds.
         if(saturation&&(!timed||!GpuTiming.ValidWarmup(offset)||plan.SelectedMode is not (2 or 3)))return false;
-        long begin=plan.Seconds*300L+(long)Math.Round(warmup*1000),end=begin+plan.Seconds*500L;
+        long begin=(plan.DxOnly?0:plan.Seconds*300L)+(long)Math.Round(warmup*1000),end=begin+plan.Seconds*(plan.DxOnly?1000L:500L);
         foreach(var sample in report.Samples) {
             // Samples use millisecond timestamps. Subtract integer ticks so
             // that a gap of precisely two seconds is handled consistently.
@@ -169,7 +169,7 @@ public static class GpuLoadEvidence {
         values["dx99LongestSec"]=Seconds(maxLoadBest);
         values["dxTargetSec"]=Seconds(target);
         values["dxLongestHighSec"]=Seconds(longest);
-        long duration=RenderControl.Schedule(plan.Seconds).Render*1000L;
+        long duration=end-begin;
         if(saturation)return maxLoadBest==duration&&observed==duration;
         return observed>=duration*.9 && observed<=duration+2000 &&
             adaptive>=duration*.8 && best>=60000;

@@ -43,7 +43,7 @@ public sealed class GpuThermals {
 
     public GpuThermals(Report r,GpuPlatform platform,int? warning=null,int? damage=null,
         uint? nvCore=null,uint? nvMemory=null,bool localSaturation=false) {
-        if(localSaturation&&(r.Plan is not {Kind:"gpu",Level:1,Seconds:1200,Combined:false,Scenario:false,DxProbe:false}
+        if(localSaturation&&(r.Plan is not {Kind:"gpu",Level:1,Seconds:1200 or 600,Combined:false,Scenario:false,DxProbe:false}
            ||r.Resume!=null))throw new ArgumentException("Only a new standalone Basic diagnostic");
         Platform=platform;
         bool compact=platform!=GpuPlatform.Desktop, dual=r.Plan.Combined;

@@ -43,7 +43,9 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     [System.Text.Json.Serialization.JsonIgnore] public int SelectedMode=>GpuMode==0?1:GpuMode;
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Flow99 {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public bool DxOnly=>Flow99&&Kind=="gpu"&&Level==1&&Seconds==600;
     public bool Valid() {
+        if(DxOnly)return !Combined&&!Write&&!Extended&&!Scenario&&!DxProbe&&!LocalSensors&&CpuProfile==null&&CpuThreads==0&&GpuMode is >=1 and <=3&&SelectableRenderWidths.Contains(RenderWidth);
         if(Flow99&&(Kind!="gpu"||Level!=1||Seconds!=1200))return false;
         if(Combined)return false;
         if(Level!=0){
@@ -140,16 +142,16 @@ public class Report(Plan plan) {
             if(!Samples.Any(s=>s.Mhz.HasValue)) Miss("Частота ядра");
             if(!Samples.Any(s=>s.Load.HasValue)) Miss("Загрузка");
             if(!Samples.Any(s=>s.Watts.HasValue)) Miss("Энергопотребление");
-            if(!Samples.Any(s=>s.Phase=="bench")) Miss("Бенчмарк");
+            if(!Plan.DxOnly&&!Samples.Any(s=>s.Phase=="bench")) Miss("Бенчмарк");
             if(Plan.Kind=="gpu") {
                 GraphicsInfo.MemoryCoverage(this);
                 if(!Samples.Any(s=>s.Hotspot.HasValue)) Miss("Hotspot");
                 if(!Samples.Any(s=>s.Rpm.HasValue)) Miss("Обороты вентиляторов");
                 if(!Samples.Any(s=>s.MemoryC.HasValue)) Miss("Температура видеопамяти");
                 if(!Samples.Any(s=>s.MemoryMhz.HasValue)) Miss("Частота видеопамяти");
-                if(Results.GetValueOrDefault("vramInitialRounds")<12) Miss("Сверка двенадцати шаблонов VRAM");
-                if(Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
-                if(Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
+                if(!Plan.DxOnly&&Results.GetValueOrDefault("vramInitialRounds")<12) Miss("Сверка двенадцати шаблонов VRAM");
+                if(!Plan.DxOnly&&Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
+                if(!Plan.DxOnly&&Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
                 if(Results.GetValueOrDefault("dxFrames")<(Plan.DxProbe?3:60)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0)
                     Miss("Графическая нагрузка Direct3D 11 со сверкой кадров");
                 Miss("3DMark Time Spy и графические артефакты в играх");

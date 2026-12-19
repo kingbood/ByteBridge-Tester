@@ -5,13 +5,12 @@ import {gzipSync} from 'node:zlib'
 import {execFileSync} from 'node:child_process'
 import {gunzipSync} from 'node:zlib'
 const [folder,out]=process.argv.slice(2)
-const channel='stable',origin=process.argv[4]||'http://127.0.0.1:39141/'
+const channel='beta',origin='http://127.0.0.1:39141/'
 if(origin!=='http://127.0.0.1:39141/'&&(!origin.startsWith('https://')||new URL(origin).origin+'/'!==origin))throw Error('Invalid origin')
-if(JSON.parse(readFileSync('out/tester-release.json')).origin!==new URL(origin).origin)throw Error('Installer origin mismatch')
 const version=readFileSync('Tester/Tester.csproj','utf8').match(/<Version>([0-9]+\.[0-9]+\.[0-9]+)<\/Version>/)?.[1]
 const notes=readFileSync('Installer/release-notes.txt','utf8').trim()
 if(!folder||!out||!version||!notes||notes.length>1500)throw Error('Missing release parameters')
-const file=join(out,'stable.json')
+const file=join(out,'beta.json')
 if(existsSync(file)){
  const old=JSON.parse(Buffer.from(JSON.parse(readFileSync(file)).payload,'base64'))
  const previous=old.version.split('.').map(Number),next=version.split('.').map(Number)

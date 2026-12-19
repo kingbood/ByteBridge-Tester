@@ -1,0 +1,116 @@
+name: ByteBridge DX11 Beta
+on:
+  push:
+    branches: [beta-dx11]
+concurrency:
+  group: bytebridge-dx11-beta
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  inspect:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - shell: pwsh
+        run: |
+          dotnet restore Tester --locked-mode
+          if ($LASTEXITCODE) {throw 'Restore failed'}
+          dotnet publish Tester -c Release --no-restore -o out/app -p:DebugType=None
+          if ($LASTEXITCODE) {throw 'Build failed'}
+          node Checks/inspect-windows.cjs out/app/ByteBridge.exe
+  publish:
+    needs: inspect
+    if: github.repository == 'kingbood/ByteBridge-Tester' && github.ref == 'refs/heads/beta-dx11'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: 'v3.1.6'
+      - name: Test DX11 and package beta separately
+        run: |
+          dotnet restore Tester --locked-mode
+          dotnet run --project Checks -c Release
+          dotnet run --project GraphicsChecks -c Release
+          dotnet publish Tester -c Release --no-restore -o out/ByteBridge-Beta -p:DebugType=None
+          cp -r Licenses out/ByteBridge-Beta/
+          cp Installer/release-notes.txt out/ByteBridge-Beta/README.txt
+          cd out
+          zip -qr ByteBridge-Beta-win-x64.zip ByteBridge-Beta
+          sha256sum ByteBridge-Beta-win-x64.zip > SHA256SUMS.txt
+      - name: Sign and validate only the beta channel
+        run: |
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          git ls-remote --heads "$remote" > branches
+          if grep -q 'refs/heads/beta-updates$' branches; then
+            git clone -b beta-updates --depth 1 "$remote" out/feed
+          else
+            git init -b beta-updates out/feed
+            git -C out/feed remote add origin "$remote"
+          fi
+          node Installer/publish-update.mjs out/ByteBridge-Beta out/feed
+          dotnet run --project Checks -c Release --no-build -- --updates out/feed out/ByteBridge-Beta
+      - name: Publish beta feed and ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/beta-dx11" --jq .sha)" = "$GITHUB_SHA"
+          version=$(jq -r '.payload|@base64d|fromjson|.version' out/feed/beta.json)
+          git -C out/feed add beta.json objects
+          git -C out/feed -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Beta $version from $GITHUB_SHA"
+          git -C out/feed -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/beta-updates
+          gh release create "beta-dx11-v$version" --target "$GITHUB_SHA" --prerelease --latest=false --title "ByteBridge Tester Beta $version · DirectX 11" --notes-file Installer/release-notes.txt out/ByteBridge-Beta-win-x64.zip out/SHA256SUMS.txt
+  upgrade:
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - name: Check startup and signed beta upgrade on Windows
+        shell: pwsh
+        run: |
+          dotnet publish Tester -c Release -o out/old -p:Version=0.9.9 -p:DebugType=None
+          if ($LASTEXITCODE) {throw 'Build failed'}
+          $expected = ([xml](Get-Content Tester/Tester.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          for ($i=0;$i -lt 18;$i++){
+            $doc=Invoke-RestMethod https://raw.githubusercontent.com/kingbood/ByteBridge-Tester/beta-updates/beta.json -Headers @{'Cache-Control'='no-cache'}
+            if (([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($doc.payload)) | ConvertFrom-Json).version -eq $expected) {break}
+            Start-Sleep 10
+          }
+          $process=Start-Process -FilePath (Resolve-Path out/old/ByteBridge.exe).Path -PassThru
+          for ($i=0;$i -lt 150;$i++){
+            Start-Sleep 1
+            if (Test-Path out/old/bb-beta-versions/active){
+              $slot=Get-Content out/old/bb-beta-versions/active
+              $file=Get-Item "out/old/bb-beta-versions/$slot/ByteBridge.exe"
+              if ($file.VersionInfo.FileVersion -ne "$expected.0"){throw 'Unexpected version'}
+              if (Test-Path out/old/bb-versions){throw 'Stable channel touched'}
+              Write-Host "Verified beta activation $expected"
+              exit 0
+            }
+          }
+          throw 'No signed beta activation'

@@ -130,7 +130,7 @@ internal sealed partial class Worker {
                 } else r.Miss("VRAM, МиБ");
             }
             bool saturation=(Slots.Flow99||r.Plan.Flow99)&&automatic&&!restoring&&!online&&!cycle&&
-                r.Plan is {Level:1,Seconds:1200,Scenario:false,Combined:false,DxProbe:false};
+                r.Plan is {Level:1,Seconds:600,Scenario:false,Combined:false,DxProbe:false};
             var caps=DirectXStress.WindowsLimits(dx.Luid??card.Luid);
             var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:saturation);
             if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
@@ -262,6 +262,12 @@ internal sealed partial class Worker {
                 Send(new{type="gpuSelected",mode,flow99=saturation});
             }
             if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
+            if(r.Plan.DxOnly&&saturation){
+                r.Field("Режим","ByteBridge Tester Beta · только DirectX 11 · без проверки VRAM и вычислений");
+                r.Results["dxOnly"]=1;
+                Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup);
+                return;
+            }
             if(r.Plan.DxProbe){
                 r.Field("Direct3D · совместимость","Три пары кадров без длительного теста. Сцены 1, 997, 1991.");
                 var clock=System.Diagnostics.Stopwatch.StartNew();

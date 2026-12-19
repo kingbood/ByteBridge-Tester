@@ -11,8 +11,8 @@ public static class Updates {
     // The TUF-verified public Sigstore root ships with the client. An installed
     // slot must remain independently verifiable even when GitHub is offline.
     const string Repo="https://github.com/kingbood/ByteBridge-Tester";
-    const string Ref="refs/heads/main";
-    const string Signer=Repo+"/.github/workflows/release.yml@"+Ref;
+    const string Ref="refs/heads/beta-dx11";
+    const string Signer=Repo+"/.github/workflows/beta.yml@"+Ref;
     static Sigstore.InMemoryTrustRootProvider Root(){
         using var stream=typeof(Updates).Assembly.GetManifestResourceStream("ByteBridge.SigstoreRoot")!;
         using var text=new StreamReader(stream);
@@ -48,7 +48,7 @@ public static class Updates {
         try {Task.Run(()=>Authenticate(data,proof)).GetAwaiter().GetResult();}
         catch(Exception ex){throw new CryptographicException("Invalid release signature",ex);}
         var m=JsonSerializer.Deserialize<UpdateManifest>(data,JsonSerializerOptions.Web)!;
-        if(m.Channel!="stable"||channel!=null&&m.Channel!=channel||m.Origin!=origin||
+        if(m.Channel!="beta"||channel!=null&&m.Channel!=channel||m.Origin!=origin||
            !Version.TryParse(m.Version,out var v)||v.Build<0||v.Revision!=-1||m.Version!=v.ToString(3)||
            m.Notes.Length>1500||m.Files.Length is <1 or >1000||m.Files.Sum(x=>x.Size)>350_000_000)
             throw new InvalidDataException();

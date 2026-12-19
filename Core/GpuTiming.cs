@@ -15,8 +15,8 @@ public static class GpuTiming {
     // At millisecond precision a late first reading or an early last
     // reading must not round outward to a full, unobserved window.
     internal static double RenderStamp(Report report,double at){
-        long start=report.Plan.Seconds*300L+(long)Math.Round(Warmup(report)*1000);
-        long end=start+report.Plan.Seconds*500L;
+        long start=(report.Plan.DxOnly?0:report.Plan.Seconds*300L)+(long)Math.Round(Warmup(report)*1000);
+        long end=start+report.Plan.Seconds*(report.Plan.DxOnly?1000L:500L);
         double stamp=Math.Round(at,3);
         if(at>start/1000d&&stamp<=start/1000d)return (start+1)/1000d;
         if(at<end/1000d&&stamp>=end/1000d)return (end-1)/1000d;

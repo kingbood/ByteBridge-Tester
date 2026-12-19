@@ -3,10 +3,10 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; script-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'">
 <script src="theme.js"></script>
-<title>ByteBridge Hardware Tester</title>
+<title>ByteBridge Tester Beta</title>
 <link rel="icon" href="favicon.svg"><link rel="stylesheet" href="style.css">
-<script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="recovery.js"></script><link rel="stylesheet" href="inspector.css"><script defer src="inspector.js"></script><link rel="stylesheet" href="builder.css"><script defer src="builder.js"></script><script defer src="laptops.js"></script><script defer src="flow.js"></script><script defer src="app.js"></script><script defer src="laptop-ui.js"></script><link rel="stylesheet" href="laptop.css">
-<link rel="stylesheet" href="flow.css"></head>
+<link rel="stylesheet" href="flow.css"><link rel="stylesheet" href="beta.css">
+<script defer src="particles.js"></script><script defer src="flow.js"></script><script defer src="app.js"></script></head>
 <body>
 <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
  <defs><filter id="bb-paper-ink" colorInterpolationFilters="sRGB" x="0%" y="0%" width="100%" height="100%">
@@ -18,125 +18,23 @@
    <feColorMatrix values=".92 .75 0 0 0   .31 .75 0 0 .01   -.32 .75 0 0 .02   0 0 0 1 0"/>
  </filter></defs>
 </svg>
-<div id="bootWait" class="bbWaiting" role="status" aria-label="Загрузка"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 74" fill="currentColor">
-<path fill-rule="evenodd" d="M1 1H25A20 20 0 0 1 39 36A21 21 0 0 1 25 73H1ZM52 1H77A20 20 0 0 1 90 36A21 21 0 0 1 77 73H52ZM62 11V31H77A10 10 0 0 0 77 11ZM62 42V63H77A10.5 10.5 0 0 0 77 42ZM8 21a15 15 0 1 0 30 0a15 15 0 1 0 -30 0ZM8 53a15 15 0 1 0 30 0a15 15 0 1 0 -30 0Z"/>
-<g transform="translate(23 21)"><g class="bbFan"><circle r="3.6"/>
-<path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-</g></g>
-<g transform="translate(23 53)"><g class="bbFan"><circle r="3.6"/>
-<path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-</g></g>
-</svg>
-</div>
-<header><div class="brand"><img src="wordmark.svg" height="27" alt=""><b>Byte<i>Bridge</i></b><span class="software" aria-label="Hardware Tester"><em class="passport-hardware">HARDWARE</em><em class="passport-digital">Tester</em></span></div>
-<div class="tools"><span id="mode">Подключение…</span><button id="builder" hidden>Конструктор</button><button id="systemInfo" hidden>Мой компьютер</button><button id="watch" class="icon" title="Интерактивная презентация" aria-label="Интерактивная презентация" disabled></button><button id="theme" class="icon" aria-label="Сменить тему"></button><button class="icon" aria-label="О программе" id="help"></button><button class="icon" id="profile" title="Профиль ByteBridge" aria-label="Открыть профиль ByteBridge в браузере"></button></div></header>
-<div id="saveWarning" role="alert" hidden>Не удалось сохранить прогресс. Проверьте свободное место перед закрытием тестера.</div>
+<header><div class="brand"><b>ByteBridge</b><span>Tester Beta</span></div><div class="tools"><button id="update" disabled>Обновления</button><button id="theme" title="Сменить тему">☀</button></div></header>
 <main>
-<nav id="tabs" aria-label="Комплектующие"></nav>
-<section class="head"><h1 id="heading">Проверка видеокарты</h1><button id="notebook" hidden>Ноутбук целиком</button><div id="options"></div></section>
-<div class="grid">
-<section class="scene">
- <div class="scenehead"><div><div class="eyebrow" id="chipLabel"></div><h2 id="model"></h2></div><div class="scene-tools"><button id="reset" class="icon" title="Исходный ракурс" aria-label="Исходный ракурс"></button><button id="zoom" class="icon" title="Приблизить или отдалить" aria-label="Приблизить или отдалить"></button><button id="motion" class="icon" aria-label="Приостановить анимацию"></button></div></div>
- <div id="modelWait" hidden class="bbWaiting" role="status" aria-label="Загрузка"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 74" fill="currentColor">
-<path fill-rule="evenodd" d="M1 1H25A20 20 0 0 1 39 36A21 21 0 0 1 25 73H1ZM52 1H77A20 20 0 0 1 90 36A21 21 0 0 1 77 73H52ZM62 11V31H77A10 10 0 0 0 77 11ZM62 42V63H77A10.5 10.5 0 0 0 77 42ZM8 21a15 15 0 1 0 30 0a15 15 0 1 0 -30 0ZM8 53a15 15 0 1 0 30 0a15 15 0 1 0 -30 0Z"/>
-<g transform="translate(23 21)"><g class="bbFan"><circle r="3.6"/>
-<path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-</g></g>
-<g transform="translate(23 53)"><g class="bbFan"><circle r="3.6"/>
-<path transform="rotate(0)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(60)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(120)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(180)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(240)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-<path transform="rotate(300)" d="M-1 -4 Q4 -8 -3 -12.8 Q2 -14 7 -11 Q9 -5 3 -3Z"/>
-</g></g>
-</svg>
-</div><div id="picture"></div><canvas id="dxLive" width="0" height="0" hidden role="img" aria-label="Проверенный кадр Direct3D 11"></canvas>
- <aside id="gpuHud" hidden><div id="gpuTime"></div><div id="gpuReadings"></div></aside>
- <div class="scenebottom"><span id="sceneStatus"></span><span class="orbit">↔ &nbsp; Вращайте мышью</span><span id="sceneInfo"></span></div>
-</section>
-<section class="control card">
- <div class="line"><h2 id="stepTitle">Этапы проверки</h2><strong id="percent">0%</strong></div>
- <div class="track" role="progressbar" aria-label="Проверка" aria-valuemin="0" aria-valuemax="100"><div id="bar"></div></div>
- <div id="steps"></div>
- <div id="status" role="status"></div>
- <button class="primary" id="action" disabled>Подготовка…</button>
-</section>
-</div>
-<section class="monitor"><div class="line"><h2>Показатели</h2><div class="historyLinks"><button id="history" class="link" hidden>Графики</button><button id="more" class="link">Подробнее</button></div></div>
- <div class="metrics" id="metrics"></div>
-</section>
-<div class="foot">
- <small id="resumeInfo" hidden></small>
- <div id="safety"></div>
- <div class="utilities">
-  <button class="link" id="dxDiagnostic" hidden>Совместимость DirectX 11</button>
-  <button class="link" id="memoryDiagnostic" hidden>Диагностика памяти Windows</button>
-  <button class="link" id="logs" hidden>Журналы</button>
-  <button class="link" id="manual" hidden>Инструкция</button>
-  <span id="buildVersion">v1.6.33</span>
- </div>
-</div>
+<div class="line"><h1>Стресс-тест DirectX 11</h1><b id="build">BETA</b></div>
+<div class="deck"><section id="stage"><div id="sky"></div><canvas id="dxLive" hidden></canvas><div id="cover"><small>BYTEBRIDGE / FLOW</small><h2>99–100%</h2><p>Цель загрузки GPU на 10 минут</p></div></section>
+<section id="panel">
+<h2 id="model">Проверка видеокарты</h2>
+<p id="status" role="status">Проверяем обновления…</p>
+<div class="line"><strong id="sceneInfo">10:00 + прогрев</strong><strong id="percent"></strong></div>
+<progress id="meter" max="600" value="0"></progress>
+<div id="steps"><div>01　Прогрев · 30–60 с</div><div>02　DirectX 11 · 10 мин</div></div>
+<div id="values"></div>
+<label>Разрешение <select id="size"><option value="1920">Full HD · 1920 × 1080</option><option value="2560">2K · 2560 × 1440</option><option value="3840">4K · 3840 × 2160</option></select></label>
+<div id="choices"></div>
+<button class="primary" id="start" disabled>Начать проверку</button>
+<button id="stop" hidden>Остановить</button><button id="save" hidden>Сохранить JSON</button>
+</section></div>
+<p id="note">Только 3D и сверка кадров. Без тестов VRAM, вычислений OpenCL, бенчмарка и паспорта. Отчёт остаётся на компьютере.</p>
 </main>
-<dialog id="inspector" aria-labelledby="inspectorTitle">
- <div class="insp-top">
-  <h2 id="inspectorTitle">Мой компьютер</h2>
-  <div class="insp-switch" id="inspectModes">
-    <button id="overviewMode">Сведения</button><button id="sensorsMode">Датчики</button>
-  </div>
-  <button id="exitInspector" class="icon" aria-label="Закрыть окно" autofocus>×</button>
- </div>
- <div id="insp-body">
-  <aside id="insp-menu" aria-label="Выбор раздела"></aside>
-  <section id="insp-main">
-    <div id="insp-status" role="status"></div>
-    <div id="insp-data"></div>
-    <section id="insp-trend" hidden>
-      <div class="line"><strong id="insp-channel"></strong><select id="insp-window" aria-label="Диапазон времени"><option value="60">За минуту</option><option value="300">За 5 минут</option><option value="0" selected>Вся история</option></select></div>
-      <div id="insp-stats"></div>
-      <canvas id="insp-plot" role="img" aria-label="График показаний во времени"></canvas>
-      <div class="line insp-key"><span id="insp-start"></span><span id="insp-point"></span><span id="insp-end"></span></div>
-      <p id="insp-note"></p>
-    </section>
-  </section>
- </div>
- <div class="insp-bottom"><span id="insp-source"></span>
-  <button id="insp-reset" class="secondary">Сбросить</button>
-  <button id="insp-cancel" class="primary danger">Остановить тест</button>
- </div>
-</dialog>
-<dialog id="tour" aria-labelledby="tourTitle" tabindex="-1">
- <div class="sky" aria-hidden="true"></div>
- <div class="tour-head">
-  <div class="brand"><img src="wordmark.svg" height="27" alt=""><b>Byte<i>Bridge</i></b></div>
-  <button id="skip"><span>Пропустить</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
- </div>
- <div id="tourStage" aria-hidden="true"></div>
- <div id="tourCopy" aria-live="polite" aria-atomic="true">
-  <div id="tourTag"><span id="tourNum"></span><span id="tourLabel"></span></div>
-  <h2 id="tourTitle"></h2>
-  <p id="tourBody"></p><p id="tourDetail"></p>
- </div>
- <div class="tour-foot">
-  <button id="tourNext"><span><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v17m-7-7 7 7 7-7"/></svg></span><b>Листайте вниз</b></button>
-  <div id="tourTabs" role="group" aria-label="Сцены презентации"></div>
- </div>
-</dialog>
-<dialog id="dialog" aria-labelledby="dialogTitle"><div class="line"><h2 id="dialogTitle"></h2><button id="close" class="icon" aria-label="Закрыть"></button></div>
-<div id="content"></div><div id="dialogActions"></div></dialog>
+<dialog id="consent"><h2>Высокая нагрузка на GPU</h2><p>Сохраните работу, закройте другие тесты и подключите питание. Проверьте охлаждение и оставайтесь рядом. При артефактах или проблемах с охлаждением нажмите «Остановить». Esc сворачивает сцену.</p><p>Цель — 99–100%. При нагреве возможны паузы и остановка. Пауза наступит не позднее 90 °C. У вашей модели допустимый предел может быть ниже.</p><p>В локальный JSON попадут сведения об устройстве и показания датчиков.</p><button id="go" class="primary">Согласен, запустить</button><button id="back">Отмена</button></dialog>
 </body></html>
