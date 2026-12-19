@@ -82,9 +82,40 @@ static class ContinuousTests {
                 ripple.Observe(Read(46),limits,false);
                 ripple.Observe(Read(47,53),limits,false);
                 Require(!ripple.Cooling,"same small ripple inside cool envelope");
-                for(int t=48;t<56;t++)ripple.Observe(Read(t),limits,false);
-                ripple.Observe(Read(56,53),limits,false);
+                for(int t=48;t<109;t++)ripple.Observe(Read(t),limits,false);
+                ripple.Observe(Read(109,53),limits,false);
                 Require(ripple.Cooling&&!ripple.Overlap,"thermal envelope expires");
+                // Independent of the exact stop temperature and adapter model.
+                var bursts=new ContinuousGovernor(mode);
+                int cool=limits.Core-17,peak=limits.Core-11;
+                Sample Burst(int t,int c)=>Read(t,c) with {Hotspot=mode==3?limits.Hotspot-20:null,MemoryC=mode==3?limits.Memory-20:null};
+                for(int t=0;t<120;t++){
+                    bool spike=t%6==4;
+                    bursts.Observe(Burst(t,spike?peak:cool),limits,false);
+                    Require(bursts.Duty<=GpuThermals.DutyCeiling(limits.Margin(Burst(t,spike?peak:cool)),true),"never exceed raw reserve");
+                    if(t==4)Require(!bursts.Overlap&&bursts.Watching,"new six-degree peak must immediately reduce work");
+                    if(t>60&&spike)Require(!bursts.Extra&&bursts.Ripple&&bursts.Duty<=GpuThermals.DutyCeiling(11,true),"bounded repeated peak");
+                }
+                Require(bursts.Duty==cap,"recovered spikes must not permanently suppress the ramp");
+                for(int t=120;t<123;t++)bursts.Observe(Burst(t,peak),limits,false);
+                Require(bursts.RiseCut&&!bursts.Overlap&&bursts.Duty<=.55,"persistent previously seen peak must reduce work");
+                bursts.Observe(Burst(123,cool),limits,false);
+                Require(bursts.Holding&&bursts.Cooling,"actual heat requires recovery time");
+                for(int t=124;t<162;t++)bursts.Observe(Burst(t,cool),limits,false);
+                bursts.Observe(Burst(162,peak+1),limits,false);
+                Require(!bursts.Ripple&&!bursts.Overlap&&bursts.Duty<=.44+1e-8,"ten degrees left: no ripple exception");
+                bursts.Observe(Burst(163,cool),limits,false);
+                bursts.Observe(Burst(164,cool+8),limits,false);
+                Require(bursts.RiseCut&&bursts.Cooling&&!bursts.Overlap,"severe jump must always cut immediately");
+                bursts.Observe(Burst(170,cool),limits,false);
+                bursts.Observe(Burst(171,peak),limits,false);
+                Require(!bursts.Ripple&&bursts.Watching,"gap expires prior oscillations");
+                if(mode==3){
+                    var aux=new ContinuousGovernor(mode);
+                    for(int t=0;t<48;t++)aux.Observe(Burst(t,t==45?peak:cool),limits,false);
+                    aux.Observe(Burst(48,cool) with {MemoryC=limits.Memory-15},limits,false);
+                    Require(aux.Watching&&!aux.Extra&&!aux.Overlap,"core peak cannot excuse a new memory jump");
+                }
                 for(int margin=11;margin<=13;margin++){
                     var moderate=new ContinuousGovernor(mode);
                     for(int t=0;t<45;t++)moderate.Observe(Read(t,limits.Core-margin),limits,false);
@@ -120,6 +151,21 @@ static class ContinuousTests {
         Require(!GpuLoadEvidence.ProfileReached(measured)&&measured.Results["dxObservedSec"]==600&&
             measured.Results["dxProfileSec"]==0&&((long)measured.Results["dxMin0"]&127)==21,
             "neither calibration nor overrun earns load credit");
+        // First real sample lies before the left edge, final one at
+        // or beyond the right edge. No extrapolation through missing data.
+        for(int ms=0;ms<10;ms++){
+            double elapsed=58.5+ms*.001;
+            double offset=GpuTiming.MeasurementOffset(elapsed);
+            var full=new Report(measured.Plan);
+            full.Results["dxWarmupSec"]=offset;
+            full.Samples.Add(new(360+elapsed,"render",55,Load:70));
+            for(int i=1;i<=600;i++)full.Samples.Add(new(360+offset+i,"render",55,Load:70));
+            Require(GpuLoadEvidence.ProfileReached(full)&&full.Results["dxObservedSec"]==600&&
+                full.Results["dxProfileLongestSec"]==600,"bracket full ten minutes without credit for warm-up");
+            full.Samples[320]=full.Samples[320] with {Load=69};
+            GpuLoadEvidence.Summarize(full);
+            Require(full.Results["dxProfileSec"]==598&&full.Results["dxProfileLongestSec"]==319,"dip breaks uninterrupted result");
+        }
         Console.WriteLine($"{checks} continuous graphics scheduling and safety checks passed");
     }
 }

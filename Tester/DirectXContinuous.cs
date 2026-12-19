@@ -16,7 +16,8 @@ internal sealed unsafe partial class DirectXStress {
     bool sampling,timerSet,streamStarted;
     uint drawScene;
     bool preheating;
-    double nextSample;
+    double nextSample,pendingSeconds;
+    bool budgetPause;
     // A slow comparison is not a reason to idle the GPU. Sample the full
     // scene periodically, leaving time for draws without staging copies.
     double sampleInterval;
@@ -39,6 +40,7 @@ internal sealed unsafe partial class DirectXStress {
         frame=previous=checked((uint)v.GetValueOrDefault("dxFrames"));
         window=v.GetValueOrDefault("sceneElapsed");
         activeSeconds=v.GetValueOrDefault("dxActiveSec");
+        pendingSeconds=v.GetValueOrDefault("dxPendingSec");
         mapWait=v.GetValueOrDefault("dxMapWaitSec");
         cpuCheck=v.GetValueOrDefault("dxCpuCheckSec");
         // Exactly the private pair included in the original evidence budget.
@@ -128,7 +130,8 @@ internal sealed unsafe partial class DirectXStress {
         }
         if(batch.Sample&&comparison!=null)return;
         double now=elapsed3D.Elapsed.TotalSeconds;
-        double cost=Math.Min(Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds,now-precedingEnd);
+        double latency=Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds;
+        double cost=Math.Min(latency,now-precedingEnd);
         precedingEnd=now;
         head=1-head;
         pending--;
@@ -138,15 +141,20 @@ internal sealed unsafe partial class DirectXStress {
             pairSeconds=cost;
             // Keep at least one requested pair per second even on a
             // slow adapter. Fast adapters retain frequent preview frames.
-            sampleInterval=Math.Clamp(cost*3,.033,.75);
+            // Slow adapters spend more time drawing without readback.
+            // Still request a full, independently rendered verification
+            // pair at least every .75 s when the safety budget permits.
+            sampleInterval=Math.Clamp(cost*5,.033,.75);
             nextSample=Math.Max(nextSample,now+Math.Max(0,sampleInterval-cost));
         }else{
             var v=report.Results;
             string key=preheating?"dxWarmupDraws":"dxStressDraws";
             v[key]=v.GetValueOrDefault(key)+pair.Extra;
             // Adjust only after the driver has confirmed a bounded batch.
-            if(cost>.020)drawCount=1;
-            else if(cost<.003)drawCount=Math.Min(8,drawCount+1);
+            // Two events may both complete while polling sensors. A tiny
+            // gap between their retirements is not proof of a fast GPU.
+            if(latency>.020)drawCount=1;
+            else if(latency<.006&&cost<.003)drawCount=Math.Min(8,drawCount+1);
         }
     }
 
@@ -177,7 +185,7 @@ internal sealed unsafe partial class DirectXStress {
 
     // One load-only event at a time during calibration. Never submit
     // checked work here or count these draws in the measured window.
-    internal bool Warmup(double duty,bool drain) {
+    internal bool Warmup(double duty,bool drain,bool allowBatch=false) {
         if(!streamStarted){
             if(drain)return true;
             BeginStream();
@@ -195,6 +203,7 @@ internal sealed unsafe partial class DirectXStress {
             elapsed3D.Restart();
             return true;
         }
+        if(!allowBatch)drawCount=1;
         if(!drain&&pending==0&&budget.CanSubmit(0,false)&&elapsed3D.Elapsed.TotalSeconds-now<.05)
             Dispatch(96,false);
         else Thread.Sleep(1);
@@ -214,6 +223,12 @@ internal sealed unsafe partial class DirectXStress {
         previousTick=now;
         var v=report.Results;
         if(!StreamEmpty)activeSeconds+=span;
+        // Count each outstanding interval once, even with two events.
+        // This is elapsed queue time, not measured GPU utilization.
+        if(!drain&&pending>0){
+            pendingSeconds+=span;
+            v["dxPendingSec"]=Math.Round(pendingSeconds,6);
+        }
         budget.Advance(now,pending>0,drain?1:duty);
         if(pending>0)PollGraphics();
         if(PollComparison()){
@@ -233,9 +248,14 @@ internal sealed unsafe partial class DirectXStress {
         bool canSample=!sampling&&comparison==null&&(!overlap||now>=nextSample);
         bool workOnly=overlap&&!canSample;
         if(!drain && (canSample||workOnly) && budget.CanSubmit(pending,overlap)){
+            budgetPause=false;
             Dispatch(iterations,canSample);
         }else{
             bool idle=StreamEmpty;
+            if(idle&&!drain&&!budgetPause&&budget.Remaining>0){
+                budgetPause=true;
+                v["dxPauseEvents"]=v.GetValueOrDefault("dxPauseEvents")+1;
+            }
             long sleepStart=Stopwatch.GetTimestamp();
             // Only poll again after yielding. Never delay a safety poll for
             // a complete GPU batch, nor wait synchronously for CPU pixels.

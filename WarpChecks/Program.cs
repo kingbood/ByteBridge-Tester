@@ -51,6 +51,8 @@ catch(InvalidOperationException) { blocked=true; }
 Require(blocked,"benchmark started before drain");
 while(verified<4||Metric("dxStressDraws")==0)Tick(false);
 while(!Tick(true)){}
+Require(Metric("dxPendingSec")>0&&Metric("dxPendingSec")<=timer.Elapsed.TotalSeconds,
+    "queue time must be measured once per in-flight interval");
 int drained=verified;
 double draws=Metric("dxStressDraws");
 Require(Tick(true)&&verified==drained&&Metric("dxStressDraws")==draws,"draining twice changed counters");

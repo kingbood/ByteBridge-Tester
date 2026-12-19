@@ -13,6 +13,7 @@ ProgressTests.Run();
 GraphicsInfoTests.Run();
 GpuThermalTests.Run();
 ContinuousTests.Run();
+ContinuousSimulationTests.Run();
 GpuLoadTests.Run();
 GpuTimingTests.Run();
 GraphicsBenchmarkTests.Run();

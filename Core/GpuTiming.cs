@@ -7,6 +7,11 @@ namespace ByteBridge;
 public static class GpuTiming {
     public const int MaxWarmupSec=60;
     public static int Maximum(Plan p)=>p.Seconds+(p.Kind=="gpu"&&!p.DxProbe&&!p.Combined?MaxWarmupSec:0);
+    // Place the *first* render reading just before (or on) the scheduled
+    // window. The final sensor read brackets its other end. This never
+    // extends evidence past either actual observation.
+    public static double MeasurementOffset(double elapsed)=>
+        Math.Min(MaxWarmupSec,Math.Ceiling(elapsed*100)/100);
     public static bool ValidWarmup(double value)=>value is >=0 and <=MaxWarmupSec && Math.Round(value,2)==value;
     public static double Warmup(Report r) {
         double seconds=r.Results.GetValueOrDefault("dxWarmupSec");

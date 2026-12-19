@@ -41,6 +41,11 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         string? measuredPhase=null;
         var durations=new Dictionary<string,double>();
         double coolingSeconds=report.Results.GetValueOrDefault("dxCoolingSec");
+        double dutySamples=report.Results.GetValueOrDefault("dxDutySamples");
+        double dutySum=dutySamples*report.Results.GetValueOrDefault("dxDutyAvg");
+        void Count(string key,bool observed){
+            if(observed)report.Results[key]=report.Results.GetValueOrDefault(key)+1;
+        }
         foreach(var phase in new[]{"vram","stress","render","warmVram","bench","ramp","fill","verify"})
             durations[phase]=report.Results.GetValueOrDefault(phase+"Sec");
         string? durationKey=null,lastPhase=null;
@@ -99,11 +104,22 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                     governor!.Observe(current,gpuLimits!,limited);
                     report.Results["thermalBackoff"]=governor.Cooling?1:0;
                     if(phase=="render"){
-                        if(governor.Watching)report.Results["dxWatchSamples"]=report.Results.GetValueOrDefault("dxWatchSamples")+1;
-                        if(governor.Cooling)report.Results["dxCoolingSamples"]=report.Results.GetValueOrDefault("dxCoolingSamples")+1;
+                        // Diagnostic only. Neither queue occupancy nor the
+                        // requested budget may satisfy GpuLoadEvidence.
+                        Count("dxWatchSamples",governor.Watching);
+                        Count("dxCoolingSamples",governor.Cooling);
+                        Count("dxRiseCuts",governor.RiseCut);
+                        Count("dxHeatHolds",governor.Holding);
+                        Count("dxReserveSamples",gpuLimits!.Margin(current)<=10);
+                        Count("dxLimitedSamples",limited);
+                        Count("dxSensorGapSamples",governor.Gap&&last.Phase=="render");
+                        report.Results["dxLoadPeak"]=Math.Max(current.Load!.Value,report.Results.GetValueOrDefault("dxLoadPeak"));
+                        dutySum+=governor.Duty;
+                        report.Results["dxDutySamples"]=++dutySamples;
+                        report.Results["dxDutyAvg"]=Math.Round(dutySum/dutySamples,6);
                         report.Results["dxCooling"]=governor.Cooling?1:0;
                         if(pulse!=null){
-                            pulse.Observe(current,gpuLimits!,governor.Duty,governor.Cooling||limited);
+                            pulse.Observe(current,gpuLimits!,governor.Duty,governor.Cooling||governor.Ripple||limited);
                             report.Results["dxPulseCount"]=previousPulses+pulse.Count;
                         }
                     }
@@ -188,7 +204,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                     // never a single tiny poll as if it were the whole job.
                     if(begin-sampleAt>=1.5)throw new Stop("Нет свежей температуры.",protection:true);
                     duty=governor!.Duty;
-                    if(measuredPhase=="render"&&pulse!=null&&!governor.Cooling)
+                    if(measuredPhase=="render"&&pulse!=null&&!governor.Cooling&&!governor.Ripple)
                         duty=Math.Max(duty,pulse.Budget(begin));
                     renderDuty=Math.Min(duty,GpuThermals.DutyCeiling(gpuLimits!.Margin(last),true));
                     canOverlap=governor.Overlap;
@@ -224,7 +240,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
     }
     public void Gpu(OpenCl gpu,Func<Sample> read,double limit,Func<int,double> render,Action<int>? setDraws=null,
             Action<bool>? pipeline=null,Func<bool>? drain=null,Func<uint,double>? benchmark=null,
-            Func<double,bool,int,bool,bool,RenderTick>? pump=null,Func<double,bool,bool>? warmup=null) {
+            Func<double,bool,int,bool,bool,RenderTick>? pump=null,Func<double,bool,bool,bool>? warmup=null) {
         // Preserve the methodology of a pre-upgrade checkpoint that already
         // has verified frames. Probes and paired cooling checks never use this path.
         bool continuous=pump!=null && gpuLimits!=null && report.Plan.SelectedMode>1 &&
@@ -255,10 +271,11 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 report.Results["dxWarmupSec"]=Math.Min(GpuTiming.MaxWarmupSec,Math.Round(elapsed,2));
                 if(elapsed<GpuTiming.MaxWarmupSec && !drained)return "gpuWarmup";
                 warming=false;
+                report.Results["dxWarmupSec"]=GpuTiming.MeasurementOffset(elapsed);
                 report.Results["dxWarmupReady"]=governor!.Ready?1:0;
             }
             renderStart??=timed?baseStart+GpuTiming.Warmup(report):t;
-            if(renderEnd==null)report.Results["renderWallSec"]=t-renderStart.Value;
+            if(renderEnd==null)report.Results["renderWallSec"]=Math.Max(0,t-renderStart.Value);
             if(t-renderStart.Value<schedule.Render)return "render";
             // Include sensor polling and cooling in elapsed stage time.
             // dxActiveSec separately records render and comparison work.
@@ -347,11 +364,11 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 // retire without a blocking read or any FPS/load credit.
                 double elapsed=t-baseStart;
                 drainingWarmup|=elapsed>=GpuTiming.MaxWarmupSec-1.5 || elapsed>=12&&governor!.Ready;
-                drained=warmup!(renderDuty,drainingWarmup)&&drainingWarmup;
+                drained=warmup!(renderDuty,drainingWarmup,canDrawLoad)&&drainingWarmup;
                 return null;
             }
             if(phase=="render") {
-                if(!drained && !(drained=warmup!(renderDuty,true)))return null;
+                if(!drained && !(drained=warmup!(renderDuty,true,false)))return null;
                 if(integers==0||runs==0) throw new Stop("Не завершён вычислительный этап OpenCL.");
                 if(continuous){
                     Poll(false);
