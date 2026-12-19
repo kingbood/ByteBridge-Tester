@@ -14,6 +14,7 @@ public sealed class GpuThermals {
     public bool Tracked {get;private set;}
     public int RegulationC=>Tracked?Core:conservativeControl;
     readonly int? normalRest;
+    readonly bool flight;
     public int? RestC=>Tracked?Math.Min(Core-6,EmergencyC-10):normalRest;
     readonly int startLimit;
     public bool Resting {get;private set;}
@@ -46,6 +47,7 @@ public sealed class GpuThermals {
         if(localSaturation&&(r.Plan is not {Kind:"gpu",Level:1,Seconds:1200 or 600,Combined:false,Scenario:false,DxProbe:false}
            ||r.Resume!=null))throw new ArgumentException("Only a new standalone Basic diagnostic");
         Platform=platform;
+        flight=localSaturation&&r.Plan.DxOnly;
         bool compact=platform!=GpuPlatform.Desktop, dual=r.Plan.Combined;
         int cap=dual?(compact?70:72):(compact?75:80);
         Hotspot=dual?(compact?82:85):(compact?86:92);
@@ -169,7 +171,7 @@ public sealed class GpuThermals {
         // Never defer an auxiliary, near-limit, untracked or repeated jump.
         if(prior!=null && t-prior.Temp>=12 && Tracked && !Resting &&
            prior.Phase is ("render" or "gpuWarmup") && s.Sec-prior.Sec is >0 and <=1.5 &&
-           t-prior.Temp<16 && Margin(s)>12 &&
+           (t-prior.Temp<16 || (flight && t-prior.Temp==16 && Margin(s)>=16 && CoreReadings is {Spread:<=1,Channels:>=2})) && Margin(s)>12 &&
            (t<threshold-4 || (t<=threshold-3 && CoreReadings is {Spread:<=1,Channels:>=2}))){
             VerifyingRise=Resting=true;
             pauseSince=lastCheck=s.Sec;

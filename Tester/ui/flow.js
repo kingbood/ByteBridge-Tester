@@ -9,7 +9,7 @@ window.FlowHUD=(()=>{
  root.hidden=true
  root.setAttribute('aria-label','Полноэкранная проверка видеокарты')
  root.innerHTML=`
- <div id="flowSky"></div>
+ <div id="flowSky"></div><div id="flightDepth" aria-hidden="true"></div>
  <div id="flowFrame"></div>
  <section class="flowPanel" id="flowData" tabindex="0" aria-label="Показатели">
   <div class="flowKicker" id="flowBrand">ByteBridge / Flow</div>
@@ -87,6 +87,31 @@ window.FlowHUD=(()=>{
   plot('load','flowUsageLine','flowUsage','%')
   plot('temp','flowTempLine','flowCelsius',' °C')
  }
+ // Rasterize sparse radial trails once. Only composite the planes during
+ // flight. They never drive the verified preview or its frame counters.
+ function depth(){
+  const field=el('flightDepth')
+  if(field.childElementCount)return
+  let seed=3847
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+  for(let k=0;k<3;k++){
+   const plane=document.createElement('canvas')
+   plane.width=1160;plane.height=700
+   const c=plane.getContext('2d')
+   c.translate(580,350)
+   for(let i=0;i<236;i++){
+    const a=rand()*Math.PI*2,r=72+rand()**1.4*595
+    const l=1+rand()**3*r*.065
+    c.save();c.rotate(a)
+    const g=c.createLinearGradient(r,0,r+l,0)
+    g.addColorStop(0,'transparent')
+    g.addColorStop(1,i%12===0?'#ffa859':i%4?'#90caff':'#ffffff')
+    c.fillStyle=g;c.fillRect(r,0,l,.55+rand());c.restore()
+   }
+   plane.style.animationDelay=(-k*2)+'s'
+   field.append(plane)
+  }
+ }
  function sky(){
   window.hardwareParticleSky(el('flowSky'),document.documentElement.classList.contains('dark'))
   el('flowTheme').innerHTML=el('theme').innerHTML
@@ -154,7 +179,10 @@ window.FlowHUD=(()=>{
   const temp=(x,limit)=>unit(x,' °C')+(n(x)&&n(limit)?' / '+display(limit):'')
   const fan=k=>[unit(v['fan'+k+'Pct'],'%'),unit(v['fan'+k+'Rpm']??(k===0?s.rpm:null),' об/мин')].filter(x=>x!=='—').join(' · ')||'—'
   const used=n(v.gpuUsedMiB)?unit(v.gpuUsedMiB)+(n(v.gpuTotalMiB)?' / '+unit(v.gpuTotalMiB):'')+' МиБ':'—'
-  el('flowBrand').textContent=v.dxFlowVersion===1?'ByteBridge / Flow':'ByteBridge / GPU'
+  root.classList.toggle('flight',v.dxFlightVersion===1)
+  root.classList.toggle('paused',!!v.gpuResting)
+  if(v.dxFlightVersion===1)depth()
+  el('flowBrand').textContent=v.dxFlightVersion===1?'ByteBridge / Flight':v.dxFlowVersion===1?'ByteBridge / Flow':'ByteBridge / GPU'
   el('flowModel').textContent=name||'Видеокарта'
   el('flowMode').textContent='DirectX 11 · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель 99–100%':'')
   chart()

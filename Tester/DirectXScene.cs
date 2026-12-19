@@ -91,21 +91,26 @@ internal sealed unsafe partial class DirectXStress {
         first=c.First;
         return c.Errors;
     }
-    internal static Comparison Inspect(uint frame,byte* a,uint pitchA,byte* b,uint pitchB,int Width=640,int Height=360) {
+    internal static Comparison Inspect(uint frame,byte* a,uint pitchA,byte* b,uint pitchB,int Width=640,int Height=360,uint pose=0) {
         // Compare in native pixel space. For positive N and D,
         // floor(r*N/D) >= k iff r >= ceil(k*D/N). Computing four
         // thresholds once avoids a 64-bit division at every pixel.
-        int Threshold(int k)=>(int)(((long)k*Height*Height+360*360-1)/(360*360));
+        // Keep the full-frame background oracle in screen coordinates.
+        // Transform only the expected annulus, including the absent mesh test.
+        int scale=pose==0?1024:(int)(pose&1023);
+        int sx=pose==0?0:(int)Math.Round(((int)((pose>>10)&1023)-512)*Height/1024d);
+        int sy=pose==0?0:(int)Math.Round(((int)((pose>>20)&1023)-512)*Height/1024d);
+        int Threshold(int k)=>(int)Math.Ceiling((double)k*Height*Height*scale*scale/(360d*360*1024*1024));
         int inner=Threshold(180*180),outer=Threshold(226*226+1);
         int start=Threshold(90*90),end=Threshold(310*310+1);
         var c=new Comparison{First=-1};
         for(int y=0;y<Height;y++) {
             uint* rowA=(uint*)(a+y*pitchA);
             uint* rowB=(uint*)(b+y*pitchB);
-            int dy=y*2+1-Height;
+            int dy=y*2+1-Height+sy;
             for(int x=0;x<Width;x++) {
                 uint left=rowA[x],right=rowB[x];
-                int dx=x*2+1-Width;
+                int dx=x*2+1-Width-sx;
                 int radius2=dx*dx+dy*dy;
                 uint code=Reference(frame,(uint)x,(uint)y);
                 var ra=Validate(left,code,radius2,inner,outer,start,end);

@@ -134,7 +134,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         ((delegate* unmanaged[Stdcall]<nint,nint,nint,uint,void>)Slot(ctx,9))(ctx,flow?flowPs:referencePs,0,0);
         flowBound=flow;
     }
-    void SetScene(uint scene,int iterations,bool reference=false) {
+    uint SetScene(uint scene,int iterations,bool reference=false) {
         if(iterations is <96 or >576)throw new ArgumentOutOfRangeException(nameof(iterations));
         ObjectDisposedException.ThrowIf(ctx==0,this);
         bool flow=!reference&&UseFlow(report);
@@ -142,7 +142,8 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             BindSurface(flow);
             if(flow){
                 report.Results["dxFlowVersion"]=1;
-                report.Field("Direct3D · стресс-тест","ByteBridge Flow 1 · металлические нити и частицы");
+                report.Field("Direct3D · стресс-тест",report.Plan.DxOnly?"ByteBridge Flow · полёт в пространстве":"ByteBridge Flow 1 · металлические нити и частицы");
+                if(report.Plan.DxOnly)report.Results["dxFlightVersion"]=1;
             }
         }
         uint* values=stackalloc uint[4]{scene,(uint)iterations,0,0};
@@ -150,11 +151,13 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         // Capture once, so both renders receive bit-identical constants.
         if(flow){
             if(!animationClock.IsRunning)animationClock.Start();
+            if(report.Plan.DxOnly)values[3]=FlightPose(animationClock.Elapsed.TotalSeconds);
             values[2]=BitConverter.SingleToUInt32Bits((float)(animationClock.Elapsed.TotalSeconds%8*(Math.Tau/8)));
         }
         // UpdateSubresource: one 16-byte constant buffer, identical for both renders.
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
             (ctx,constants,0,0,values,0,0);
+        return values[3];
     }
     Pair SubmitReference(uint scene,int iterations) {
         ObjectDisposedException.ThrowIf(ctx==0,this);
@@ -164,7 +167,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     Pair Submit(uint scene,int slot,int iterations,int extra)=>SubmitPair(scene,slot,iterations,extra,false);
     Pair SubmitPair(uint scene,int slot,int iterations,int extra,bool reference) {
         long start=Stopwatch.GetTimestamp();
-        SetScene(scene,iterations,reference);
+        uint pose=SetScene(scene,iterations,reference);
         // Keep the command stream busy between CPU checks. Every bounded
         // batch ends with two independent copies and full pixel verification.
         for(int i=0;i<extra;i++)Render(0);
@@ -172,7 +175,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         Render(second[slot]);
         ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx); // Flush
 
-        return new Pair(scene,slot,extra,start);
+        return new Pair(scene,slot,extra,start,Pose:pose);
     }
     void Retire(Pair pair) {
         Verify(pair,false);
@@ -203,7 +206,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             var b=Read(bTex,pair,benchmark);
             try {
                 long inspectStart=Stopwatch.GetTimestamp();
-                check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch,Width,Height);
+                check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch,Width,Height,pair.Pose);
                 if(!benchmark&&!preheating) {
                     cpuCheck+=Stopwatch.GetElapsedTime(inspectStart).TotalSeconds;
                     report.Results["dxCpuCheckSec"]=Math.Round(cpuCheck,6);

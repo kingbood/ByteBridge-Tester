@@ -104,3 +104,16 @@ body.flowOpen #saveWarning:not([hidden]){position:fixed;z-index:99;inset:auto 10
  #flowLegend b{min-width:0}
  #flowFrame :is(#dxLive,#nbLive){width:min(40vh,90vw);height:min(40vh,90vw)}
 }
+
+#flightDepth{display:none;pointer-events:none;position:absolute;inset:0;overflow:hidden}
+.flight #flightDepth{display:block}
+#flightDepth canvas{position:absolute;inset:0;width:100%;height:100%;transform-origin:50% 46%;animation:flightDrift 6s linear infinite}
+html:not(.dark) #flightDepth canvas{filter:grayscale(1) brightness(.18)}
+.paused #flightDepth canvas{animation-play-state:paused}
+@keyframes flightDrift{
+ 0%{transform:scale(.49) rotate(-4deg);opacity:0}
+ 34%{opacity:.54}
+ 70%{opacity:.8}
+ 100%{transform:scale(2.15) rotate(4deg);opacity:0}
+}
+@media(prefers-reduced-motion:reduce){.flight #flightDepth{display:none}}

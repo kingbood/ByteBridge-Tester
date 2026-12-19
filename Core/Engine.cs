@@ -11,12 +11,12 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
     bool canOverlap, powerLimited, canDrawLoad;
     double renderDuty;
     double Deadline=>report.Plan.Seconds+GpuTiming.Warmup(report);
-    ContinuousGovernor? governor;
+    IRenderGovernor? governor;
     static bool Graphics(string phase)=>phase is "render" or "gpuWarmup";
     public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false,bool continuous=false) {
         bool saturation=continuous&&report.Results.GetValueOrDefault("dxFlow99")==1;
         if(gpuLimits?.RestC!=null&&!saturation)throw new Stop("Неподходящий режим диагностики GPU.",protection:true);
-        if(continuous)governor=new(report.Plan.SelectedMode,saturation);
+        if(continuous)governor=saturation&&report.Plan.DxOnly?new FlightGovernor(report.Plan.SelectedMode):new ContinuousGovernor(report.Plan.SelectedMode,saturation);
         void CheckDimm(Sample value) {
             if(report.Plan.Kind=="ram"&&value.MemoryC is double dimm) {
                 if(!double.IsFinite(dimm)||dimm<5) throw new Stop("Нет достоверной температуры модуля ОЗУ.",protection:true);
@@ -99,6 +99,13 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     try{
                         gpuLimits.Check(current);
                         bool checking=gpuLimits.VerifyingRise,disputed=gpuLimits.Reconciling;
+                        if(report.Plan.DxOnly&&current.Temp is double coreNow&&last.Temp is double coreBefore&&coreNow-coreBefore>=12){
+                            var metrics=report.Results;
+                            metrics["dxJumpMaxC"]=Math.Max(metrics.GetValueOrDefault("dxJumpMaxC"),coreNow-coreBefore);
+                            metrics["dxJumpLastIntervalSec"]=current.Sec-last.Sec;
+                            metrics["dxJumpPriorDuty"]=last.Dispatch?.Duty??0;
+                            if(gpuLimits.CoreReadings is {Channels:>=2,Spread:<=1})Count("dxJumpAgree",true);
+                        }
                         gpuLimits.ObserveRest(current,last);
                         Count("dxChannelChecks",gpuLimits.Reconciling&&!disputed);
                         Count("dxChannelRecoveries",!gpuLimits.Reconciling&&disputed);
@@ -156,7 +163,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                         string reason=gpuLimits!.Reconciling?"channels":gpuLimits.VerifyingRise?"spike":
                             current.GpuCooling?"cooldown":governor.Gap?"gap":governor.ClockDrop?"clock":
                             limited?"driver":governor.PredictedHeat?"forecast":governor.RiseCut?"rise":
-                            governor.Watching?"watch":governor.Holding?"hold":governor.Recovering?"recovery":
+                            governor.Watching?"watch":governor.Ripple?"ripple":governor.Holding?"hold":governor.Recovering?"recovery":
                             gpuLimits.Margin(current)<=12?"reserve":governor.Duty>=1?"full":"ramp";
                         current=current with{Dispatch=new(current.GpuCooling?0:Math.Round(governor.Duty,4),
                             !current.GpuCooling&&governor.Overlap,reason)};

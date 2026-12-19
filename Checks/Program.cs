@@ -11,6 +11,7 @@ static byte[] Decode(byte[] plain) {
 DxOnlyTests.Run();
 Beta101Tests.Run();
 Beta102Tests.Run();
+Beta103Tests.Run();
 InventoryTests.Run();
 ProgressTests.Run();
 GraphicsInfoTests.Run();

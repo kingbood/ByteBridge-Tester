@@ -2,7 +2,7 @@ namespace ByteBridge;
 
 // Two independent limits: the load loop requests work and the thermal
 // loop can veto it on every poll. Neither contributes to load evidence.
-public sealed class ContinuousGovernor(int mode,bool saturation=false) {
+public sealed class ContinuousGovernor(int mode,bool saturation=false):IRenderGovernor {
     readonly int target=mode==3?90:70;
     readonly double ceiling=mode==3?1:.90;
     double holdUntil,request=.18,loadTrend;

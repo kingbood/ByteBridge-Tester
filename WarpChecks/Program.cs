@@ -84,3 +84,9 @@ Console.WriteLine("D3D11 full-budget refill, headroom and warmup drain passed");
 using var rest=new DirectXStress(new Report(report.Plan));
 rest.VerifyRest();
 Console.WriteLine("D3D11 thermal rest blocks submissions and drains checked pairs");
+
+var flightReport=new Report(new Plan("gpu",600){Level=1,GpuMode=2,Flow99=true,RenderWidth=640});
+using var flight=new DirectXStress(flightReport);
+flight.VerifyRefill(false);
+Require(flightReport.Results["dxFlightVersion"]==1&&flightReport.Results["dxFrames"]==1,"verified moving flight pair");
+Console.WriteLine("DX11 flight shader and moving CPU silhouette passed");

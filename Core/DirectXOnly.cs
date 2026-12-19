@@ -9,6 +9,7 @@ public sealed partial class Engine {
             report.Plan.SelectedMode<2||v.GetValueOrDefault("dxFlow99")!=1)
             throw new Stop("Нужна новая локальная проверка DirectX 11.");
         v["dxContinuous"]=1;
+        v["dxGovernorVersion"]=3;
         foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec",
                 "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})v[key]=0;
         v["dxWarmupSec"]=0;

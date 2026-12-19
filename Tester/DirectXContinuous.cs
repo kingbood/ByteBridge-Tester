@@ -73,7 +73,7 @@ internal sealed unsafe partial class DirectXStress {
         uint scene=sample&&!preheating?checked(frame+(comparison==null?1u:2u)):unchecked(0x40000000u+(++drawScene));
         var pair=new Pair(scene,slot,sample?0:drawCount,Stopwatch.GetTimestamp());
         if(sample) {
-            SetScene(scene,iterations);
+            pair=pair with{Pose=SetScene(scene,iterations)};
             Render(first[slot]);
             Render(second[slot]);
             sampling=true;
@@ -99,10 +99,10 @@ internal sealed unsafe partial class DirectXStress {
         for(int y=0;y<height;y++)
             new ReadOnlySpan<uint>(src.Data+y*src.RowPitch,width).CopyTo(dest.AsSpan(y*width,width));
     }
-    static Checked CompareCopy(uint scene,uint[] a,uint[] b,int width,int height) {
+    static Checked CompareCopy(uint scene,uint pose,uint[] a,uint[] b,int width,int height) {
         long start=Stopwatch.GetTimestamp();
         fixed(uint* left=a,right=b) {
-            var c=Inspect(scene,(byte*)left,(uint)width*4,(byte*)right,(uint)width*4,width,height);
+            var c=Inspect(scene,(byte*)left,(uint)width*4,(byte*)right,(uint)width*4,width,height,pose);
             return new(c,Stopwatch.GetElapsedTime(start).TotalSeconds);
         }
     }
@@ -116,7 +116,7 @@ internal sealed unsafe partial class DirectXStress {
         try{CopyRows(r,b,w,h);}finally{Unmap(right);}
         cpuSince=Stopwatch.GetTimestamp();
         cpuPair=pair;
-        comparison=Task.Run(()=>CompareCopy(pair.Scene,a,b,w,h));
+        comparison=Task.Run(()=>CompareCopy(pair.Scene,pair.Pose,a,b,w,h));
     }
 
     // Return true if we used this poll's single submission before the CPU copy.
