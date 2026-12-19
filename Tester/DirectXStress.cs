@@ -103,7 +103,10 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         try {
             var b=Read(second,start);
             try {
+                long inspectStart=Stopwatch.GetTimestamp();
                 check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch,Width,Height);
+                report.Results["dxCpuCheckSec"]=Math.Round(
+                    report.Results.GetValueOrDefault("dxCpuCheckSec")+Stopwatch.GetElapsedTime(inspectStart).TotalSeconds,3);
                 // Read-only diagnostic sample. Never override the comparison.
                 if(report.Plan.DxProbe && scene==1991){
                     uint pixelA=((uint*)(a.Data+130*a.RowPitch))[224];
@@ -144,6 +147,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     }
 
     Mapped Read(nint staging,long start) {
+        long waitStart=Stopwatch.GetTimestamp();
         Mapped map=default;
         var read=(delegate* unmanaged[Stdcall]<nint,nint,uint,uint,uint,Mapped*,int>)Slot(ctx,14);
         var spin=new SpinWait();
@@ -156,6 +160,8 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             }
             spin.SpinOnce(-1);
         }
+        report.Results["dxMapWaitSec"]=Math.Round(
+            report.Results.GetValueOrDefault("dxMapWaitSec")+Stopwatch.GetElapsedTime(waitStart).TotalSeconds,3);
         if(map.Data==null || map.RowPitch<Width*4 || map.RowPitch>int.MaxValue/Height) {
             Unmap(staging);
             throw new Stop("Direct3D 11 · Драйвер не вернул корректный буфер кадра.");
