@@ -478,7 +478,7 @@ sealed partial class MainForm : Form {
                     Send(message);continue;
                 }
                 if(type=="postCheck"){
-                    GpuThermals.CheckSupervisor(message.GetProperty("temp").GetDouble());
+                    GpuThermals.CheckSupervisor(message.GetProperty("temp").GetDouble(),plan);
                     Send(message);continue;
                 }
                 journal.Observe(message);
@@ -487,7 +487,7 @@ sealed partial class MainForm : Form {
                     loading=true;
                     if(plan.Kind=="gpu"&&message.GetProperty("sample").TryGetProperty("temp",out var coreTemp)
                         &&coreTemp.ValueKind==JsonValueKind.Number)
-                        GpuThermals.CheckSupervisor(coreTemp.GetDouble());
+                        GpuThermals.CheckSupervisor(coreTemp.GetDouble(),plan);
                     if(assignment!=null)bridge.Observe(assignment,message.GetProperty("sample"));
                 }
                 if(start.Elapsed.TotalSeconds>GpuTiming.WorkerSeconds(plan)) throw new Stop("Превышено время проверки.");

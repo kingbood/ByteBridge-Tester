@@ -285,7 +285,7 @@ internal sealed partial class Worker {
                         throw new Stop($"Для проверки {target}–100% нужны выделенная видеокарта, частота, температура и загрузка GPU.",protection:true);
                     r.Results["dxFlow99"]=1;
                     if(target==95)r.Results["dxTargetMin"]=target;
-                    r.Results["gpuEmergencyC"]=GpuThermals.EmergencyC;
+                    r.Results["gpuEmergencyC"]=GpuThermals.SupervisorLimit(r.Plan);
                     if(r.Plan.FixedFlow){
                         r.Results["dxFullQueue"]=1;
                         r.Field("Автоматическая нагрузка",handoff?
@@ -294,7 +294,7 @@ internal sealed partial class Worker {
                         r.Field("Пауза охлаждения GPU","На этапе измерения достижение границы охлаждения завершает эксперимент. Порог указан в dxRestC.");
                     }else r.Field("Автоматическая нагрузка", $"Локальная диагностика · цель {target}–100% на {r.Plan.Seconds} с. При нагреве или ограничениях драйвера нагрузка снижается.");
                     r.Field("Термозащита GPU",r.Plan.FixedFlow?
-                        $"Остановка на границе охлаждения до 90 °C с учётом датчиков и ограничений устройства. Аварийный предел ядра {limits.Core} °C.":
+                        $"Защитная остановка ядра до {limits.TrackedStopC} °C с учётом датчиков и ограничений устройства. Аварийная отсечка {GpuThermals.SupervisorLimit(r.Plan)} °C.":
                         $"{r.Facts["Термозащита GPU"]} · остановка при {limits.Core} °C, аварийная отсечка {GpuThermals.EmergencyC} °C");
                 }
                 Send(new{type="gpuSelected",mode,flow99=saturation});

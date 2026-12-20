@@ -21,6 +21,7 @@ Beta124Tests.Run();
 Beta125Tests.Run();
 Beta126Tests.Run();
 Beta127Tests.Run();
+if(args is ["--replay-warm-entry",var warmEntry])Beta127Tests.ReplayWarmEntry(warmEntry);
 if(args is ["--interlocks-127"])Beta127Tests.Interlocks();
 if(args is ["--replay-127",var trace127])Beta127Tests.Replay(trace127);
 if(args is ["--replay-126",var trace126])Beta126Tests.Replay(trace126);

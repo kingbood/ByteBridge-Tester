@@ -20,7 +20,7 @@ public sealed partial class GpuThermals {
            prior.Plan.SelectedMode is not (2 or 3)||prior.Plan.Width!=next.Plan.Width||
            next.GraphicsApi!="OpenGL"||next.Samples.Count!=0||
            prior.Vendor!=next.Vendor||prior.Model!=next.Model||prior.UnitHash!=next.UnitHash||
-           Platform!=dx.Platform||Core>dx.Core||Hotspot>dx.Hotspot||Memory>dx.Memory||
+           Platform!=dx.Platform||Core>dx.Core||TrackedStopC>dx.TrackedStopC||Hotspot>dx.Hotspot||Memory>dx.Memory||
            dx.CoreReadings is not {Channels:>0,Spread:<=4} live||CoreReadings==null||
            prior.Samples.LastOrDefault() is not {Phase:"render",Temp:not null,GpuCooling:false,CoreSources:not null} last)
             throw new Stop("Не удалось подтвердить переход с DirectX 11 на той же видеокарте.",protection:true);
@@ -39,7 +39,7 @@ public sealed partial class GpuThermals {
 
     // Before allowing any GL draws, preserve the stricter bound of the
     // two passes. Only already verified, matching channels qualify.
-    int TransitionLimit=>requireTracking?Math.Min(Core-6,EmergencyC-10):normalRest!.Value;
+    int TransitionLimit=>requireTracking?TrackedStopC:normalRest!.Value;
     public void CheckTransition(Sample s,int mode){
         if(!Continuing||FullQueueActive||Resting||mode is not (2 or 3))
             throw new Stop("Небезопасный переход к OpenGL. Нагрузка снята.",protection:true);

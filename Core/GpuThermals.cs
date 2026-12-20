@@ -47,7 +47,8 @@ public sealed partial class GpuThermals {
     bool restartUsed,confirmedPeak;
     double recoveredAt=double.NegativeInfinity;
     double lastJump=double.NegativeInfinity;
-    public int? RestC=>Tracked?Math.Min(Core-6,EmergencyC-10):normalRest;
+    public int TrackedStopC {get;}
+    public int? RestC=>Tracked?TrackedStopC:normalRest;
     readonly int startLimit;
     public bool Resting {get;private set;}
     double pauseSince,pauseTemperature;
@@ -59,9 +60,13 @@ public sealed partial class GpuThermals {
     // Independent last line of defence in the parent. Never promote a
     // lower board-specific limit to this absolute ceiling.
     public const int EmergencyC=100;
-    public static void CheckSupervisor(double core) {
-        if(!double.IsFinite(core)||core>=EmergencyC)
-            throw new Stop($"Аварийная остановка GPU · температура ядра {core:0.#} °C, предел {EmergencyC} °C.",protection:true);
+    public const int BetaStopC=100, BetaEmergencyC=105;
+    public static int SupervisorLimit(Plan? plan)=>plan is {FixedFlow:true,FlowTenMinutes:true,Seconds:600}
+        ?BetaEmergencyC:EmergencyC;
+    public static void CheckSupervisor(double core,Plan? plan=null) {
+        int cutoff=SupervisorLimit(plan);
+        if(!double.IsFinite(core)||core>=cutoff)
+            throw new Stop($"Аварийная остановка GPU · температура ядра {core:0.#} °C, предел {cutoff} °C.",protection:true);
     }
     public static GpuPlatform Detect(string name,int systemType,IEnumerable<int> chassis,bool battery) {
         var cases=chassis.Select(t=>t&127).ToArray();
@@ -109,12 +114,22 @@ public sealed partial class GpuThermals {
         // diagnostic uses a cooling band instead of a fixed fallback trip.
         bool fallback=!bounds.Any(x=>x.source!="Предельная температура WDDM");
         startLimit=Math.Min(cap,fallback?(compact?73:76):cap);
+        // Preserve the six-degree guard below each device-specific bound.
+        // The global stop and the supervisor cutoff are independent.
+        bool beta=ShortFlight&&SupervisorLimit(r.Plan)==BetaEmergencyC;
+        int deviceGuard=bounds.Count==0?int.MaxValue:bounds.Min(x=>x.stop)-6;
         if(localSaturation){
-            bounds.Add((EmergencyC,"Аварийный предел ядра"));
-            cap=EmergencyC;
+            cap=beta?BetaStopC:EmergencyC;
+            bounds.Add((cap,beta?"Защитная остановка ядра":"Аварийный предел ядра"));
         }else if(fallback)bounds.Add((compact?73:76,"Резервный порог"));
         var lowest=bounds.MinBy(x=>x.stop);
         Core=Math.Min(cap,lowest.stop);
+        TrackedStopC=beta?Math.Min(Core,deviceGuard):Math.Min(Core-6,EmergencyC-10);
+        if(beta){
+            r.Results["gpuTrackedStopC"]=TrackedStopC;
+            r.Results["gpuEmergencyC"]=BetaEmergencyC;
+            r.Field("Аварийная отсечка GPU, °C",BetaEmergencyC);
+        }
         Source=lowest.stop<=cap?lowest.source:"Ограничение ByteBridge";
         conservativeControl=localSaturation?Math.Min(Core,compact?81:84):Core;
         if(localSaturation){
@@ -316,6 +331,8 @@ public sealed partial class GpuThermals {
             if(value>=limit)
                 throw new Stop($"Достигнут температурный предел {name} · {value:0.#} °C при пороге {limit} °C.",protection:true);
         }
+        if(fullQueueReport is {} session&&s.Temp is double core)
+            CheckSupervisor(core,session.Plan);
         Verify("GPU",s.Temp,Core);
         Verify("Hotspot",s.Hotspot,Hotspot);
         Verify("VRAM",s.MemoryC,Memory);

@@ -15,9 +15,9 @@ static class Beta127Tests {
         readonly Beta126Tests.Next next;
         public Report Report=>next.Gl;
         public readonly FixedQueueDispatch Policy=new(2);
-        public Continuation(Beta120Tests.Session? dx=null,Sample? idle=null){
+        public Continuation(Beta120Tests.Session? dx=null,Sample? idle=null,int? warning=null){
             next=new(dx??Beta126Tests.Dx());
-            next.Start();
+            next.Start(warning);
             idle??=Point(0) with{Phase="idle"};
             next.Poll(idle);
             next.Poll(idle);
@@ -39,7 +39,34 @@ static class Beta127Tests {
         }
     }
 
+    static void TemperatureLimits(){
+        var run=new Continuation();
+        var report=run.Report;
+        Check(report.Results["handoffGuardC"]==100&&report.Results["gpuTrackedStopC"]==100&&
+              report.Results["gpuEmergencyC"]==105,"separate GL thresholds");
+        foreach(int c in new[]{86,91,95,99})run.Read(Point(report.Samples.Count/10d,c));
+        Trip(()=>run.Read(Point(.5,100)),"при пороге 100");
+        foreach(string api in new[]{"DirectX 11","OpenGL"}){
+            var session=new Beta120Tests.Session(api,ten:true);
+            for(int i=0;i<100;i++)session.Poll(i/10d,Math.Min(99,55+i));
+            session.Poll(10,99,warm:false);
+            Check(session.limits.RestC==100&&session.Policy.Duty==1,"tracked GL/DX at 99");
+            Trip(()=>session.Poll(10.1,100,warm:false),"при пороге 100");
+            var emergency=new Beta120Tests.Session(api,ten:true);
+            Trip(()=>emergency.Poll(0,105),"Аварийная остановка");
+            GpuThermals.CheckSupervisor(104.99,session.Report.Plan);
+            Trip(()=>GpuThermals.CheckSupervisor(105,session.Report.Plan),"предел 105");
+            Trip(()=>GpuThermals.CheckSupervisor(double.NaN,session.Report.Plan),"Аварийная остановка");
+        }
+        var device=new Continuation(warning:106);
+        device.Read(Point(0,89));
+        Trip(()=>device.Read(Point(.1,90)),"предел 90");
+        var lower=new GpuThermals(new Report(report.Plan),GpuPlatform.Mobile,nvCore:92,localSaturation:true);
+        Check(lower.Core==82&&lower.TrackedStopC==76,"NVML restriction lost");
+        Console.WriteLine("Local beta 100/105 C, driver restrictions and independent supervisor passed");
+    }
     public static void Run(){
+        TemperatureLimits();
         var run=new Continuation();
         for(int i=0;i<=30;i++){
             run.Read(Point(i/10d));
@@ -56,7 +83,7 @@ static class Beta127Tests {
         Check(GpuLoadEvidence.ProfileReached(report)&&v["dx99LongestSec"]<600&&v["dx99Sec"]<600,"98% credited as 99%");
         report.Samples[2300]=report.Samples[2300] with{GpuTelemetryGap=true};
         Check(!GpuLoadEvidence.ProfileReached(report)&&v["dxObservedSec"]<600,"covered missing interval");
-        Trip(()=>run.Read(Point(603.2,90) with{Phase="render"}),"предел полной подачи");
+        Trip(()=>run.Read(Point(603.2,100) with{Phase="render"}),"предел GPU");
         var early=new Continuation();
         early.Read(Point(0));
         Trip(()=>early.Read(Point(.1) with{Phase="render"}),"безопасный переход");
@@ -66,8 +93,8 @@ static class Beta127Tests {
             Trip(()=>gl.Read(sample,driver),cause);
             Check(gl.Report.Samples.All(s=>s.Phase!="render"),"premature render");
         }
-        Reject(Point(.1,90),"предел 90");
-        Reject(Point(.1,91),"GPU 91");
+        Reject(Point(.1,100),"предел GPU");
+        Reject(Point(.1,105),"Аварийная остановка");
         Reject(Point(.1) with{MemoryC=77},"VRAM");
         Reject(Point(.1) with{Hotspot=81},"Hotspot");
         Reject(Point(.1) with{CoreSources=new(86,null,null)},"основной канал");
@@ -87,7 +114,7 @@ static class Beta127Tests {
     // Wall-clock monitor with injected readings and a stub pump. Never run
     // real graphics on the CI worker. See GlChecks --handoff for real GL.
     public static void Interlocks(){
-        foreach(var reason in new[]{"первую пару","91 °C","опрос датчиков GPU","свежих показаний"}){
+        foreach(var reason in new[]{"первую пару","100 °C","опрос датчиков GPU","свежих показаний"}){
             var next=new Beta126Tests.Next(Beta126Tests.Dx());
             next.Start();
             next.Poll(Point(0));
@@ -99,7 +126,7 @@ static class Beta127Tests {
                 reads++;
                 if(reason=="опрос датчиков GPU"&&reads==4)Thread.Sleep(720);
                 if(reason=="свежих показаний"&&reads%12==0)Thread.Sleep(230);
-                return next.Read(Point(0,reason=="91 °C"&&reads==5?91:86));
+                return next.Read(Point(0,reason=="100 °C"&&reads==5?100:86));
             }
             bool Warmup(double duty,bool drain,bool extra,bool overlap){
                 if(duty>0){
@@ -122,13 +149,26 @@ static class Beta127Tests {
         }
     }
 
+    public static void ReplayWarmEntry(string path){
+        using var doc=JsonDocument.Parse(File.ReadAllBytes(path));
+        var dx=Beta126Tests.LoadDx(doc.RootElement);
+        var samples=doc.RootElement.GetProperty("openGl").GetProperty("samples").Deserialize<Sample[]>(Wire.Opt)!;
+        // Only the recorded probe prefix exists. Do not extrapolate its outcome.
+        var gl=new Continuation(dx,samples[0]);
+        foreach(var s in samples.Skip(1))gl.Read(s);
+        Check(samples[^1] is {Temp:91,Sec:1.106}&&!gl.Policy.Ready&&gl.Report.Samples.All(s=>s.Phase!="render"),
+            "unexpected admission or wrong trace");
+        Console.WriteLine($"1.0.27 trace, {dx.Report.Samples.Count} DX samples, {samples.Length-1} GL polls through 91 C at 1.106 s. No measured GL time.");
+    }
     public static void Replay(string path){
         using var doc=JsonDocument.Parse(File.ReadAllBytes(path));
         var dx=Beta126Tests.LoadDx(doc.RootElement);
         var samples=doc.RootElement.GetProperty("openGl").GetProperty("samples").Deserialize<Sample[]>(Wire.Opt)!;
         // The two pre-context polls are absent from old JSON. Reuse its
         // recorded idle point for setup only, then replay each real reading.
-        var gl=new Continuation(dx,samples[0]);
+        // Exercise the historical 90 C veto with an explicit lower device
+        // limit (106 - 10 mobile reserve - 6 tracked reserve).
+        var gl=new Continuation(dx,samples[0],warning:106);
         foreach(var s in samples.Skip(1)){
             try{gl.Read(s);}
             catch(Stop e)when(e.Protection&&!e.Fault){

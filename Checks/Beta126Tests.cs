@@ -40,8 +40,8 @@ static class Beta126Tests {
     internal sealed class Next(Beta120Tests.Session session){
         public readonly Report Gl=new(session.Report.Plan){GraphicsApi="OpenGL",Vendor="NVIDIA"};
         public GpuThermals Limits=null!;
-        public void Start(){
-            Limits=new(Gl,GpuPlatform.Mobile,localSaturation:true);
+        public void Start(int? warning=null){
+            Limits=new(Gl,GpuPlatform.Mobile,warning:warning,localSaturation:true);
             Limits.CoreReadings=new(Gl);
             int mode=Limits.ContinueFrom(session.limits);
             Gl.SelectGpuLoad(mode);
@@ -74,13 +74,13 @@ static class Beta126Tests {
     }
     public static void Boundary(double end,double c,double load)=>new Next(Dx(end)).Run(Point(c,load));
     public static void Run(){
-        foreach(double c in new[]{61,65,78,86,89})Boundary(86,c,100);
+        foreach(double c in new[]{61,65,78,86,89,90,91,97})Boundary(86,c,100);
         var cold=Dx();
         Trip(()=>RenderControl.CheckStart(2,Point(86),cold.limits.Core,cold.limits));
         var n=new Next(cold);
         n.Run(Point(86));
         Trip(()=>new Next(cold).Start());
-        foreach(var bad in new[]{Point(90),Point(100),Point(86) with{Hotspot=81},Point(86) with{MemoryC=77},
+        foreach(var bad in new[]{Point(100),Point(105),Point(86) with{Hotspot=81},Point(86) with{MemoryC=77},
                 Point(86) with{Mhz=null},Point(86) with{Load=null},Point(86) with{CoreSources=new(86,null,null)}}){
             var gl=new Next(Dx());
             gl.Start();
@@ -95,7 +95,7 @@ static class Beta126Tests {
         Trip(()=>missing.Limits.CheckTransition(Point(86) with{Temp=null},2));
         var mismatch=new Next(Dx());
         mismatch.Gl.Model="other";
-        Trip(mismatch.Start);
+        Trip(()=>mismatch.Start());
         var aborted=Dx();
         aborted.Report.Finish("incomplete","cancelled");
         Trip(()=>new Next(aborted).Start());

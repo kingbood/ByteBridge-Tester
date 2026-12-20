@@ -307,9 +307,10 @@ window.FlowHUD=(()=>{
    (v.dxFullQueue===1?' · Полная подача (эксперимент)':'')
   chart()
   el('flowStats').innerHTML=
-   stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,probe?v.handoffGuardC:full?v.dxRestC:v.stopC))+
+   stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,probe?v.handoffGuardC:full?v.dxRestC:v.gpuRestC??v.stopC))+
+   (n(v.gpuEmergencyC)?stat('Аварийная отсечка',unit(v.gpuEmergencyC,' °C')):'')+
    (v.dxFlow99===1?stat('Сверка ядра',v.dxTrackedCore===1?'Согласовано':'Ожидание'):'')+
-   (!full&&v.dxFlow99===1&&n(v.gpuRestC)?stat('Пауза / возврат',display(v.gpuRestC)+' / '+display(v.gpuRestC-6)+' °C'):'')+
+   (!full&&v.dxFlow99===1&&n(v.gpuRestC)&&v.gpuRestC!==v.stopC?stat('Пауза / возврат',display(v.gpuRestC)+' / '+display(v.gpuRestC-6)+' °C'):'')+
    (warm?'':stat('FPS',unit(v.sceneFps))+stat('Ошибки сверки',unit(v.dxFrames>0||v.dxErrors>0?v.dxErrors:null))+stat('Сверка',unit(s.rate,' пар/с')))+
    stat('Ядро',unit(s.mhz,' МГц'))+stat('Память',unit(s.memoryMhz,' МГц'))+
    stat('Hotspot',temp(s.hotspot,full?v.dxHotspotGuardC:v.hotspotStopC))+stat('VRAM',temp(s.memoryC,full?v.dxMemoryGuardC:v.vramStopC))+

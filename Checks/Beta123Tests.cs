@@ -67,7 +67,7 @@ static class Beta123Tests {
             else first.OpenGl=report;
 
             // Both phases retain the same near-end thermal veto.
-            Protected(()=>test.Poll(610.07,90,warm:false));
+            Protected(()=>test.Poll(610.07,100,warm:false));
             var watch=new GpuSensorWindow();
             watch.Validate(590,590.02,610);
             Check(watch.SubmitUntil==590.2,"stale sensor deadline");
