@@ -13,8 +13,9 @@ internal sealed unsafe partial class GlFlight {
     readonly uint[] pbo=new uint[2],left,right;
     readonly Stopwatch clock=Stopwatch.StartNew();
     readonly RenderBudget budget=new();
+    readonly FlowCalibration flow;
     readonly Queue<Job> jobs=new();
-    readonly record struct Job(nint Fence,uint Id,uint Pose,bool Pair,double Start);
+    readonly record struct Job(nint Fence,uint Id,uint Pose,bool Pair,double Start,bool Warm);
     Task<DirectXStress.Comparison>? check;
     double checkStart,pairLatency,start=-1,window,previousPreview=-1,nextPair;
     int previousFrames;
@@ -56,6 +57,7 @@ internal sealed unsafe partial class GlFlight {
     }
     internal GlFlight(Report r,Func<string,nint> get,Action<byte[]> show,int size){
         report=r;present=show;preview=new byte[size*size*4];
+        flow=new FlowCalibration(r.Plan.SelectedMode);
         w=r.Plan.Width;h=r.Plan.Height;bytes=checked(w*h*4);
         left=new uint[w*h];right=new uint[w*h];
         Bind(get);
@@ -101,7 +103,7 @@ internal sealed unsafe partial class GlFlight {
         nint fence=FenceSync(0x9117,0);
         Flush();Check();
         if(fence==0)throw new Stop("Нет подтверждения OpenGL.",protection:true);
-        jobs.Enqueue(new(fence,id,pose,pair,now));
+        jobs.Enqueue(new(fence,id,pose,pair,now,start<0));
         if(pair){sampling=true;nextPair=now+.10;}
     }
     void Fetch(int index,uint[] data){
@@ -115,36 +117,64 @@ internal sealed unsafe partial class GlFlight {
     }
     bool Empty=>jobs.Count==0&&check==null;
     internal bool Warmup(double duty,bool drain,bool extra,bool overlap){
-        Tick(duty,overlap,96,drain,true);
-        return drain&&Empty;
+        bool carry=drain&&overlap&&duty==1&&report.CanSubmitGraphics!=null;
+        Tick(duty,overlap,96,drain&&!carry,true,extra,carry);
+        return drain&&(Empty||carry&&!sampling&&check==null);
     }
     internal RenderTick Pump(double duty,bool overlap,int iterations,bool drain,bool extra)=>
-        Tick(duty,overlap,iterations,drain,false);
-    RenderTick Tick(double duty,bool overlap,int iterations,bool drain,bool warm){
+        Tick(duty,overlap,iterations,drain,false,extra);
+    RenderTick Tick(double duty,bool overlap,int iterations,bool drain,bool warm,bool extra,bool carry=false){
         var v=report.Results;
         double now=clock.Elapsed.TotalSeconds;
-        if(!warm&&start<0)start=window=now;
+        if(!warm&&start<0){start=window=now;nextPair=0;}
         bool off=drain||duty<=0;
-        budget.Advance(now,jobs.Count>0,off?1:duty,!off&&overlap&&duty==1);
+        bool full=!off&&overlap&&duty==1;
+        bool headroom=full&&extra;
+        if(off)budget.Pause(now,jobs.Count>0);
+        else budget.Advance(now,jobs.Count>0,duty,full);
         bool verified=false,submitted=false;
+        void Issue(bool pair){
+            if(carry)pair=false;
+            if(report.CanSubmitGraphics?.Invoke()==false)return;
+            int work=headroom?Math.Max(iterations,flow.Iterations):iterations;
+            Submit(clock.Elapsed.TotalSeconds,pair,work);
+            submitted=true;
+            if(warm)return;
+            v["dxQueueDepth"]=Math.Max(v.GetValueOrDefault("dxQueueDepth"),jobs.Count);
+            v["dxMaxIterations"]=Math.Max(v.GetValueOrDefault("dxMaxIterations"),work);
+            if(check is {IsCompleted:false})v["dxParallelBatches"]=v.GetValueOrDefault("dxParallelBatches")+1;
+        }
         if(jobs.TryPeek(out var job)){
-            uint state=ClientWaitSync(job.Fence,0,0);
-            if(state==0x911D||now-job.Start>=1.5)throw new Stop("OpenGL не отвечает. Нагрузка снята.",protection:true);
+            // Windows Thread.Sleep(1) can last a full scheduler quantum.
+            // If both slots are full, wake directly on the oldest fence.
+            // Otherwise poll without waiting so we can fill the free slot.
+            bool wait=!budget.CanSubmit(jobs.Count,full)&&check?.IsCompleted!=true;
+            uint state=ClientWaitSync(job.Fence,0,wait?1_000_000UL:0UL);
+            double polled=clock.Elapsed.TotalSeconds;
+            if(wait&&!warm&&!drain)v["dxQueuedPollSec"]+=polled-now;
+            if(state==0x911D||polled-job.Start>=1.5)throw new Stop("OpenGL не отвечает. Нагрузка снята.",protection:true);
             if(state is 0x911A or 0x911C){
                 DeleteSync(job.Fence);jobs.Dequeue();
                 if(job.Pair){
-                    if(!off&&overlap&&duty==1&&jobs.Count==0&&budget.CanSubmit(0,true)){
-                        Submit(now,false,iterations);submitted=true;
-                    }
+                    // Retired pair frees a slot, even if a draw-only fence
+                    // remains. Keep that slot working throughout both copies.
+                    if(full&&polled-now<.05&&budget.CanSubmit(jobs.Count,true))Issue(false);
                     Fetch(0,left);Fetch(1,right);
                     pairLatency=clock.Elapsed.TotalSeconds-job.Start;
+                    if(pairLatency>=1.5)throw new Stop("Чтение OpenGL не отвечает.",protection:true);
+                    // Bound expensive readbacks on slow GPUs, never dropping
+                    // verification in favour of unverified FPS.
+                    if(!warm&&full)nextPair=job.Start+Math.Clamp(pairLatency*5,.10,.75);
                     checkStart=clock.Elapsed.TotalSeconds;
                     check=Task.Run(()=>Inspect(job));
-                }else if(!warm)v["dxStressDraws"]++;
+                }else{
+                    flow.Observe(polled-job.Start,headroom);
+                    if(!job.Warm)v["dxStressDraws"]++;
+                }
             }
         }
         if(check!=null){
-            if(now-checkStart>=1.5)throw new Stop("Сверка OpenGL не отвечает.",protection:true);
+            if(clock.Elapsed.TotalSeconds-checkStart>=1.5)throw new Stop("Сверка OpenGL не отвечает.",protection:true);
             if(check.IsCompleted){
                 var result=check.GetAwaiter().GetResult();
                 check=null;sampling=false;
@@ -154,6 +184,10 @@ internal sealed unsafe partial class GlFlight {
                     v["dxRuleMismatch"]=result.InvalidEither;
                     report.AssertCorrect(result.Errors,"OpenGL · ");
                 }
+                // Only refill after a successful verifier outcome. Neither
+                // the preview copy nor its encoder should empty the queue.
+                if(!submitted&&full&&budget.CanSubmit(jobs.Count,true)&&clock.Elapsed.TotalSeconds-now<.05)
+                    Issue(clock.Elapsed.TotalSeconds>=nextPair);
                 if(now-previousPreview>=.08){
                     fixed(uint* a=left)DirectXStress.Extract((byte*)a,(uint)w*4,preview,w,h);
                     present(preview);
@@ -176,24 +210,21 @@ internal sealed unsafe partial class GlFlight {
                 }
             }
         }
-        if(!submitted&&!off&&jobs.Count<2&&budget.CanSubmit(jobs.Count,overlap&&duty==1)&&clock.Elapsed.TotalSeconds-now<.05){
-            bool pair=!sampling&&now>=nextPair;
-            if(pair||overlap){
-                Submit(clock.Elapsed.TotalSeconds,pair,iterations);submitted=true;
-                v["dxQueueDepth"]=Math.Max(v.GetValueOrDefault("dxQueueDepth"),jobs.Count);
-            }
+        if(!submitted&&!off&&budget.CanSubmit(jobs.Count,full)&&clock.Elapsed.TotalSeconds-now<.05){
+            bool pair=!sampling&&(!overlap||clock.Elapsed.TotalSeconds>=nextPair);
+            if(pair||overlap)Issue(pair);
         }
-        if(!submitted&&!verified&&(!drain||!Empty)){
+        // On a slow driver poll with fresh clearance, return to the
+        // supervisor immediately. Never sleep on an empty full-duty queue.
+        if(!full&&!submitted&&!verified&&jobs.Count==0&&(!drain||!Empty)){
             long before=Stopwatch.GetTimestamp();
             Thread.Sleep(1);
             if(!warm&&!drain){
                 double dt=Stopwatch.GetElapsedTime(before).TotalSeconds;
-                if(jobs.Count!=0)v["dxQueuedPollSec"]+=dt;
-                else{
-                    v["dxNoWorkSleepSec"]+=dt;
-                    v[off?"dxProtectSleepSec":budget.Remaining>0?"dxBudgetSleepSec":"dxVerifierSleepSec"]+=dt;
-                    if(duty==1)v["dxFullSleepSec"]+=dt;
-                }
+                v["dxNoWorkSleepSec"]+=dt;
+                v["dxSleepSec"]=v.GetValueOrDefault("dxSleepSec")+dt;
+                v[off?"dxProtectSleepSec":budget.Remaining>0?"dxBudgetSleepSec":"dxVerifierSleepSec"]+=dt;
+                if(duty==1)v["dxFullSleepSec"]+=dt;
             }
         }
         return new(verified,Empty,pairLatency);

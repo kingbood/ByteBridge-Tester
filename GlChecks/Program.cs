@@ -12,13 +12,46 @@ unsafe class Program {
     [DllImport(Lib)] static extern nint eglCreateContext(nint d,nint cfg,nint share,int* attrs);
     [DllImport(Lib)] static extern int eglMakeCurrent(nint d,nint w,nint r,nint gl);
     [DllImport(Lib)] static extern nint eglGetProcAddress(string name);
-    static void Main(){
+    // Optional real-time integration check. Run explicitly on a Mesa host.
+    // 61% is a fake sensor, intentionally below target even at full dispatch.
+    static void Session(){
+        var plan=new Plan("gpu",120){RenderWidth=1920,GpuMode=2,Flow99=true,Level=1,SingleApi="OpenGL"};
+        var report=new Report(plan){GraphicsApi="OpenGL"};
+        var frames=new Report(plan){GraphicsApi="OpenGL"};
+        var v=report.Results;
+        v["dxFlow99"]=1;
+        var limits=new GpuThermals(report,GpuPlatform.Mobile,localSaturation:true);
+        var channels=limits.CoreReadings=new GpuCoreReadings(report);
+        var scene=new GlFlight(frames,eglGetProcAddress,_=>{},320);
+        int reads=0,polling=0,overlap=0;
+        Sample Observe(){
+            Volatile.Write(ref polling,1);
+            Thread.Sleep(28);
+            var temp=55+(reads++%2);
+            channels.Observe(temp,temp,null);
+            Volatile.Write(ref polling,0);
+            return new(0,"",temp,Mhz:936,Load:61);
+        }
+        RenderTick Tick(double duty,bool parallel,int n,bool drain,bool extra){
+            if(!drain&&Volatile.Read(ref polling)!=0)overlap++;
+            return scene.Pump(duty,parallel,n,drain,extra);
+        }
+        new Engine(report,_=>{},()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
+        report.Finish("diagnostic","Mesa test with simulated telemetry");
+        if(v["dx99RequestedSec"] is <119 or >120||v["dx99LongestSec"]!=0||v["dxObservedSec"]!=120||
+           v["dxNoWorkSleepSec"]!=0||v["dxErrors"]!=0||v["dxFrames"]<60||v["dxQueueDepth"]>2||
+           v["dxPixels"]!=v["dxFrames"]*1920*1080||v["sceneFrames"]!=v["dxFrames"]*2||overlap==0)
+            throw new Exception("Sensor, queue or timing evidence mismatch");
+        Console.WriteLine($"Mesa 120 s, {v["dxFrames"]} checked pairs, {v["dxStressDraws"]} other draws, {overlap} concurrent calls, {v["dxNoWorkSleepSec"]} s idle, {v["dx99LongestSec"]} s measured at target");
+    }
+    static void Main(string[] args){
         nint d=eglGetDisplay(0),cfg=0;int found=0;
         int* attrs=stackalloc int[]{0x3033,1,0x3040,8,0x3038};
         if(eglInitialize(d,null,null)==0||eglBindAPI(0x30a2)==0||
            eglChooseConfig(d,attrs,&cfg,1,&found)==0||found!=1)throw new Exception("No EGL context");
         nint context=eglCreateContext(d,cfg,0,null);
         if(context==0||eglMakeCurrent(d,0,0,context)==0)throw new Exception("No GL context");
+        if(args is ["--session"]){Session();return;}
         var r=new Report(new Plan("gpu",120){RenderWidth=640,GpuMode=2,Flow99=true,Level=1});
         foreach(string key in new[]{"dxNoWorkSleepSec","dxFullSleepSec","dxBudgetSleepSec","dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})r.Results[key]=0;
         int previews=0;
@@ -32,16 +65,29 @@ unsafe class Program {
         while(!gl.Warmup(0,true,false,false)){}
         if(v["dxFrames"]!=0||previews==0)throw new Exception("Warmup credited");
         for(int i=0;i<5;i++)if(!gl.Pump(0,false,96,false,false).Empty)throw new Exception("Work at rest");
+        double resting=v["dxNoWorkSleepSec"];
+        if(resting<=0||resting!=v["dxProtectSleepSec"])throw new Exception("Rest was not accounted");
         int pairs=0;
         while(true){
             if(timer.Elapsed.TotalSeconds>20)throw new Exception("Deadline");
             bool drain=pairs>=6;
             var tick=gl.Pump(1,true,96,drain,true);
             if(tick.Verified)pairs++;
+            if(v["dxFrames"]!=pairs||v["sceneFrames"]!=2*pairs||v["dxPixels"]!=pairs*640*360)
+                throw new Exception("Unverified frame credited");
+            if(!drain&&tick.Empty)throw new Exception("Empty full-duty queue");
             if(drain&&tick.Empty)break;
         }
         if(v["dxFrames"]!=pairs||v["dxPixels"]!=pairs*640*360||v["dxErrors"]!=0||v["dxQueueDepth"]>2||v["dxStressDraws"]<1)
             throw new Exception("Credit mismatch");
+        if(v["dxFullSleepSec"]!=0||v["dxNoWorkSleepSec"]!=resting)
+            throw new Exception("Full clearance idled without queued work");
+        var draws=v["dxStressDraws"];
+        for(int i=0;i<5;i++){
+            var tick=gl.Pump(0,true,96,false,true);
+            if(!tick.Empty||tick.Verified||v["dxStressDraws"]!=draws||v["dxFrames"]!=pairs)
+                throw new Exception("Zero duty must override overlap and extra");
+        }
         Console.WriteLine($"GL checked {pairs} pairs, {v["dxStressDraws"]} extra draws, {previews} previews");
     }
 }

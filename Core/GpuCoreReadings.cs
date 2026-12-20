@@ -4,6 +4,15 @@ namespace ByteBridge;
 // or memory junction normally runs at a different temperature. The existing
 // per-source loss watchdog remains responsible for channels disappearing.
 public sealed class GpuCoreReadings(Report report) {
+    internal Action? SuspendSubmissions {get;set;}
+    // A fan speed or PCIe query must not postpone a known thermal interlock.
+    public void CheckBeforeTelemetry(GpuThermals limits,double? core,double? hot,double? memory){
+        if(SuspendSubmissions==null)return;
+        var last=report.Samples.LastOrDefault();
+        if(core==null||core>=limits.RestC||hot>=limits.Hotspot-5||memory>=limits.Memory-5||
+           core-last?.Temp>=12||hot-last?.Hotspot>=12||memory-last?.MemoryC>=12)
+            SuspendSubmissions();
+    }
     int disagreements,agreeing;
     string? primary;
     double? Select(CoreChannels c){
@@ -29,6 +38,7 @@ public sealed class GpuCoreReadings(Report report) {
         }
         static double? Peak(double? a,double? b)=>a.HasValue&&b.HasValue?Math.Max(a.Value,b.Value):a??b;
         double spread=Range(c);
+        if(spread>4)SuspendSubmissions?.Invoke();
         if(Consistent&&!limits.Resting&&spread is >4 and <10&&limits.Margin(s)>=16&&
            s.Temp<limits.RestC-5&&s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000){
             limits.Check(s);

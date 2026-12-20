@@ -446,13 +446,13 @@ sealed partial class MainForm : Form {
                     p.StandardInput.WriteLine("ready");
                     continue;
                 }
-                if(type=="nextApi"&&plan.DxOnly&&plan.Seconds==120){
+                if(type=="nextApi"&&plan.SingleApi==null&&plan.DxOnly&&plan.Seconds==120){
                     firstPass=message.GetProperty("report").Clone();
                     loading=false;
                     Send(new{type="nextApi"});
                     continue;
                 }
-                if(type=="postCheck"||type=="cooldown"&&firstPass.HasValue){
+                if(type=="postCheck"||type=="cooldown"&&(firstPass.HasValue||plan.SingleApi=="OpenGL")){
                     GpuThermals.CheckSupervisor(message.GetProperty("temp").GetDouble());
                     Send(message);continue;
                 }
@@ -506,6 +506,7 @@ sealed partial class MainForm : Form {
             var partial=interrupted?journal.Recover(reason,code):null;
             journal.Interrupt(reason,code);
             if(partial==null)throw;
+            if(plan.DxOnly)partial.GraphicsApi=plan.SingleApi??"DirectX 11";
             saved=JsonSerializer.SerializeToElement(partial,Wire.Opt);
             if(!laptop&&!plan.Scenario)Send(new{type="done",report=saved});
         } finally {waiting=false; StopWorker();currentLog=null;flowAvailable=false;RestoreWindow();}

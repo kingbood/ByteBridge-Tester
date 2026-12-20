@@ -1,0 +1,177 @@
+using System.Diagnostics;
+namespace ByteBridge;
+
+public sealed partial class Engine {
+    // One writer per report. Only immutable permits and copies of render
+    // counters cross the thread boundary. No graphics context changes owner.
+    sealed record Permit(bool Warm,double Duty,bool Overlap,bool Extra,double Expires,double Origin);
+    public void Sustained(Report frames,Func<Sample> read,
+        Func<double,bool,int,bool,bool,RenderTick> pump,
+        Func<double,bool,bool,bool,bool> warmup,Action<double>? rechecking=null) {
+        if(!report.Plan.DxOnly||!report.Plan.Valid()||report.Plan.Seconds!=120||
+           report.Resume!=null||gpuLimits is not {ShortFlight:true}||report.Plan.SelectedMode<2||
+           report.Results.GetValueOrDefault("dxFlow99")!=1||frames.Plan!=report.Plan||
+           ReferenceEquals(report,frames)||frames.Errors!=0||frames.Results.GetValueOrDefault("dxFrames")!=0)
+            throw new Stop("Нужен новый двухминутный замер GPU.");
+        gpuLimits.BeginSustained();
+        var v=report.Results;
+        var render=frames.Results;
+        v["dxContinuous"]=v["dxIndependentMonitor"]=1;
+        v["dxGovernorVersion"]=7;
+        foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec",
+                "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})render[key]=0;
+        v["dxWarmupSec"]=0;
+        using var cancel=new CancellationTokenSource();
+        Permit? grant=null;
+        Dictionary<string,double> copy=new(render);
+        int draining=0,drained=0;
+        long rendererAlive=Stopwatch.GetTimestamp();
+        bool measuring=false;
+        double lastSnapshot=-1;
+        void Merge(Dictionary<string,double> source){
+            foreach(var (key,value) in source)v[key]=value;
+        }
+        void CheckPump(){
+            cancel.Token.ThrowIfCancellationRequested();
+            if(Stopwatch.GetElapsedTime(Volatile.Read(ref rendererAlive)).TotalSeconds>1.5)
+                throw new Stop("Графический драйвер не отвечает. Нагрузка снята.",protection:true);
+        }
+        // The monitor is the sole writer. Include polling intervals while the
+        // previous permit is actually live, exclude warm-up and expired time.
+        double grantedAt=0;
+        string? holdKey=null;
+        bool cooling=false;
+        void Revoke(){
+            var previous=Interlocked.Exchange(ref grant,null);
+            if(previous is not {Warm:false})return;
+            double seconds=Math.Max(0,Math.Min(Active,previous.Expires)-Math.Max(grantedAt,previous.Origin));
+            void Count(string key)=>v[key]=v.GetValueOrDefault(key)+seconds;
+            if(previous.Duty==1)Count("dx99RequestedSec");
+            if(cooling)Count("dxCoolingSec");
+            if(holdKey!=null)Count(holdKey);
+        }
+        if(gpuLimits.CoreReadings is {} channels)channels.SuspendSubmissions=Revoke;
+        Sample Observe(){
+            CheckPump();
+            Merge(Volatile.Read(ref copy));
+            // Keep the queue fed while a healthy poll is pending. On return
+            // revoke the old permission before assessing any new reading.
+            var start=Stopwatch.GetTimestamp();
+            Sample sample;
+            try{sample=read();}
+            finally{Revoke();}
+            var seconds=Stopwatch.GetElapsedTime(start).TotalSeconds;
+            v["dxMonitorMaxMs"]=Math.Max(v.GetValueOrDefault("dxMonitorMaxMs"),seconds*1000);
+            if(seconds>=.65)throw new Stop("Слишком долгий опрос датчиков GPU.",protection:true);
+            return sample;
+        }
+        string Stage(double t){
+            if(Volatile.Read(ref drained)==0){
+                if(t>=GpuTiming.MaxWarmupSec)throw new Stop("Очередь прогрева GPU не завершилась.",protection:true);
+                v["dxWarmupSec"]=Math.Round(t,2);
+                return "gpuWarmup";
+            }
+            if(!measuring){
+                measuring=true;
+                v["dxWarmupSec"]=GpuTiming.MeasurementOffset(t);
+                v["dxCalReady"]=v["dxWarmupReady"]=governor!.Ready?1:0;
+            }
+            v["renderWallSec"]=Math.Max(0,t-GpuTiming.Warmup(report));
+            return "render";
+        }
+        publishGrant=(s,at)=>{
+            CheckPump();
+            bool warm=s.Phase=="gpuWarmup";
+            var expiry=Math.Min(at+.65,warm?GpuTiming.MaxWarmupSec:Deadline);
+            var duty=s.GpuCooling?0:Math.Min(governor!.Duty,GpuThermals.DutyCeiling(gpuLimits.Margin(s),true));
+            grantedAt=Active;
+            cooling=governor!.Cooling;
+            holdKey=!s.GpuCooling?null:s.Dispatch?.Reason switch{
+                "channels"=>"dxChannelHoldSec","spike"=>"dxSpikeHoldSec",_=>"dxOtherHoldSec"};
+            Volatile.Write(ref grant,new Permit(warm,duty,duty>0&&governor!.Overlap,
+                duty>0&&governor!.Extra,expiry,GpuTiming.Warmup(report)));
+        };
+        double? WaitForPoll(double t){
+            CheckPump();
+            if(!measuring&&(t>=15||t>=10&&governor!.Ready))Volatile.Write(ref draining,1);
+            // Wait only on the monitoring thread, never the submission loop.
+            cancel.Token.WaitHandle.WaitOne(5);
+            return measuring&&v.TryGetValue("sceneFps",out var fps)?fps/2:null;
+        }
+        void MonitorLoop(){
+            try{Run(Observe,gpuLimits.Core,Stage,WaitForPoll,continuous:true);}
+            finally{Revoke();}
+        }
+        Permit? usingPermit=null;
+        frames.CanSubmitGraphics=()=>usingPermit is {Duty:>0} p&&
+            ReferenceEquals(Volatile.Read(ref grant),p)&&Active<p.Expires;
+        var monitor=Task.Factory.StartNew(MonitorLoop,CancellationToken.None,
+            TaskCreationOptions.LongRunning,TaskScheduler.Default);
+        var calibration=new RenderControl(report.Plan.SelectedMode);
+        double origin=0;
+        bool empty=false;
+        void Tick(Permit? p){
+            bool drain=p==null;
+            double before=render.GetValueOrDefault("dxFrames");
+            var tick=pump(p?.Duty??0,p?.Overlap??false,calibration.Iterations,drain,p?.Extra??false);
+            if(render.GetValueOrDefault("dxFrames")!=before+(tick.Verified?1:0))
+                throw new Stop("Счётчик сверенных кадров не совпал.");
+            if(tick.Verified){
+                calibration.PairCompleted(tick.PairSeconds);
+                GpuLoadEvidence.RecordPair(frames,Active-origin,report.Plan.Seconds);
+            }
+            empty=tick.Empty;
+        }
+        try{
+            try{
+                while(!monitor.IsCompleted){
+                    Volatile.Write(ref rendererAlive,Stopwatch.GetTimestamp());
+                    var p=Volatile.Read(ref grant);
+                    if(p==null){Thread.Yield();continue;}
+                    var now=Active;
+                    if(now>=p.Expires){
+                        if(!p.Warm&&now>=p.Origin+report.Plan.Seconds){Thread.Yield();continue;}
+                        throw new Stop("Нет свежей температуры GPU. Нагрузка снята.",protection:true);
+                    }
+                    usingPermit=p;
+                    if(p.Warm){
+                        bool drain=Volatile.Read(ref draining)!=0;
+                        // End verification of warm-up pairs first. When safe,
+                        // leave up to two unscored draws in flight through
+                        // the first sensor read of the measured pass.
+                        bool carry=drain&&p.Overlap&&p.Duty==1;
+                        if(!carry&&Volatile.Read(ref drained)!=0){Thread.Yield();continue;}
+                        if(warmup(drain&&!carry?0:p.Duty,drain,p.Extra,p.Overlap&&p.Duty==1)&&drain)
+                            Volatile.Write(ref drained,1);
+                    }else{
+                        origin=p.Origin;
+                        Tick(p);
+                    }
+                    if(now-lastSnapshot>=.08){
+                        Volatile.Write(ref copy,new Dictionary<string,double>(render));
+                        lastSnapshot=now;
+                    }
+                }
+            }finally{
+                usingPermit=null;
+                cancel.Cancel();
+                try{monitor.GetAwaiter().GetResult();}
+                catch(OperationCanceledException e)when(e.CancellationToken==cancel.Token){}
+            }
+            var timer=Stopwatch.StartNew();
+            do{
+                Tick(null);
+                if(timer.Elapsed.TotalSeconds>=1.5)throw new Stop("Очередь GPU не завершилась.",protection:true);
+            }while(!empty);
+        }finally{
+            frames.CanSubmitGraphics=null;
+            publishGrant=null;
+            if(gpuLimits.CoreReadings is {} readings)readings.SuspendSubmissions=null;
+            Merge(render);
+            report.Errors+=frames.Errors;
+            foreach(var (name,value) in frames.Facts)report.Field(name,value);
+            foreach(var name in frames.Missing)report.Miss(name);
+        }
+        FinishWindow(read,measuring,rechecking);
+    }
+}

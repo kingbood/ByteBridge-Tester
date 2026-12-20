@@ -54,6 +54,11 @@ public sealed partial class Engine {
         while(!Tick(true).Empty){
             if(timer.Elapsed.TotalSeconds>=1.5)throw new Stop("Очередь GPU не завершилась.",protection:true);
         }
+        FinishWindow(read,measuring,rechecking);
+    }
+    void FinishWindow(Func<Sample> read,bool measuring,Action<double>? rechecking){
+        if(gpuLimits==null)throw new InvalidOperationException();
+        var v=report.Results;
         checkPower();
         var last=read();
         gpuLimits.Check(last);
@@ -87,7 +92,7 @@ public sealed partial class Engine {
         r.Results.GetValueOrDefault("dxFinishedOnHold")==1&&r.Results.GetValueOrDefault("dxPairsVerified")==1&&
         r.Results.GetValueOrDefault("dxErrors",-1)==0&&r.Errors==0&&GpuTiming.Complete(r);
     public static bool AllowOpenGl(Report r){
-        if(!r.Plan.DxOnly||r.Plan.Seconds!=120||r.GraphicsApi!="DirectX 11"||r.Errors!=0||
+        if(!r.Plan.DxOnly||r.Plan.SingleApi!=null||r.Plan.Seconds!=120||r.GraphicsApi!="DirectX 11"||r.Errors!=0||
            r.Results.GetValueOrDefault("dxPairsVerified")!=1||r.Results.GetValueOrDefault("dxErrors",-1)!=0||
            !GpuTiming.Complete(r))return false;
         return r.Results.GetValueOrDefault("dxFinishedOnHold")==1

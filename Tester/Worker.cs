@@ -63,7 +63,7 @@ internal sealed partial class Worker(Report r) {
         try { if(!single.WaitOne(0)) throw new Stop("Другая проверка уже идёт."); }
         catch(AbandonedMutexException) { }
         catch(Stop e) {Send(new{type="problem",reason=e.Message});return;}
-        var report=new Report(plan){GraphicsApi="DirectX 11"};
+        var report=new Report(plan){GraphicsApi=plan.SingleApi??"DirectX 11"};
         string? selected=null;
         try {
             var w=new Worker(report){slot=scope,restoring=resume,online=online};
@@ -93,7 +93,7 @@ internal sealed partial class Worker(Report r) {
         if(probe){Send(new{type="problem",reason=report.Reason});return;}
         if(scope!=null&&(!resume||report.Resume!=null)&&((!cycle&&!online&&report.State=="completed")||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
             ProgressStore.Clear(scope);
-        if(selected!=null&&ByteBridge.Engine.AllowOpenGl(report)){
+        if(plan.SingleApi==null&&selected!=null&&ByteBridge.Engine.AllowOpenGl(report)){
             Send(new{type="nextApi",report});
             var second=new Report(plan){GraphicsApi="OpenGL"};
             report.OpenGl=second;

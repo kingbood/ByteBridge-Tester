@@ -8,7 +8,14 @@ namespace ByteBridge;
 // most one further pair in flight. The engine owns pacing and limits. The
 // supervisor still enforces a deadline if a native driver call never returns.
 internal sealed unsafe partial class DirectXStress : IDisposable {
-    readonly Report report;
+    Report report;
+    // Called after identification and preflight, before any work is queued.
+    // The device owner remains on the same thread for the entire pass.
+    internal void UseRenderReport(Report target){
+        if(streamStarted||target.Plan!=report.Plan||!target.Plan.DxOnly)
+            throw new InvalidOperationException();
+        report=target;
+    }
     readonly List<nint> resources=[];
     nint device,ctx,target,color,depth,constants;
     readonly nint[] first=new nint[2],second=new nint[2];

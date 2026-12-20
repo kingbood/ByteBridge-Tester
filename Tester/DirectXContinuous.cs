@@ -7,7 +7,7 @@ namespace ByteBridge;
 // submitted work, including draws without a readback. The CPU verifier never
 // touches a mapped resource, the context, report, or UI.
 internal sealed unsafe partial class DirectXStress {
-    readonly record struct Batch(Pair Pair,bool Sample);
+    readonly record struct Batch(Pair Pair,bool Sample,bool Warm);
     readonly record struct Checked(Comparison Result,double Seconds);
     readonly Batch[] ring=new Batch[2];
     readonly nint[] events=new nint[2];
@@ -69,6 +69,7 @@ internal sealed unsafe partial class DirectXStress {
     }
 
     void Dispatch(int iterations,bool sample) {
+        if(report.CanSubmitGraphics?.Invoke()==false)return;
         int slot=(head+pending)%2;
         uint scene=sample&&!preheating?checked(frame+(comparison==null?1u:2u)):unchecked(0x40000000u+(++drawScene));
         var pair=new Pair(scene,slot,sample?0:drawCount,Stopwatch.GetTimestamp());
@@ -86,7 +87,7 @@ internal sealed unsafe partial class DirectXStress {
         }
         ((delegate* unmanaged[Stdcall]<nint,nint,void>)Slot(ctx,28))(ctx,events[slot]); // End
         ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx); // Flush
-        ring[slot]=new(pair,sample);
+        ring[slot]=new(pair,sample,preheating);
         pending++;
         if(preheating)return;
         var v=report.Results;
@@ -127,14 +128,14 @@ internal sealed unsafe partial class DirectXStress {
         int hr=((delegate* unmanaged[Stdcall]<nint,nint,int*,uint,uint,int>)Slot(ctx,29))
             (ctx,events[head],&done,4,1); // GetData, DONOTFLUSH
         Check(hr,"Событие Direct3D");
-        if(hr!=0||done==0){ // S_FALSE is pending, not completion
-            if(Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds<1.5)return false;
+        double latency=Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds;
+        if(latency>=1.5){
             CheckDevice();
             throw new Stop("Direct3D 11 · Превышено время ожидания кадра. Нагрузка снята.",protection:true);
         }
+        if(hr!=0||done==0)return false; // S_FALSE is pending, not completion
         if(batch.Sample&&comparison!=null)return false;
         double now=elapsed3D.Elapsed.TotalSeconds;
-        double latency=Stopwatch.GetElapsedTime(pair.Submitted).TotalSeconds;
         double cost=Math.Min(latency,now-precedingEnd);
         precedingEnd=now;
         head=1-head;
@@ -161,7 +162,7 @@ internal sealed unsafe partial class DirectXStress {
             nextSample=Math.Max(nextSample,now+Math.Max(0,sampleInterval-cost));
         }else{
             var v=report.Results;
-            string key=preheating?"dxWarmupDraws":"dxStressDraws";
+            string key=batch.Warm?"dxWarmupDraws":"dxStressDraws";
             v[key]=v.GetValueOrDefault(key)+pair.Extra;
             // Driver-confirmed latency, never time between adjacent polls.
             flow!.Observe(latency,headroom);
@@ -210,7 +211,16 @@ internal sealed unsafe partial class DirectXStress {
 
     // Start with isolated draws. Only overlap after a bounded latency
     // measurement and an explicit full-duty grant with thermal headroom.
-    // Always drain both GPU and CPU before the timed window.
+    // Retire all warm-up comparisons before measurement. Only draw-only
+    // events explicitly tagged Warm can cross the timing boundary.
+    bool carryReady;
+    void BeginWindow(){
+        preheating=carryReady=false;
+        budget.RebaseClock();
+        previousTick=precedingEnd=nextPreview=nextSample=pairSeconds=0;
+        drawCount=1;
+        elapsed3D.Restart();
+    }
     internal bool Warmup(double duty,bool drain,bool allowBatch=false,bool allowPair=false) {
         if(!streamStarted){
             if(drain)return true;
@@ -220,35 +230,39 @@ internal sealed unsafe partial class DirectXStress {
         if(!preheating)throw new InvalidOperationException();
         double now=elapsed3D.Elapsed.TotalSeconds;
         bool resting=duty==0;
-        headroom=allowBatch&&!drain&&!resting;
-        budget.Advance(now,pending>0,resting?1:duty,report.Plan.DxOnly&&(headroom||report.Plan.Seconds==120&&allowPair)&&!resting&&!drain);
-        bool overlap=!drain&&!resting&&(headroom||allowPair)&&duty==1&&flow!.Milliseconds is >0 and <=200&&budget.Remaining==0;
+        bool carry=drain&&allowPair&&duty==1&&report.CanSubmitGraphics!=null;
+        bool clear=drain&&!carry;
+        headroom=allowBatch&&!clear&&!resting;
+        if(clear||resting)budget.Pause(now,pending>0);
+        else budget.Advance(now,pending>0,duty,report.Plan.DxOnly&&(headroom||report.Plan.Seconds==120&&allowPair));
+        bool overlap=!clear&&!resting&&(headroom||allowPair)&&duty==1&&flow!.Milliseconds is >0 and <=200&&budget.Remaining==0;
         bool submitted=pending>0&&PollGraphics(now,overlap,96);
         PollComparison();
-        if(submitted)return false;
-        if(drain&&StreamEmpty){
-            preheating=false;
-            budget.RebaseClock();
-            previousTick=precedingEnd=nextPreview=nextSample=pairSeconds=0;
-            drawCount=1;
-            elapsed3D.Restart();
+        carryReady=carry&&!sampling&&comparison==null;
+        if(submitted)return carryReady;
+        if(clear&&StreamEmpty){
+            if(report.CanSubmitGraphics==null)BeginWindow();
+            else carryReady=true;
             return true;
         }
         drawCount=headroom?flow!.Batch:1;
-        if(!drain&&!resting&&budget.CanSubmit(pending,overlap)&&elapsed3D.Elapsed.TotalSeconds-now<.05){
-            bool previewPair=Present!=null&&!sampling&&comparison==null&&now>=nextCalibrationPreview&&
+        if(!clear&&!resting&&budget.CanSubmit(pending,overlap)&&elapsed3D.Elapsed.TotalSeconds-now<.05){
+            bool previewPair=!drain&&Present!=null&&!sampling&&comparison==null&&now>=nextCalibrationPreview&&
                 report.Results.GetValueOrDefault("dxWarmupDraws")>=3;
             if(previewPair)nextCalibrationPreview=now+.25;
             Dispatch(headroom?flow!.Iterations:96,previewPair);
         }
         else Thread.Sleep(1);
-        return false;
+        return carryReady;
     }
 
     // One bounded poll. A verified result always returns to the engine before
     // issuing another command, so its FPS bin and checkpoint change together.
     internal RenderTick Pump(double duty,bool overlap,int iterations,bool drain,bool allowLoad=true) {
-        if(preheating)throw new InvalidOperationException();
+        if(preheating){
+            if(!carryReady||sampling||comparison!=null)throw new InvalidOperationException();
+            BeginWindow();
+        }
         if(!streamStarted){
             if(drain)return new(false,true);
             BeginStream();
@@ -266,7 +280,10 @@ internal sealed unsafe partial class DirectXStress {
         }
         bool resting=duty==0;
         headroom=overlap&&allowLoad&&!drain&&!resting;
-        budget.Advance(now,pending>0,drain||resting?1:duty,report.Plan.DxOnly&&(headroom||report.Plan.Seconds==120&&overlap&&!resting&&!drain));
+        if(drain||resting)budget.Pause(now,pending>0);
+        else budget.Advance(now,pending>0,duty,report.Plan.DxOnly&&(headroom||report.Plan.Seconds==120&&overlap));
+        if(comparison!=null&&Stopwatch.GetElapsedTime(cpuSince).TotalSeconds>=1.5)
+            throw new Stop("Direct3D 11 · Сверка кадров не отвечает. Нагрузка снята.",protection:true);
         bool submitted=pending>0&&PollGraphics(now,!drain&&overlap&&duty==1,iterations);
         // A completed load-only event can leave the queue empty just as
         // the verifier returns a preview. Refill before processing that

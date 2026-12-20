@@ -16,6 +16,11 @@ public sealed class GpuThermals {
     readonly int? normalRest;
     readonly bool flight;
     public bool ShortFlight {get;}
+    bool sustained;
+    public void BeginSustained(){
+        if(!ShortFlight||Resting)throw new InvalidOperationException();
+        sustained=true;
+    }
     public bool QuickRiseCheck {get;private set;}
     double lastJump=double.NegativeInfinity;
     public int? RestC=>Tracked?Math.Min(Core-6,EmergencyC-10):normalRest;
@@ -191,11 +196,12 @@ public sealed class GpuThermals {
         // Never defer an auxiliary, near-limit, untracked or repeated jump.
         if(prior!=null && t-prior.Temp>=12 && Tracked && !Resting &&
            prior.Phase is ("render" or "gpuWarmup") && s.Sec-prior.Sec is >0 and <=1.5 &&
-           (t-prior.Temp<16 || (flight && t-prior.Temp==16 && Margin(s)>=16 && CoreReadings is {Spread:<=1,Channels:>=2})) && Margin(s)>12 &&
+           (t-prior.Temp<16 || (flight && t-prior.Temp==16 && Margin(s)>=16 && (CoreReadings is {Spread:<=1,Channels:>=2}||
+               sustained&&CoreReadings is {Spread:<=4,Channels:>=2}&&Margin(s)>=20&&t<=threshold-10))) && Margin(s)>12 &&
            (t<threshold-4 || (t<=threshold-3 && CoreReadings is {Spread:<=1,Channels:>=2}))){
             // Always stop dispatch first. An isolated, corroborated step
             // well inside all limits may cool and settle before 1.5 s.
-            QuickRiseCheck=ShortFlight&&s.Sec-lastJump>=4&&t-prior.Temp<16&&
+            QuickRiseCheck=ShortFlight&&(s.Sec-lastJump>=4||sustained&&s.Sec-lastJump>=2&&t<=verifyPeak&&Margin(s)>=20)&&t-prior.Temp<16&&
                 Margin(s)>=18&&t<=threshold-8&&CoreReadings is {Spread:<=2,Channels:>=2}&&
                 !(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
             lastJump=s.Sec;

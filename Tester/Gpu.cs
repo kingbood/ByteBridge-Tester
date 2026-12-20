@@ -8,6 +8,12 @@ namespace ByteBridge;
 internal sealed partial class Worker {
     string? adapterKey;
     void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle) {
+        if(r.GraphicsApi=="OpenGL"){
+            // DXGI is used for adapter binding and telemetry only in this pass.
+            r.Field("Версия тестера",typeof(Worker).Assembly.GetName().Version?.ToString(3));
+            r.Results["dxWidth"]=r.Plan.Width;
+            r.Results["dxHeight"]=r.Plan.Height;
+        }
         if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
@@ -101,7 +107,7 @@ internal sealed partial class Worker {
                 GpuMemoryBudget.Check(initial.AvailableMiB-renderMiB,initial.CommitMiB-renderMiB,true);
                 if(ml.Free is long room && room<renderMiB+128)
                     throw new Stop(r.Plan.Width>Plan.DefaultRenderWidth?
-                        "Недостаточно свободной видеопамяти. Уменьшите разрешение DirectX.":
+                        "Недостаточно свободной видеопамяти. Уменьшите разрешение теста.":
                         "Недостаточно свободной видеопамяти. Закройте другие программы, использующие GPU.");
             }
             // Create the graphics context first, without drawing. Its LUID
@@ -155,6 +161,9 @@ internal sealed partial class Worker {
             Sample Read() {
                 // Catch device loss during OpenCL and VRAM phases as well.
                 dx.CheckDevice();
+                return ReadSensors();
+            }
+            Sample ReadSensors(){
                 var sample=monitor.Read();
                 CheckSpace();
                 return sample;
@@ -288,13 +297,18 @@ internal sealed partial class Worker {
             if(r.Plan.DxOnly&&saturation){
                 r.Field("Режим",$"ByteBridge Tester Beta · {r.GraphicsApi} · {r.Plan.Seconds} с · без проверки VRAM и вычислений");
                 r.Results["dxOnly"]=1;
+                var frames=new Report(r.Plan){GraphicsApi=r.GraphicsApi};
                 if(r.GraphicsApi=="OpenGL"){
                     using var gl=new GlContext(card,r);
-                    var engine=new GlFlight(r,gl.Get,Preview,dx.PreviewSize);
+                    var engine=new GlFlight(frames,gl.Get,Preview,dx.PreviewSize);
                     var glSample=Read();
                     RenderControl.CheckStart(r.Plan.SelectedMode,glSample,limits.Core,limits);
-                    Engine(limits).DirectXOnly(Read,engine.Pump,engine.Warmup);
-                }else Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup,temp=>Send(new{type="postCheck",temp}));
+                    Engine(limits).Sustained(frames,Read,engine.Pump,engine.Warmup);
+                }else if(r.Plan.Seconds==120){
+                    dx.UseRenderReport(frames);
+                    Engine(limits).Sustained(frames,ReadSensors,dx.Pump,dx.Warmup,
+                        temp=>Send(new{type="postCheck",temp}));
+                }else Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup);
                 encoding?.Wait(500);
                 return;
             }

@@ -53,6 +53,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         if(names.Count!=0)report.Field("Датчик температуры",string.Join(" + ",names));
         else report.Miss("Термодатчик выбранной видеокарты");
         var temp=ThermalWatch.Maximum(core,ThermalWatch.Maximum(nvC,wddm));
+        if(Limits!=null)CrossCheck?.CheckBeforeTelemetry(Limits,temp,hot,memory);
         if(ml.Ready)throttle.Observe("NVIDIA NVML",ml.Reasons());
         else throttle.Observe(driver.Source,driver.Read());
 

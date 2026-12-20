@@ -198,7 +198,8 @@ window.FlowHUD=(()=>{
    (warm?'':stat('Мин / ср / макс',[v.sceneMin,v.sceneAvg,v.sceneMax].map(x=>unit(x)).join(' / '))+
    stat('Кадры / пары',unit(v.sceneFrames)+' / '+unit(v.dxFrames))+stat('Время кадра',unit(v.sceneMs,' мс')))+
    '<small>°C / порог остановки · — нет данных'+(warm?'':'<br>FPS с учётом сверки и пауз')+'</small>'
-  el('flowKind').textContent=laptop?'Проверка ноутбука':v.glEngine?'02 / OpenGL':'01 / DirectX 11'
+  el('flowKind').textContent=laptop?'Проверка ноутбука':el('steps').childElementCount===1?
+   (v.glEngine?'OpenGL':'DirectX 11'):(v.glEngine?'02 / OpenGL':'01 / DirectX 11')
   el('flowPhase').textContent=warm?'Подбор нагрузки':'Стресс-тест 3D'
   const steps=el(laptop?'nbSteps':'steps')
   el('flowSteps').replaceChildren(...Array.from(steps.children,node=>{

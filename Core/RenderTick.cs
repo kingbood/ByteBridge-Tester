@@ -9,24 +9,37 @@ public readonly record struct RenderTick(bool Verified,bool Empty,double PairSec
 // scheduler budget, not evidence of GPU utilization. Never bank idle credit.
 public sealed class RenderBudget {
     double last,owed,previousDuty=1;
-    bool started;
-    public void Advance(double now,bool pending,double duty,bool continuousClearance=false) {
-        if(!double.IsFinite(now)||now<last||!double.IsFinite(duty)||duty is <=0 or >1)
-            throw new ArgumentOutOfRangeException();
+    bool started,paused;
+    double pausedIdle;
+    void Account(double now,bool pending) {
+        if(!double.IsFinite(now)||now<last)throw new ArgumentOutOfRangeException(nameof(now));
         double dt=now-last;
         owed=pending ? owed+dt*(1/previousDuty-1) : Math.Max(0,owed-dt);
+        if(paused&&!pending)pausedIdle+=dt;
+        last=now;
+    }
+    // A hold is not a full-power sample. Charge queued work at its actual
+    // grant. Only time with no GPU work can satisfy the drop interlock.
+    public void Pause(double now,bool pending){
+        Account(now,pending);
+        paused=true;
+    }
+    public void Advance(double now,bool pending,double duty,bool continuousClearance=false) {
+        if(!double.IsFinite(duty)||duty is <=0 or >1)throw new ArgumentOutOfRangeException(nameof(duty));
+        Account(now,pending);
         // A sharp thermal/power cut must take effect before issuing another
         // full pair, even when the previous budget allowed continuous work.
-        if(started&&previousDuty-duty>=.15)owed=Math.Max(owed,.12);
+        if(started&&previousDuty-duty>=.15)owed=Math.Max(owed,.12-pausedIdle);
         // A fresh full clearance supersedes pacing from a previous ramp.
-        // Pausing/draining also passes duty=1 but never receives clearance.
+        // Pausing/draining never grants clearance.
         if(continuousClearance&&duty==1)owed=0;
         started=true;
         previousDuty=duty;
-        last=now;
+        paused=false;
+        pausedIdle=0;
     }
     public bool CanSubmit(int pending,bool overlap) =>
-        pending==0 ? owed<=0 : pending==1&&overlap&&owed<.018;
+        !paused&&(pending==0 ? owed<=0 : pending==1&&overlap&&owed<.018);
     // The FPS stopwatch starts at zero after warm-up. Never forgive the
     // cooling time owed by a draw just because the clock origin changed.
     public void RebaseClock()=>last=0;
