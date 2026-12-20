@@ -36,7 +36,12 @@ unsafe class Program {
             if(edge){
                 temp=Math.Min(87,55+reads);
                 if(elapsed>=5&&!dip){temp=83;dip=true;}
-                if(elapsed>=8)temp=edgeReads++<5?88:86;
+                // First descent, slight cooling and a return while the
+                // load meter is still reporting 95%. Keep both dips in
+                // the recorded evidence and revalidate the temperature.
+                if(elapsed>=8)temp=++edgeReads switch{
+                    1=>88,2=>87,3=>86,4 or 5=>87,<=10=>88,_=>86
+                };
                 // Exercise a mandatory pause then a long guarded return
                 // with real GPU fences and a synthetic sensor trace.
                 if(elapsed is >=20 and <21)temp=90;
@@ -44,7 +49,7 @@ unsafe class Program {
             }
             channels.Observe(temp,temp,null);
             Volatile.Write(ref polling,0);
-            return new(0,"",temp,Mhz:936,Load:edge&&elapsed<10?100:61){
+            return new(0,"",temp,Mhz:936,Load:edge&&elapsed<12?(edgeReads is 5 or 6?95:100):61){
                 CoreSources=new(temp,temp,null)};
 
         }
@@ -68,10 +73,12 @@ unsafe class Program {
                 review.Dispatch is not {Duty:1,Overlap:true}||review.GpuCooling)
                 throw new Exception("Unnecessary break during stable temperature review");
             var steps=report.Samples.Where(x=>x.Dispatch?.Reason is "taper" or "balance").Select(x=>x.Dispatch!.Duty);
-            if(!steps.SequenceEqual(new[]{.95,.90,.85,.85,.85})||v.GetValueOrDefault("dxBalanceSamples")!=2)
+            if(v.GetValueOrDefault("dxThermalReturns")!=1||
+                !steps.SequenceEqual(new[]{.95,.95,.90,.85,.85,.85})||v.GetValueOrDefault("dxBalanceSamples")!=2)
                 throw new Exception("Incorrect ramp "+string.Join(",",steps));
-            if(v.GetValueOrDefault("dxTaperSamples")!=3||v["dxTaperSec"] is <=0 or >.36||
-               v["dx99LongestSec"] is <9 or >10||v["dxFullSleepSec"]!=0)
+            if(v.GetValueOrDefault("dxTaperSamples")!=4||v["dxTaperSec"] is <=0 or >.56||
+               v["dx99LongestSec"] is <8 or >9.5||v["dx99Sec"]<=v["dx99LongestSec"]||
+               v["dx99Sec"]>=12||v["dxFullSleepSec"]!=0)
                 throw new Exception("Taper was not isolated from load evidence");
             if(beforeRestart==null||v.GetValueOrDefault("dxPacedDrawsSent")<=beforeRestart||v["dxProtectSleepSec"]<=0||
                v["dxStressDraws"]<v["dxPacedDrawsSent"]||v["dxRestEvents"]<1)

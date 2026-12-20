@@ -1,6 +1,6 @@
 namespace ByteBridge;
 
-// Flight 1.0.12. The pump follows one of three commands: stop, guarded ramp,
+// Flight 1.0.13. The pump follows one of three commands: stop, guarded ramp,
 // or continuous. Only measured telemetry can contribute to the load verdict.
 // A previously observed cool trough is not a forecast of the next peak.
 public sealed class SustainedGovernor(int mode):IRenderGovernor {
@@ -11,6 +11,11 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
     double taperStart;
     int taperPolls;
     Sample? edge;
+    // The full-speed clock is for readiness. This separate reference is
+    // earned by a verified plateau and survives our own 95/90/85% grants.
+    Sample? plateau;
+    double confirmedAt;
+    public bool ThermalReturn {get;private set;}
     public bool Rebound {get;private set;}
     public bool ContinuousReview {get;private set;}
     public bool GentleWatch {get;private set;}
@@ -34,6 +39,23 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
     public bool Holding {get;private set;}
     public bool Recovering {get;private set;}
 
+    // Retain a recent thermal reference only across a shallow dip with
+    // uninterrupted, credible observations. Never bridge a pause, a clock
+    // or driver veto, a sensor retry, weak load, or a hotter high-water mark.
+    bool RetainPlateau(Sample s,Sample? prior,GpuThermals limits,bool blocked){
+        if(plateau is not {} peak||prior==null||blocked||Duty<.85||
+           s.Phase!="render"||s.Sec-confirmedAt>2.1||s.Sec-prior.Sec>.35||
+           Tapering&&s.Sec>=Math.Min(prior.Sec+.20,TaperDeadline)||
+           !limits.Tracked||limits.CoreReadings is not {Channels:>=2,Spread:<=3}||
+           s.CoreSources is not {BeforeRetry:null}||s.Load is not (>=85 and <=100)||
+           s.Temp>peak.Temp||s.Temp<peak.Temp-2||s.Mhz<peak.Mhz*.95||
+           limits.RestC-peak.Temp!=2||limits.Margin(s)<12||
+           s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16||
+           s.Hotspot>peak.Hotspot||s.MemoryC>peak.MemoryC)return false;
+        // A small channel lag is tolerable only on the falling side.
+        return limits.CoreReadings.Spread<=1||s.Temp<prior.Temp;
+    }
+
     // A one-degree step at the edge of a steady plateau should not
     // cause a large cut followed by an immediate cold-start transient.
     // No interpolation, extension to hotter readings or relaxed sensor rules.
@@ -49,6 +71,13 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
            s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16||
            s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC||s.Mhz<prior.Mhz*.95)return false;
         if(taperPolls>0)return taperPolls<3&&s.Sec<TaperDeadline&&s.Temp==prior.Temp;
+        // The meter may still show our previous 95% request. Do not
+        // require another 1.25 s at 99% to step down again. A continuing
+        // hot reading must still meet the original, bounded taper deadline.
+        if(plateau!=null&&s.Temp==plateau.Temp&&s.Temp-prior.Temp is >0 and <=2){
+            ThermalReturn=true;
+            return true;
+        }
         double steady=s.Sec-fullSince;
         if(!(steady>=1.25)||Duty!=1||s.Temp-prior.Temp is <0 or >1)return false;
         // A shorter plateau needs tighter agreement at *every* reading.
@@ -73,10 +102,29 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         return count>=(shortRun?5:7);
     }
 
-    // Genuine plateau, one lower reading, then the same peak. Confirm
+    // A single short dip can exaggerate a gradual one-degree increase.
+    // Require a level upper envelope on both paths before the low sample.
+    bool GentleDrift(Sample s,Sample low,Sample peak,GpuThermals limits,double rise){
+        if(rise!=3||s.Temp!=peak.Temp+1||limits.RestC-s.Temp<5||limits.Margin(s)<15||
+           limits.CoreReadings!.Spread!=0||low.Temp-low.CoreSources!.Lhm>2||
+           low.Temp-low.CoreSources.Nvml>2||low.Temp-low.CoreSources.Wddm>2)return false;
+        int count=0;
+        double previous=double.NaN;
+        foreach(var p in history){
+            if(p.Sec>peak.Sec||peak.Sec-p.Sec>.80)continue;
+            if(p.Phase!="render"||p.GpuCooling||p.Load is not (>=99 and <=100)||
+               p.Temp!=peak.Temp||p.Sec-previous>.35||s.Mhz<p.Mhz*.95||
+               p.CoreSources is not {BeforeRetry:null} c||
+               p.Temp-c.Lhm>1||p.Temp-c.Nvml>1||p.Temp-c.Wddm>1)return false;
+            previous=p.Sec;
+            count++;
+        }
+        return count>=3;
+    }
+
+    // Genuine plateau, one lower reading, then a confirmed return. Confirm
     // both shoulders of the dip, even if the two reads at the bottom
-    // were a few degrees apart. Do not forgive a new peak or repeated
-    // cycles, even if the load meter is still reporting 100%.
+    // were a few degrees apart. Never extend this to repeated cycles.
     bool SingleDip(Sample s,Sample? low,GpuThermals limits,double rise){
         if(!limits.ShortFlight||!Watching||RiseCut||rise is <3 or >6||Duty!=1||
            !(s.Sec-fullSince>=2)||s.Sec-lastReturn<3||limits.RestC-s.Temp<3||
@@ -84,7 +132,8 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
            limits.CoreReadings is not {Spread:<=1}||
            penultimate is not {Phase:"render",Temp:not null,Load:>=99,CoreSources:{BeforeRetry:null} high} peak||
            low is not {Phase:"render",Load:>=99,CoreSources:{BeforeRetry:null} trough}||
-           s.Sec-low.Sec>.35||low.Sec-peak.Sec>.35||s.Temp!=peak.Temp||
+           s.Sec-low.Sec>.35||low.Sec-peak.Sec>.35||
+           s.Temp!=peak.Temp&&!GentleDrift(s,low,peak,limits,rise)||
            s.Mhz<peak.Mhz*.95||s.Mhz<low.Mhz*.95||s.Hotspot>peak.Hotspot||s.MemoryC>peak.MemoryC)
             return false;
         return !(peak.Temp-high.Lhm>1||peak.Temp-high.Nvml>1||peak.Temp-high.Wddm>1||
@@ -126,8 +175,14 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         RiseCut=aux>=5||rise>=8&&(!room||!verified||n<2||s.Temp>older+2);
         Watching=aux>=3||rise>=3&&(!verified||!room||s.Temp>older+2&&n>=2);
         Ripple=!Watching&&!RiseCut&&rise>=3&&!off;
-        bool taper=!off&&!limited&&!Holding&&!Watching&&!RiseCut&&!PredictedHeat&&aux<2&&
-            StableEdge(s,prior,limits);
+        ThermalReturn=false;
+        bool blocked=off||limited||Holding||Watching||RiseCut||PredictedHeat||aux>=2;
+        if(!RetainPlateau(s,prior,limits,blocked))plateau=null;
+        // A stepped descent may span several shallow dips. Once at the
+        // floor, only a fresh balance grant can keep it there. Never restart
+        // single-draw tapering while balancing or after its freshness veto.
+        bool atFloor=Duty==.85&&taperPolls>0&&(taperPolls==3||plateau!=null);
+        bool taper=!blocked&&!Balanced&&!atFloor&&StableEdge(s,prior,limits);
         // A brief drop after a verified plateau can look like new heat.
         // Permit ONE short, single-draw recheck below that peak. Any new
         // high, uncertain channel, longer gap or driver veto cancels it.
@@ -140,17 +195,26 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         // band prevents hunting on integer sensors. At 2 degrees cooler
         // resume the normal ramp. Any veto preempts the floor.
         bool wasBalanced=Balanced;
-        Balanced=(wasBalanced||taperPolls==3&&now<TaperDeadline)&&Duty==.85&&clean&&
+        Balanced=(wasBalanced||atFloor&&now<TaperDeadline)&&Duty==.85&&clean&&
             prior is {Phase:"render",CoreSources:{BeforeRetry:null}}&&now-prior.Sec<=.16&&
             limits.CoreReadings!.Spread<=1&&margin>=12&&toPause is >=2 and <=3&&
             // The measured load may briefly trail our 85% command.
             // Keep the clean-sample floor, not a second cutoff at 85.
             s.Mhz>=prior.Mhz*.95&&rise is >=-1 and <=1&&
             !(s.MemoryC>=limits.Memory-16||s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
+        if(Balanced||wasBalanced)plateau=null;
         bool balanceVeto=wasBalanced&&!Balanced&&toPause<=3;
         Rebound=false;
         if(taper){
-            if(taperPolls==0){taperStart=now;edge=s;}
+            if(taperPolls==0){
+                taperStart=now;
+                edge=s;
+                // Only a freshly corroborated return after cooling can
+                // renew the window. Keep the original clock/auxiliary
+                // bounds, so gradual drift cannot accumulate unchecked.
+                if(!ThermalReturn)plateau=s;
+                confirmedAt=now;
+            }
             else edge=null;
             taperPolls++;
         }else{
@@ -222,6 +286,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         // instantaneous return to full after a cut or an idle interval.
         Duty=off?0:Math.Min(cap,next);
         SafetyCut=previous>=.85&&Duty<.85;
+        if(Duty<.85)plateau=null;
         Overlap=Duty==1&&!Cooling;
         Extra=Overlap&&!ContinuousReview&&previous==1&&verified&&margin>=14&&toPause>=4;
         Recovering=!off&&Duty<1&&!Cooling;
