@@ -14,8 +14,8 @@ unsafe class Program {
     [DllImport(Lib)] static extern nint eglGetProcAddress(string name);
     // Optional real-time integration check. Run explicitly on a Mesa host.
     // 61% is a fake sensor, intentionally below target even at full dispatch.
-    static void Session(bool edge,bool delay,int duration){
-        var plan=new Plan("gpu",duration){FlowTenMinutes=duration==600,RenderWidth=1920,GpuMode=2,Flow99=true,Level=1,SingleApi="OpenGL"};
+    static void Session(bool edge,bool delay,int duration,bool handoff=false){
+        var plan=new Plan("gpu",duration){FlowTenMinutes=duration==600,RenderWidth=1920,GpuMode=2,Flow99=true,Level=1,SingleApi=handoff?null:"OpenGL"};
         var report=new Report(plan){GraphicsApi="OpenGL"};
         var frames=new Report(plan){GraphicsApi="OpenGL"};
         var v=report.Results;
@@ -44,6 +44,7 @@ unsafe class Program {
                     temp=++trip switch{1=>88,2=>87,3=>75,_=>88};
                 if(elapsed is >=40 and <45)temp=89;
             }
+            if(handoff)temp=86;
             int second=trip==1?86:temp;
             var sample=new Sample(0,"",temp,Mhz:mhz,Load:load){CoreSources=new(temp,second,null)};
             channels.CheckBeforeTelemetry(limits,temp,null,null);
@@ -63,13 +64,43 @@ unsafe class Program {
                 throw new Exception("Paced render in fixed session");
             return scene.Pump(duty,parallel,n,drain,extra);
         }
+        if(handoff){
+            // Simulated DX session and telemetry. Only the GL work below is rendered.
+            var dx=new Report(plan){GraphicsApi="DirectX 11"};
+            var old=new GpuThermals(dx,GpuPlatform.Mobile,localSaturation:true);
+            old.CoreReadings=new(dx);
+            old.BeginFullQueue();
+            for(int i=0;i<=6100;i++){
+                int t=Math.Min(86,55+i/2);
+                var point=new Sample(i/10d,i<100?"gpuWarmup":"render",t,Load:100,Mhz:936){CoreSources=new(t,t,null)};
+                old.CoreReadings.Observe(t,t,null);
+                old.ObserveRest(point,dx.Samples.LastOrDefault());
+                dx.Samples.Add(point);
+            }
+            dx.Results["dxFlow99"]=1;dx.Results["dxFrames"]=1668;dx.Results["dxPixels"]=1668d*1920*1080;
+            dx.Results["dxErrors"]=0;dx.Results["dxWarmupSec"]=10;
+            dx.Elapsed=610;
+            Engine.ValidateDxWindow(dx,true,old);
+            dx.Finish("diagnostic","DX simulation");
+            limits.ContinueFrom(old);
+            limits.CheckTransition(Observe(),2);
+            limits.CheckTransition(Observe(),2);
+        }
         int delivered=0;
         using(var feed=new GpuLiveFeed(report,(sample,counters,passes)=>{
+            if(handoff&&sample.Phase=="render"&&delivered%800==0)
+                Console.WriteLine($"GL {sample.Sec:F2}s, {counters["dxFrames"]} pairs, {counters["dxErrors"]} errors");
             if(sample.Phase=="render"&&delivered++==20)Thread.Sleep(240);
         }))new Engine(report,feed.Publish,()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
         if(delivered!=report.Samples.Count(x=>x.Phase=="render"))throw new Exception("Lost live samples");
         report.Finish("diagnostic","Mesa test with simulated telemetry");
-        if(v["dxFixedRampSec"]!=3||v["dxWarmupReady"]!=1||v["dxWarmupSec"] is <10 or >15||
+        if(handoff){
+            if(v["dxFixedRampSec"]!=0||v["glProbePassed"]!=1||v["glProbePairs"]<1||v["dxWarmupReady"]!=1||
+                v["dxWarmupSec"] is <3 or >6||v["handoffWaitSec"]!=0||v["handoffStartC"]!=86||
+                report.Samples.Any(x=>x.Phase=="gpuWarmup"&&x.Dispatch?.Duty!=1))
+                throw new Exception("Invalid OpenGL continuation");
+            Console.WriteLine($"Warm handoff {v["dxWarmupSec"]} s, {v["glProbePairs"]} unscored pairs");
+        }else if(v["dxFixedRampSec"]!=3||v["dxWarmupReady"]!=1||v["dxWarmupSec"] is <10 or >15||
            !report.Samples.Any(x=>x.Phase=="gpuWarmup"&&x.Dispatch is {Duty:>0 and <1})||
            report.Samples.Any(x=>x.Phase=="gpuWarmup"&&x.Sec>3.5&&x.Dispatch?.Duty!=1))
             throw new Exception("Fixed start changed with simulated utilization");
@@ -104,6 +135,7 @@ unsafe class Program {
            eglChooseConfig(d,attrs,&cfg,1,&found)==0||found!=1)throw new Exception("No EGL context");
         nint context=eglCreateContext(d,cfg,0,null);
         if(context==0||eglMakeCurrent(d,0,0,context)==0)throw new Exception("No GL context");
+        if(args is ["--handoff"]){Session(false,false,600,true);return;}
         if(args is ["--session"] or ["--edge"] or ["--delay"] or ["--ten"]){Session(args[0]=="--edge",args[0]=="--delay",args[0]=="--ten"?600:120);return;}
         var r=new Report(new Plan("gpu",120){RenderWidth=640,GpuMode=2,Flow99=true,Level=1});
         foreach(string key in new[]{"dxNoWorkSleepSec","dxFullSleepSec","dxBudgetSleepSec","dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})r.Results[key]=0;

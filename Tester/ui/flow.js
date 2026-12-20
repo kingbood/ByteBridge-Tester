@@ -249,6 +249,10 @@ window.FlowHUD=(()=>{
   if(duty>0&&duty<1)return 'Защита ограничила подачу кадров'
   return duty===1?'Непрерывная подача кадров':''
  }
+ function probeStatus(s,v){
+  if(s.gpuCooling)return 'Защита остановила тест'
+  return v.glProbePairs>0?'Проверяем датчики и стабильность подачи. Время замера ещё не идёт.':'Сверяем первые кадры и показания датчиков'
+ }
  function handoff(message){
   if(!canvas)return
   transition=message
@@ -288,7 +292,7 @@ window.FlowHUD=(()=>{
   }
   const {s,v,laptop,width,name}=last
   const n=Number.isFinite,unit=(x,u='')=>n(x)?display(x)+u:'—'
-  const warm=s.phase==='gpuWarmup',full=fullMeasurement(s,v)
+  const warm=s.phase==='gpuWarmup',probe=warm&&v.glProbeSec>0,full=probe||fullMeasurement(s,v)
   const stat=(l,x)=>'<div class="flowRow"><span>'+l+'</span><b>'+x+'</b></div>'
   const temp=(x,limit)=>unit(x,' °C')+(n(x)&&n(limit)?' / '+display(limit):'')
   const fan=k=>[unit(v['fan'+k+'Pct'],'%'),unit(v['fan'+k+'Rpm']??(k===0?s.rpm:null),' об/мин')].filter(x=>x!=='—').join(' · ')||'—'
@@ -303,7 +307,7 @@ window.FlowHUD=(()=>{
    (v.dxFullQueue===1?' · Полная подача (эксперимент)':'')
   chart()
   el('flowStats').innerHTML=
-   stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,full?v.dxRestC:v.stopC))+
+   stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,probe?v.handoffGuardC:full?v.dxRestC:v.stopC))+
    (v.dxFlow99===1?stat('Сверка ядра',v.dxTrackedCore===1?'Согласовано':'Ожидание'):'')+
    (!full&&v.dxFlow99===1&&n(v.gpuRestC)?stat('Пауза / возврат',display(v.gpuRestC)+' / '+display(v.gpuRestC-6)+' °C'):'')+
    (warm?'':stat('FPS',unit(v.sceneFps))+stat('Ошибки сверки',unit(v.dxFrames>0||v.dxErrors>0?v.dxErrors:null))+stat('Сверка',unit(s.rate,' пар/с')))+
@@ -317,19 +321,19 @@ window.FlowHUD=(()=>{
   el('flowKind').textContent=laptop?'Проверка ноутбука':el('steps').childElementCount===1?
    (v.glEngine?'OpenGL':'DirectX 11'):(v.glEngine?'Этап 4/7 — OpenGL':'Этап 3/7 — DirectX 11')
   el('flowRemaining').textContent=warm||laptop?'':'Осталось '+time(Math.ceil(Math.max(0,el('meter').max-el('meter').value)))
-  el('flowPhase').textContent=warm?(v.dxGovernorVersion===20?'Прогрев GPU':'Подбор нагрузки'):'Стресс-тест 3D'
+  el('flowPhase').textContent=probe?'Проверка стабильности':warm?(v.dxGovernorVersion===20?'Прогрев GPU':'Подбор нагрузки'):'Стресс-тест 3D'
   const steps=el(laptop?'nbSteps':'steps')
   el('flowSteps').replaceChildren(...Array.from(steps.children,node=>{
    const copy=node.cloneNode(true)
    copy.querySelector('small')?.remove()
    return copy
   }))
-  const state=full?dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · проверяем охлаждение':v.dxValidating?'Повторный опрос датчиков · кадр на паузе':v.gpuReconciling?'Сверяем температуру · на экране последний проверенный кадр':v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):dispatchStatus(s,v)||(v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':'')
+  const state=probe?probeStatus(s,v):full?dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · проверяем охлаждение':v.dxValidating?'Повторный опрос датчиков · кадр на паузе':v.gpuReconciling?'Сверяем температуру · на экране последний проверенный кадр':v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):dispatchStatus(s,v)||(v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':'')
   if(el('flowState').textContent!==state)el('flowState').textContent=state
   tick()
  }
  return {
-  tick,dispatchStatus,fullMeasurement,handoff,
+  tick,dispatchStatus,fullMeasurement,handoff,probeStatus,
   prepare(target,width,api){
    ready=false
    target.width=target.height=640

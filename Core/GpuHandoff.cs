@@ -46,21 +46,53 @@ public sealed partial class GpuThermals {
         var stats=fullQueueReport!.Results;
         if(s.Temp is double t&&double.IsFinite(t))stats["handoffLastC"]=t;
         Check(s);
-        if(s.Temp>=TransitionLimit||s.Hotspot>=Hotspot-Reserve||s.MemoryC>=Memory-Reserve)
-            throw new Stop("Достигнут температурный предел при смене движка. Нагрузка снята.",protection:true);
+        CheckGlTemperatures(s);
         CheckRise(dxEnd!,s);
         CheckRise(mostRecent!,s);
-        RenderControl.CheckSensors(mode,s);
-        if(s.CoreSources is not {} channels||CoreReadings is not {Channels:>0,Spread:<=4} live||
-           live.Mask!=handoffMask||GpuCoreReadings.SourceMask(channels)!=handoffMask||
-           mostRecent!.Hotspot!=null&&s.Hotspot==null||mostRecent.MemoryC!=null&&s.MemoryC==null||
-           s.Mhz is not (>0 and <=30000)||s.Load is not (>=0 and <=100)||
-           requireThrottle&&!stats.ContainsKey("throttleReads"))
-            throw new Stop("При смене движка не удалось подтвердить показания GPU. Нагрузка снята.",protection:true);
-        mostRecent=s;
+        RequireHandoffSensors(s,mode);
         stats["handoffChecks"]=++handoffReads;
-        if(handoffReads>=3&&requireTracking&&!live.Consistent)
+    }
+
+    void RequireHandoffSensors(Sample s,int mode){
+        var stats=fullQueueReport!.Results;
+        RenderControl.CheckSensors(mode,s);
+        if(s.CoreSources is not {} channels||CoreReadings is not {Channels:>0} live||
+           live.Mask!=handoffMask||GpuCoreReadings.SourceMask(channels)!=handoffMask)
+            throw new Stop("При смене движка изменился набор датчиков температуры ядра GPU. Нагрузка снята.",protection:true);
+        if(live.Spread>4)
+            throw new Stop($"При смене движка показания температуры GPU расходятся на {live.Spread:0.#} °C. Нагрузка снята.",protection:true);
+        if(mostRecent!.Hotspot!=null&&s.Hotspot==null)
+            throw new Stop("При смене движка потерян датчик Hotspot. Нагрузка снята.",protection:true);
+        if(mostRecent.MemoryC!=null&&s.MemoryC==null)
+            throw new Stop("При смене движка потерян датчик видеопамяти. Нагрузка снята.",protection:true);
+        if(s.Mhz is not (>0 and <=30000))
+            throw new Stop("При смене движка нет достоверной частоты GPU. Нагрузка снята.",protection:true);
+        if(requireThrottle&&!stats.ContainsKey("throttleReads"))
+            throw new Stop("При смене движка пропали данные об ограничениях драйвера. Нагрузка снята.",protection:true);
+        mostRecent=s;
+        if(handoffReads>=2&&requireTracking&&!live.Consistent)
             throw new Stop("При смене движка показания ядра не согласованы. Нагрузка снята.",protection:true);
+    }
+
+    // Only the in-process continuation can reach this point. Keep the
+    // stricter limit even if additional readings become available in GL.
+    void CheckGlProbe(Sample s){
+        var report=fullQueueReport!;
+        var v=report.Results;
+        v["glProbeLastSec"]=s.Sec;
+        if(s.Temp is double t&&double.IsFinite(t))v["glProbeLastC"]=t;
+        CheckGlTemperatures(s);
+        RequireHandoffSensors(s,report.Plan.SelectedMode);
+    }
+
+    void CheckGlTemperatures(Sample s){
+        void GuardChannel(string name,double? value,int limit){
+            if(value>=limit)
+                throw new Stop($"Проверка стабильности OpenGL · {name} {value:0.#} °C, предел {limit} °C. Нагрузка снята.",protection:true);
+        }
+        GuardChannel("GPU",s.Temp,TransitionLimit);
+        GuardChannel("Hotspot",s.Hotspot,Hotspot-Reserve);
+        GuardChannel("VRAM",s.MemoryC,Memory-Reserve);
     }
 
     internal void CheckMonitorStart(Sample s,int mode){

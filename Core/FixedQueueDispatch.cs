@@ -4,6 +4,7 @@ namespace ByteBridge;
 // by fixed demand. Telemetry can veto a grant, never tune its percentage.
 internal sealed class FixedQueueDispatch(int mode):IRenderGovernor {
     public const double RampSeconds=3, MinWarmup=10, MaxWarmup=15;
+    public const double ProbeSeconds=3, ProbeTimeout=6;
     Sample? last;
     double rampStart=double.NaN, inhibitUntil;
     bool measuring;
@@ -46,6 +47,21 @@ internal sealed class FixedQueueDispatch(int mode):IRenderGovernor {
                 throw new Stop("Не удалось подтвердить безопасный переход от прогрева к замеру GPU.",protection:true);
             measuring=true;
             Duty=1;
+            return;
+        }
+        if(limits.Continuing){
+            // A second duty ramp would repeatedly alternate idle and boost
+            // on a warm mobile GPU. Use the measured pass's bounded queue.
+            if(off||limited||driverLimited||ClockDrop){
+                Duty=0;
+                Ready=false;
+                if(ClockDrop)throw new Stop($"Проверка стабильности OpenGL · частота GPU резко снизилась с {prior!.Mhz:0} до {s.Mhz:0} МГц. Нагрузка снята.",protection:true);
+                if(driverLimited)throw new Stop("Проверка стабильности OpenGL · драйвер сообщил о перегреве или аппаратном ограничении. Нагрузка снята.",protection:true);
+                throw new Stop("Проверка стабильности OpenGL · защита заблокировала подачу кадров.",protection:true);
+            }
+            if(double.IsNaN(rampStart))rampStart=s.Sec;
+            Duty=1;
+            Ready=s.Sec-rampStart>=ProbeSeconds;
             return;
         }
         // Keep the preflight veto across polls and the phase boundary.

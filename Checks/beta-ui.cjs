@@ -270,6 +270,28 @@ const assert=require('node:assert/strict')
  await p.selectOption('#apiChoice','')
  assert.equal(await p.innerText('#start'),'Начать проверку')
  await p.click('#start');await p.click('#go')
+ const transition={glProbeSec:3,glProbePassed:0,dxGovernorVersion:20,dxFullQueue:1,dxFlow99:1,dxTargetMin:95,
+  glEngine:1,handoffGuardC:90,stopC:100,dxWarmupSec:2.79,glProbePairs:2,dxFrames:0}
+ await msg({type:'nextApi',report:first})
+ await msg({type:'sample',sample:{phase:'gpuWarmup',sec:2.79,temp:89,load:100},counters:transition})
+ assert.equal(await p.textContent('#flowPhase'),'Проверка стабильности')
+ assert.match(await p.innerText('#flowStats'),/89 °C \/ 90/)
+ assert.doesNotMatch(await p.innerText('#flowStats'),/Пауза|возврат|\/ 100|FPS/)
+ assert.match(await p.textContent('#flowTime'),/OpenGL · Стабильность 00:02/)
+ const trip='Проверка стабильности OpenGL · GPU 91 °C, предел 90 °C. Нагрузка снята.'
+ await msg({type:'done',report:{...ten,openGl:{graphicsApi:'OpenGL',state:'incomplete',reason:trip,results:transition}}})
+ assert((await p.textContent('#status')).includes(trip))
+ assert.match(await p.innerText('#values'),/Основной замер не начался/)
+ await msg({type:'done',report:{...ten,openGl:{...ten,graphicsApi:'OpenGL',results:{...ten.results,
+  glProbeSec:3,glProbePassed:1,dxWarmupSec:3.26}}}})
+ assert.match(await p.innerText('#values'),/Проверка стабильности OpenGL · 3,26 с · вне замера/)
+ assert.match(await p.innerText('#values'),/OpenGL · 99–100% все 10 минут/)
+ for(const change of [{dx99Sec:599.8},{dx99LongestSec:428},{dxObservedSec:599.9},{dxErrors:1}]){
+  await msg({type:'done',report:{...ten,openGl:{...ten,graphicsApi:'OpenGL',results:{...ten.results,
+   glProbeSec:3,glProbePassed:1,dxWarmupSec:3.26,...change}}}})
+  assert.doesNotMatch(await p.innerText('#values'),/OpenGL · 99–100% все/)
+ }
+ await p.click('#start');await p.click('#go')
  await p.click('#flowStop')
  assert.equal(await p.evaluate(()=>window.actions.at(-1).action),'cancel')
  await msg({type:'cancelled'})

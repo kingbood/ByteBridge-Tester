@@ -209,6 +209,7 @@ internal sealed unsafe partial class GlFlight {
                     present(preview);
                     previousPreview=now;
                 }
+                if(warm&&v.ContainsKey("glProbePairs"))v["glProbePairs"]++;
                 if(!warm){
                     verified=true;
                     v["dxFrames"]++;

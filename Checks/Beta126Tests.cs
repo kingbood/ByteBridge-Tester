@@ -15,7 +15,7 @@ static class Beta126Tests {
         Engine.ValidateDxWindow(r,true,session.limits);
         r.Finish("diagnostic","DX");
     }
-    static Beta120Tests.Session Dx(double end=86,bool one=false,bool extra=false){
+    internal static Beta120Tests.Session Dx(double end=86,bool one=false,bool extra=false){
         var session=new Beta120Tests.Session("DirectX 11",ten:true,dual:true);
         void Poll(double time,double c,string phase){
             var s=Point(c) with{Sec=time,Phase=phase};
@@ -37,7 +37,7 @@ static class Beta126Tests {
         Finish(session);
         return session;
     }
-    sealed class Next(Beta120Tests.Session session){
+    internal sealed class Next(Beta120Tests.Session session){
         public readonly Report Gl=new(session.Report.Plan){GraphicsApi="OpenGL",Vendor="NVIDIA"};
         public GpuThermals Limits=null!;
         public void Start(){
@@ -104,14 +104,17 @@ static class Beta126Tests {
         Trip(()=>single.Poll(Point(75) with{CoreSources=new(75,null,null)}));
         Console.WriteLine("1.0.26 warm DX to GL, cold-start isolation, single use and safety vetoes passed");
     }
-    public static void Replay(string path){
-        using var doc=JsonDocument.Parse(File.ReadAllBytes(path));
-        var root=doc.RootElement;
+    internal static Beta120Tests.Session LoadDx(JsonElement root){
         var dx=new Beta120Tests.Session("DirectX 11",ten:true,dual:true);
         foreach(var s in root.GetProperty("samples").Deserialize<Sample[]>(Wire.Opt)!)dx.Read(s);
         foreach(var v in root.GetProperty("results").EnumerateObject())dx.Report.Results[v.Name]=v.Value.GetDouble();
         dx.Report.Elapsed=root.GetProperty("elapsed").GetDouble();
         Finish(dx);
+        return dx;
+    }
+    public static void Replay(string path){
+        using var doc=JsonDocument.Parse(File.ReadAllBytes(path));
+        var dx=LoadDx(doc.RootElement);
         var end=dx.Report.Samples.Last();
         var next=new Next(dx);
         next.Run(end with{Phase="idle",Sec=0,Dispatch=null});

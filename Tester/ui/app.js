@@ -136,8 +136,9 @@ function receive(m){
   const live=api==='OpenGL'?{...v,glEngine:1}:v
   const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(duration,Math.max(0,s.sec-(v.dxWarmupSec||0)))
   $('meter').value=elapsed;text('percent',Math.floor(elapsed*100/duration)+'%')
-  text('sceneInfo',passTitle()+' · '+(warm?'Прогрев '+time(s.sec):time(elapsed)+' / 10:00'))
-  text('status',FlowHUD.fullMeasurement(s,v)?FlowHUD.dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?(v.dxGovernorVersion===20?'Прогрев GPU':'Подбор нагрузки'):FlowHUD.dispatchStatus(s,v)||'Стресс-тест '+api)
+  const probe=warm&&v.glProbeSec>0
+  text('sceneInfo',passTitle()+' · '+(warm?(probe?'Стабильность ':'Прогрев ')+time(s.sec):time(elapsed)+' / 10:00'))
+  text('status',probe?FlowHUD.probeStatus(s,v):FlowHUD.fullMeasurement(s,v)?FlowHUD.dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?(v.dxGovernorVersion===20?'Прогрев GPU':'Подбор нагрузки'):FlowHUD.dispatchStatus(s,v)||'Стресс-тест '+api)
   text('values','GPU '+display(s.load)+'% · '+display(s.temp)+' °C · '+display(v.sceneFps)+' FPS')
   FlowHUD.sample(canvas,s,live,width,$('model').textContent);break
  }
@@ -156,7 +157,10 @@ function receive(m){
    const complete=r.severity!=='critical'&&r.state==='diagnostic'&&x.dxPairsVerified===1&&x.dxErrors===0&&(r.errors??0)===0&&(x.renderSec??x.renderWallSec)>=total
    const sustained=target95?x.dx95LongestSec===total&&x.dx95Sec===total:x.dx99LongestSec===total
    const goal=complete&&sustained&&x.dxObservedSec===total&&!x.gpuResting&&!x.dxFinishedOnHold
-   const status=goal?target+' все '+label:r.severity==='critical'&&r.state==='diagnostic'?'Зафиксировано системное событие. Проверьте отчёт.':r.state==='diagnostic'?label+' при '+target+' не подтверждены':r.reason||'Не завершено'
+   const full99=goal&&x.glProbePassed===1&&x.dx99Sec===total&&x.dx99LongestSec===total
+   const status=full99?'99–100% все '+label:goal?target+' все '+label:r.severity==='critical'&&r.state==='diagnostic'?'Зафиксировано системное событие. Проверьте отчёт.':r.state==='diagnostic'?label+' при '+target+' не подтверждены':r.reason||'Не завершено'
+   if(x.glProbeSec>0&&x.glProbePassed!==1)
+    return name+' · проверка стабильности остановлена. Основной замер не начался.\n'+(r.reason||'Не удалось подтвердить стабильность OpenGL.')
    if(!x.renderWallSec&&x.dxWarmupSec>0)return name+' · прогрев остановлен через '+display(x.dxWarmupSec)+' с. Основной замер не начался.\n'+status
    if(!x.renderWallSec)return name+' · '+status
    const seconds=value=>Number.isFinite(value)?value.toLocaleString('ru-RU',{maximumFractionDigits:2})+' с':'—'
@@ -178,7 +182,8 @@ function receive(m){
     '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxFrames>0||x.dxErrors>0?x.dxErrors:null)+
     grants+waits+
     (x.dxSensorWaits>0?'\nОжидание свежих данных GPU · '+Math.ceil(x.dxSensorWaitSec*1000)+' мс. Непрерывная серия прервана.':'')+
-    (Number.isFinite(x.handoffSec)?'\nПереход к OpenGL '+seconds(x.handoffSec)+' · до прогрева '+display(x.handoffStartC)+' °C · ожидание защиты '+seconds(x.handoffWaitSec):'')+
+    (Number.isFinite(x.handoffSec)?'\nПереход к OpenGL '+seconds(x.handoffSec)+(x.glProbeSec?' · на входе ':' · до прогрева ')+display(x.handoffStartC)+' °C · ожидание защиты '+seconds(x.handoffWaitSec):'')+
+    (x.glProbePassed===1?'\nПроверка стабильности OpenGL · '+seconds(x.dxWarmupSec)+' · вне замера':'')+
     (Number.isFinite(x.cooldownIdleDeltaC)?'\nДо прогрева · DirectX '+display(x.cooldownReferenceC)+' °C · OpenGL '+display(x.idleC)+' °C'+
       (x.cooldownMismatch?' · условия старта различались':''):'')
   }
@@ -195,7 +200,9 @@ function receive(m){
    text('values',summary(name,first))
    break
   }
-  text('status',onHold(second)?'OpenGL · время истекло во время защитной паузы':second?.state==='diagnostic'?(first.state==='diagnostic'?'Оба замера завершены':'DirectX завершился на паузе · OpenGL завершён'):second?'OpenGL не завершён':first.state!=='diagnostic'?'DirectX 11 · замер не завершён':'Второй замер не выполнен')
+  if(second?.results?.glProbeSec>0&&second.state!=='diagnostic'&&second.reason)
+   text('status',second.reason.includes('OpenGL')?second.reason:'OpenGL · '+second.reason)
+  else text('status',onHold(second)?'OpenGL · время истекло во время защитной паузы':second?.state==='diagnostic'?(first.state==='diagnostic'?'Оба замера завершены':'DirectX завершился на паузе · OpenGL завершён'):second?'OpenGL не завершён':first.state!=='diagnostic'?'DirectX 11 · замер не завершён':'Второй замер не выполнен')
   text('values',summary('DirectX 11',first)+'\n\n'+(second?summary('OpenGL',second):m.secondError||'OpenGL не запущен.'))
   break
  }
