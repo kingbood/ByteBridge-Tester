@@ -317,8 +317,11 @@ internal sealed unsafe partial class DirectXStress {
         // growth and no bypass of the wall-time budget or thermal cap.
         drawCount=headroom?flow!.Batch:1;
         if(headroom)iterations=Math.Max(iterations,flow!.Iterations);
-        bool canSample=!sampling&&comparison==null&&(!overlap||now>=nextSample);
-        bool workOnly=overlap&&!canSample;
+        // During the bounded taper, retire prior evidence but don't issue
+        // a fresh double render or grow the batch between sensor reads.
+        bool canSample=!report.SingleDraw&&!sampling&&comparison==null&&(!overlap||now>=nextSample);
+        bool workOnly=(overlap||report.SingleDraw)&&!canSample;
+        if(report.SingleDraw){drawCount=1;iterations=96;}
         if(!drain && !resting && (canSample||workOnly) && budget.CanSubmit(pending,overlap)){
             budgetPause=false;
             Dispatch(iterations,canSample);

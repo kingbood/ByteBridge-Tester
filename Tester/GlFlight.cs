@@ -135,9 +135,9 @@ internal sealed unsafe partial class GlFlight {
         bool verified=false,submitted=false;
         void Issue(bool pair){
             // A warm-up preview must not double the first job after a hold.
-            if(carry||warm&&!full)pair=false;
+            if(carry||warm&&!full||report.SingleDraw)pair=false;
             if(report.CanSubmitGraphics?.Invoke()==false)return;
-            int work=headroom?Math.Max(iterations,flow.Iterations):iterations;
+            int work=report.SingleDraw?96:headroom?Math.Max(iterations,flow.Iterations):iterations;
             Submit(clock.Elapsed.TotalSeconds,pair,work);
             submitted=true;
             if(warm)return;

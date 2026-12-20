@@ -110,6 +110,7 @@ public record CoreChannels(double? Lhm,double? Nvml,double? Wddm){
 }
 public class Report(Plan plan) {
     // Revalidate after blocking driver calls, immediately before submitting a batch.
+    [System.Text.Json.Serialization.JsonIgnore] public bool SingleDraw {get;internal set;}
     [System.Text.Json.Serialization.JsonIgnore] public Func<bool>? CanSubmitGraphics {get;internal set;}
     [System.Text.Json.Serialization.JsonIgnore] public TestProgress? Resume {get;set;}
     [System.Text.Json.Serialization.JsonIgnore] public Action<double,DiskReadProfile?>? Checkpoint {get;set;}

@@ -18,6 +18,8 @@ Beta107Tests.Run();
 ApiChoiceTests.Run();
 Beta108Tests.Run();
 Beta109Tests.Run();
+Beta110Channels.Run();
+Beta110Tests.Run();
 InventoryTests.Run();
 ProgressTests.Run();
 GraphicsInfoTests.Run();

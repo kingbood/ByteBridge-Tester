@@ -207,7 +207,7 @@ window.FlowHUD=(()=>{
    copy.querySelector('small')?.remove()
    return copy
   }))
-  const state=v.dxCheckingRestart?'Нагрузка снята · проверяем охлаждение':v.dxValidating?'Повторный опрос датчиков · кадр на паузе':v.gpuReconciling?'Сверяем температуру · на экране последний проверенный кадр':v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
+  const state=v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · проверяем охлаждение':v.dxValidating?'Повторный опрос датчиков · кадр на паузе':v.gpuReconciling?'Сверяем температуру · на экране последний проверенный кадр':v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
   if(el('flowState').textContent!==state)el('flowState').textContent=state
   tick()
  }

@@ -14,7 +14,7 @@ unsafe class Program {
     [DllImport(Lib)] static extern nint eglGetProcAddress(string name);
     // Optional real-time integration check. Run explicitly on a Mesa host.
     // 61% is a fake sensor, intentionally below target even at full dispatch.
-    static void Session(){
+    static void Session(bool edge){
         var plan=new Plan("gpu",120){RenderWidth=1920,GpuMode=2,Flow99=true,Level=1,SingleApi="OpenGL"};
         var report=new Report(plan){GraphicsApi="OpenGL"};
         var frames=new Report(plan){GraphicsApi="OpenGL"};
@@ -23,23 +23,39 @@ unsafe class Program {
         var limits=new GpuThermals(report,GpuPlatform.Mobile,localSaturation:true);
         var channels=limits.CoreReadings=new GpuCoreReadings(report);
         var scene=new GlFlight(frames,eglGetProcAddress,_=>{},320);
-        int reads=0,polling=0,overlap=0;
+        int reads=0,polling=0,overlap=0,edgeReads=0;
+        // Only the optional edge run simulates a short high-load plateau.
+        // Observe runs on the sensor thread and uses actual render time.
         Sample Observe(){
             Volatile.Write(ref polling,1);
             Thread.Sleep(28);
-            var temp=55+(reads++%2);
+            double elapsed=v.GetValueOrDefault("renderWallSec");
+            int temp=55+(reads++%2);
+            if(edge){
+                temp=Math.Min(87,55+reads);
+                if(elapsed>=8&&edgeReads++<2)temp=88;
+            }
             channels.Observe(temp,temp,null);
             Volatile.Write(ref polling,0);
-            return new(0,"",temp,Mhz:936,Load:61);
+            return new(0,"",temp,Mhz:936,Load:edge&&elapsed<10?100:61){
+                CoreSources=new(temp,temp,null)};
+
         }
         RenderTick Tick(double duty,bool parallel,int n,bool drain,bool extra){
             if(!drain&&Volatile.Read(ref polling)!=0)overlap++;
+            if(frames.SingleDraw&&(extra||parallel||duty>=1))throw new Exception("Unbounded batch");
             return scene.Pump(duty,parallel,n,drain,extra);
         }
         new Engine(report,_=>{},()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
         report.Finish("diagnostic","Mesa test with simulated telemetry");
-        if(v["dx99RequestedSec"] is <119 or >120||v["dx99LongestSec"]!=0||v["dxObservedSec"]!=120||
-           v["dxNoWorkSleepSec"]!=0||v["dxErrors"]!=0||v["dxFrames"]<60||v["dxQueueDepth"]>2||
+        if(edge){
+            if(v.GetValueOrDefault("dxTaperSamples")!=2||v["dxTaperSec"] is <=0 or >.36||
+               v["dx99LongestSec"] is <9 or >10||v["dxFullSleepSec"]!=0)
+                throw new Exception("Taper was not isolated from load evidence");
+            Console.WriteLine($"Taper samples {v["dxTaperSamples"]}, seconds {v["dxTaperSec"]}");
+        }else if(v["dx99RequestedSec"] is <119 or >120||v["dx99LongestSec"]!=0||v["dxNoWorkSleepSec"]!=0)
+            throw new Exception("Unexpected pacing on steady readings");
+        if(v["dxObservedSec"]!=120||v["dxErrors"]!=0||v["dxFrames"]<60||v["dxQueueDepth"]>2||
            v["dxPixels"]!=v["dxFrames"]*1920*1080||v["sceneFrames"]!=v["dxFrames"]*2||overlap==0)
             throw new Exception("Sensor, queue or timing evidence mismatch");
         Console.WriteLine($"Mesa 120 s, {v["dxFrames"]} checked pairs, {v["dxStressDraws"]} other draws, {overlap} concurrent calls, {v["dxNoWorkSleepSec"]} s idle, {v["dx99LongestSec"]} s measured at target");
@@ -51,7 +67,7 @@ unsafe class Program {
            eglChooseConfig(d,attrs,&cfg,1,&found)==0||found!=1)throw new Exception("No EGL context");
         nint context=eglCreateContext(d,cfg,0,null);
         if(context==0||eglMakeCurrent(d,0,0,context)==0)throw new Exception("No GL context");
-        if(args is ["--session"]){Session();return;}
+        if(args is ["--session"] or ["--edge"]){Session(args[0]=="--edge");return;}
         var r=new Report(new Plan("gpu",120){RenderWidth=640,GpuMode=2,Flow99=true,Level=1});
         foreach(string key in new[]{"dxNoWorkSleepSec","dxFullSleepSec","dxBudgetSleepSec","dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})r.Results[key]=0;
         int previews=0;

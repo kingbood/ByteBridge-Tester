@@ -109,7 +109,7 @@ function receive(m){
   const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(120,Math.max(0,s.sec-(v.dxWarmupSec||0)))
   $('meter').value=elapsed;text('percent',Math.floor(elapsed*100/120)+'%')
   text('sceneInfo',passTitle()+' · '+(warm?'Прогрев '+time(s.sec):time(elapsed)+' / 02:00'))
-  text('status',v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':'Стресс-тест '+api)
+  text('status',v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':'Стресс-тест '+api)
   text('values','GPU '+display(s.load)+'% · '+display(s.temp)+' °C · '+display(v.sceneFps)+' FPS')
   FlowHUD.sample(canvas,s,v,width,$('model').textContent);break
  }
@@ -125,8 +125,9 @@ function receive(m){
    const status=goal?'99–100% все 2 минуты':complete?'2 минуты при 99–100% не подтверждены':r.severity==='critical'&&r.state==='diagnostic'?'Зафиксировано системное событие. Проверьте отчёт.':r.reason||'Не завершено'
    if(!x.renderWallSec&&x.dxWarmupSec>0)return name+' · прогрев остановлен через '+display(x.dxWarmupSec)+' с. Двухминутный замер не начался.\n'+status
    if(!x.renderWallSec)return name+' · '+status
+   const seconds=value=>Number.isFinite(value)?value.toLocaleString('ru-RU',{maximumFractionDigits:2})+' с':'—'
    const paused=100*x.dxNoWorkSleepSec/x.renderWallSec
-   return name+' · '+status+'\nСредняя '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'% · 99–100% подряд '+time(x.dx99LongestSec||0)+
+   return name+' · '+status+'\nСредняя '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%\n99–100% подряд '+seconds(x.dx99LongestSec)+' · всего '+seconds(x.dx99Sec)+
     '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors)+
     (Number.isFinite(paused)?'\nПаузы '+paused.toFixed(2).replace('.',',')+'% · регулятор '+display(x.dxBudgetSleepSec)+' с · защита '+display(x.dxProtectSleepSec)+' с':'')
   }
@@ -136,13 +137,14 @@ function receive(m){
    text('values',summary(name,first)+(singleApi?'':'\nOpenGL не запускался.'))
    break
   }
+  const onHold=r=>r?.state==='incomplete'&&r.results?.dxFinishedOnHold===1&&r.results?.dxPairsVerified===1&&r.results?.dxErrors===0&&r.results?.renderSec>=120
   if(singleApi){
    const name=first.graphicsApi||singleApi
-   text('status',name+(first.state==='diagnostic'&&first.severity!=='critical'?' · замер завершён':' · замер не завершён'))
+   text('status',name+(onHold(first)?' · время истекло во время защитной паузы':first.state==='diagnostic'&&first.severity!=='critical'?' · замер завершён':' · замер не завершён'))
    text('values',summary(name,first))
    break
   }
-  text('status',second?.state==='diagnostic'?(first.state==='diagnostic'?'Оба замера завершены':'DirectX завершился на паузе · OpenGL завершён'):second?'OpenGL не завершён':'Второй замер не выполнен')
+  text('status',onHold(second)?'OpenGL · время истекло во время защитной паузы':second?.state==='diagnostic'?(first.state==='diagnostic'?'Оба замера завершены':'DirectX завершился на паузе · OpenGL завершён'):second?'OpenGL не завершён':'Второй замер не выполнен')
   text('values',summary('DirectX 11',first)+'\n\n'+(second?summary('OpenGL',second):m.secondError||'OpenGL не запущен.'))
   break
  }

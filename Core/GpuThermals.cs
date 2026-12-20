@@ -135,7 +135,12 @@ public sealed class GpuThermals {
         // Allow one short sensor refresh interval for the lagging API.
         // A brief sensor mismatch is a validation problem, not by itself
         // evidence of excess heat. Always block submissions while checking.
-        if(t>channelCeiling||age>1.5||pair.Spread>4||t>returnBelow||
+        // A fresh pair can be cooling rapidly but still be above the
+        // return threshold. Preserve eligibility only, never count those
+        // samples towards the three stable readings below the threshold.
+        bool descending=sustained&&age<=.6&&t<prior.Temp&&pair.Spread<=2&&
+            s.CoreSources is {BeforeRetry:null}&&!(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
+        if(t>channelCeiling||age>1.5||pair.Spread>4||(t>returnBelow&&!descending)||
            s.Hotspot>=Hotspot-16||s.MemoryC>=Memory-16)FastCheck=false;
         if(pair.Spread>4){
             if(age>=1.5||t>=verifyPeak+8)

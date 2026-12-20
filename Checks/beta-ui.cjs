@@ -60,6 +60,11 @@ const assert=require('node:assert/strict')
  assert.match(await p.innerText("#values"),/5,00%/)
  await msg({type:'done',report:{...first,openGl:{state:'incomplete',reason:'Отмена'}}})
  assert.match(await p.innerText('#values'),/DirectX 11[\s\S]*Отмена/)
+ await msg({type:'done',report:{...first,results:{...first.results,dx99Sec:52.12,dx99LongestSec:38.71},openGl:{
+  graphicsApi:'OpenGL',state:'incomplete',reason:'120 с истекли во время сверки датчиков.',
+  results:{...first.results,renderSec:120.03,dxFinishedOnHold:1,dx99Sec:23.57,dx99LongestSec:11.45}}}})
+ assert.match(await p.innerText('#values'),/38,71 с · всего 52,12 с[\s\S]*11,45 с · всего 23,57 с/)
+ assert.match(await p.innerText('#status'),/OpenGL .*защитной паузы/)
  const spike='Резкий скачок температуры ядра GPU с 52 до 69 °C. Нагрузка снята.'
  await msg({type:'done',report:{state:'incomplete',reason:spike,results:{dxWarmupSec:3.42}}})
  assert.equal(await p.innerText('#status'),'Прогрев остановлен')

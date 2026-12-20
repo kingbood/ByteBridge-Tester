@@ -4,7 +4,7 @@ namespace ByteBridge;
 public sealed partial class Engine {
     // One writer per report. Only immutable permits and copies of render
     // counters cross the thread boundary. No graphics context changes owner.
-    sealed record Permit(bool Warm,double Duty,bool Overlap,bool Extra,double Expires,double Origin);
+    sealed record Permit(bool Warm,double Duty,bool Overlap,bool Extra,double Expires,double Origin,double? TaperUntil);
     public void Sustained(Report frames,Func<Sample> read,
         Func<double,bool,int,bool,bool,RenderTick> pump,
         Func<double,bool,bool,bool,bool> warmup,Action<double>? rechecking=null) {
@@ -17,7 +17,7 @@ public sealed partial class Engine {
         var v=report.Results;
         var render=frames.Results;
         v["dxContinuous"]=v["dxIndependentMonitor"]=1;
-        v["dxGovernorVersion"]=8;
+        v["dxGovernorVersion"]=9;
         foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec",
                 "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})render[key]=0;
         v["dxWarmupSec"]=0;
@@ -45,7 +45,7 @@ public sealed partial class Engine {
             var previous=Interlocked.Exchange(ref grant,null);
             if(previous==null)return;
             double begin=previous.Warm?grantedAt:Math.Max(grantedAt,previous.Origin);
-            double seconds=Math.Max(0,Math.Min(Active,previous.Expires)-begin);
+            double seconds=Math.Max(0,Math.Min(Active,previous.TaperUntil??previous.Expires)-begin);
             void Count(string key)=>v[key]=v.GetValueOrDefault(key)+seconds;
             if(previous.Warm){
                 if(previous.Duty==0)Count("dxWarmupHoldSec");
@@ -53,6 +53,7 @@ public sealed partial class Engine {
                 else Count("dxWarmupRampSec");
                 return;
             }
+            if(previous.TaperUntil!=null)Count("dxTaperSec");
             if(previous.Duty==1)Count("dx99RequestedSec");
             if(cooling)Count("dxCoolingSec");
             if(holdKey!=null)Count(holdKey);
@@ -95,8 +96,12 @@ public sealed partial class Engine {
             cooling=governor!.Cooling;
             holdKey=!s.GpuCooling?null:s.Dispatch?.Reason switch{
                 "channels"=>"dxChannelHoldSec","spike"=>"dxSpikeHoldSec",_=>"dxOtherHoldSec"};
+            // Stop submissions if a rapid recheck is late. The independent
+            // sensor watchdog still owns the terminal timeout.
+            double? taperUntil=governor is SustainedGovernor {Tapering:true} g
+                ? Math.Min(expiry,Math.Min(at+.20,g.TaperDeadline)) : null;
             Volatile.Write(ref grant,new Permit(warm,duty,duty>0&&governor!.Overlap,
-                duty>0&&governor!.Extra,expiry,GpuTiming.Warmup(report)));
+                duty>0&&governor!.Extra,expiry,GpuTiming.Warmup(report),taperUntil));
         };
         double? WaitForPoll(double t){
             CheckPump();
@@ -111,7 +116,7 @@ public sealed partial class Engine {
         }
         Permit? usingPermit=null;
         frames.CanSubmitGraphics=()=>usingPermit is {Duty:>0} p&&
-            ReferenceEquals(Volatile.Read(ref grant),p)&&Active<p.Expires;
+            ReferenceEquals(Volatile.Read(ref grant),p)&&Active<(p.TaperUntil??p.Expires);
         var monitor=Task.Factory.StartNew(MonitorLoop,CancellationToken.None,
             TaskCreationOptions.LongRunning,TaskScheduler.Default);
         var calibration=new RenderControl(report.Plan.SelectedMode);
@@ -120,6 +125,7 @@ public sealed partial class Engine {
         void Tick(Permit? p){
             bool drain=p==null;
             double before=render.GetValueOrDefault("dxFrames");
+            frames.SingleDraw=p?.TaperUntil!=null;
             var tick=pump(p?.Duty??0,p?.Overlap??false,calibration.Iterations,drain,p?.Extra??false);
             if(render.GetValueOrDefault("dxFrames")!=before+(tick.Verified?1:0))
                 throw new Stop("Счётчик сверенных кадров не совпал.");
@@ -140,6 +146,9 @@ public sealed partial class Engine {
                         if(!p.Warm&&now>=p.Origin+report.Plan.Seconds){Thread.Yield();continue;}
                         throw new Stop("Нет свежей температуры GPU. Нагрузка снята.",protection:true);
                     }
+                    // Retire pending comparisons even if the brief grant expired.
+                    // Poll the empty queue as a protective wait, not full duty.
+                    if(now>=p.TaperUntil)p=p with{Duty=0,TaperUntil=null};
                     usingPermit=p;
                     if(p.Warm){
                         bool drain=Volatile.Read(ref draining)!=0;
@@ -171,6 +180,7 @@ public sealed partial class Engine {
                 if(timer.Elapsed.TotalSeconds>=1.5)throw new Stop("Очередь GPU не завершилась.",protection:true);
             }while(!empty);
         }finally{
+            frames.SingleDraw=false;
             frames.CanSubmitGraphics=null;
             publishGrant=null;
             if(gpuLimits.CoreReadings is {} readings)readings.SuspendSubmissions=null;

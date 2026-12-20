@@ -1,12 +1,16 @@
 namespace ByteBridge;
 
-// Flight 1.0.9. The pump follows one of three commands: stop, guarded ramp,
+// Flight 1.0.10. The pump follows one of three commands: stop, guarded ramp,
 // or continuous. Only measured telemetry can contribute to the load verdict.
 // A previously observed cool trough is not a forecast of the next peak.
 public sealed class SustainedGovernor(int mode):IRenderGovernor {
     readonly Queue<Sample> history=new();
     Sample? last;
     double inhibitUntil,fullSince=double.NaN;
+    double taperStart;
+    int taperPolls;
+    public bool Tapering=>taperPolls>0;
+    public double TaperDeadline=>taperStart+.36;
     public double Duty {get;private set;}
     public bool Cooling {get;private set;}
     public bool Watching {get;private set;}
@@ -21,6 +25,31 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
     public bool ClockDrop {get;private set;}
     public bool Holding {get;private set;}
     public bool Recovering {get;private set;}
+
+    // A one-degree step at the edge of a steady plateau should not
+    // cause a large cut followed by an immediate cold-start transient.
+    // No interpolation, extension to hotter readings or relaxed sensor rules.
+    bool StableEdge(Sample s,Sample? prior,GpuThermals limits){
+        if(!limits.ShortFlight||!limits.Tracked||s.Phase!="render"||s.Load is not (>=99 and <=100)||
+           prior is not {Phase:"render",Temp:not null,CoreSources:{BeforeRetry:null}}||
+           s.CoreSources is not {BeforeRetry:null}||limits.CoreReadings is not {Channels:>=2,Spread:<=1}||
+           limits.RestC-s.Temp!=2||limits.Margin(s)<12||s.Sec-prior.Sec>.35||
+           s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16||
+           s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC||s.Mhz<prior.Mhz*.95)return false;
+        if(Tapering)return taperPolls<3&&s.Sec<TaperDeadline&&s.Temp==prior.Temp;
+        if(!(s.Sec-fullSince>=2)||Duty!=1||s.Temp-prior.Temp is <0 or >1)return false;
+        int count=0;
+        double previous=double.NaN;
+        foreach(var p in history){
+            if(s.Sec-p.Sec>2.1)continue;
+            if(p.Phase!="render"||p.GpuCooling||p.Load is not (>=99 and <=100)||
+               p.CoreSources is not {BeforeRetry:null}||p.Temp>s.Temp||p.Temp<s.Temp-3||
+               p.Sec-previous>.35||s.Mhz<p.Mhz*.95)return false;
+            previous=p.Sec;
+            count++;
+        }
+        return count>=7;
+    }
 
     public void Observe(Sample s,GpuThermals limits,bool limited,bool driverLimited=false){
         limits.Check(s);
@@ -57,6 +86,12 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         RiseCut=aux>=5||rise>=8&&(!room||!verified||n<2||s.Temp>older+2);
         Watching=aux>=3||rise>=3&&(!verified||!room||s.Temp>older+2&&n>=2);
         Ripple=!Watching&&!RiseCut&&rise>=3&&!off;
+        bool taper=!off&&!limited&&!Holding&&!Watching&&!RiseCut&&!PredictedHeat&&aux<2&&
+            StableEdge(s,prior,limits);
+        if(taper){
+            if(!Tapering)taperStart=now;
+            taperPolls++;
+        }else taperPolls=0;
         history.Enqueue(s);
         // Warnings only tighten the ceiling. In particular "watch" must
         // never increase a small startup grant. A moderate, corroborated
@@ -64,7 +99,10 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         bool mild=verified&&limits.CoreReadings!.Spread<=2&&margin>=20&&toPause>=12&&
             rise is >=3 and <=4&&aux<2&&!PredictedHeat&&!RiseCut;
         double cap=GpuThermals.DutyCeiling(margin,true);
-        if(Holding||toPause<=2||margin<=10)cap=Math.Min(cap,.25);
+        // Preserve the manufacturer's ceiling at every step. A rising,
+        // persistent or uncertain reading returns to the original hard cut.
+        if(Tapering)cap=Math.Min(cap,1.05-.10*taperPolls);
+        else if(Holding||toPause<=2||margin<=10)cap=Math.Min(cap,.25);
         if(RiseCut||PredictedHeat)cap=Math.Min(cap,.4);
         if(Watching)cap=Math.Min(cap,mild?.92:.65);
         Cooling=off||Holding||margin<=10||toPause<=2||PredictedHeat||RiseCut||Watching;
