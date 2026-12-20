@@ -113,10 +113,15 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                             if(gpuLimits.CoreReadings is {Channels:>=2,Spread:<=1})Count("dxJumpAgree",true);
                         }
                         gpuLimits.ObserveRest(current,last);
+                        if(publishGrant!=null)gpuLimits.CheckRise(last,current);
                         Count("dxChannelChecks",gpuLimits.Reconciling&&!disputed);
                         Count("dxChannelRecoveries",!gpuLimits.Reconciling&&disputed);
                         Count("dxFastRecoveries",gpuLimits.ChannelRecovered);
                         Count("dxFastChecks",gpuLimits.FastCheck&&!disputed);
+                        if(publishGrant!=null){
+                            Count("dxRestartChecks",gpuLimits.VerifyingRestart&&!checking);
+                            report.Results["dxCheckingRestart"]=gpuLimits.VerifyingRestart?1:0;
+                        }
                         if(report.Plan.DxOnly)report.Results["dxValidating"]=gpuLimits.FastCheck?1:0;
                         report.Results["gpuReconciling"]=gpuLimits.Reconciling?1:0;
                         if(gpuLimits.VerifyingRise&&!checking)Count("dxSpikeChecks",true);
@@ -151,7 +156,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 CheckDimm(current);
                 if(gpuLimits!=null) {
                     gpuLimits.Check(current);
-                    gpuLimits.CheckRise(last,current);
+                    if(publishGrant==null)gpuLimits.CheckRise(last,current);
                 }
                 if(!gentle || hasCore || current.Temp.HasValue) Guard.Check(current,limit);
                 if((hasHot&&current.Hotspot==null)||(hasMem&&current.MemoryC==null)) throw new Stop("Потерян дополнительный термодатчик.",protection:true);

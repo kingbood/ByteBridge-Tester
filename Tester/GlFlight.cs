@@ -134,7 +134,8 @@ internal sealed unsafe partial class GlFlight {
         else budget.Advance(now,jobs.Count>0,duty,full);
         bool verified=false,submitted=false;
         void Issue(bool pair){
-            if(carry)pair=false;
+            // A warm-up preview must not double the first job after a hold.
+            if(carry||warm&&!full)pair=false;
             if(report.CanSubmitGraphics?.Invoke()==false)return;
             int work=headroom?Math.Max(iterations,flow.Iterations):iterations;
             Submit(clock.Elapsed.TotalSeconds,pair,work);
@@ -164,7 +165,7 @@ internal sealed unsafe partial class GlFlight {
                     if(pairLatency>=1.5)throw new Stop("Чтение OpenGL не отвечает.",protection:true);
                     // Bound expensive readbacks on slow GPUs, never dropping
                     // verification in favour of unverified FPS.
-                    if(!warm&&full)nextPair=job.Start+Math.Clamp(pairLatency*5,.10,.75);
+                    if(full)nextPair=job.Start+Math.Clamp(pairLatency*5,warm?.25:.10,.75);
                     checkStart=clock.Elapsed.TotalSeconds;
                     check=Task.Run(()=>Inspect(job));
                 }else{

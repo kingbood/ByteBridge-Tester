@@ -43,7 +43,7 @@ static class Beta108Tests {
                     Poll(4.221,65,68);
                     if(!limits.VerifyingRise||!limits.Resting||limits.QuickRiseCheck)throw new Exception("Unverified spike");
                     if(test=="reheat"){Protected(()=>Poll(4.45,72,72),test);break;}
-                    for(int i=1;i<=12;i++)Poll(4.221+i*.25,52,52);
+                    for(int i=1;i<=18;i++)Poll(4.221+i*.25,52,52);
                     if(limits.Resting||regulator.Duty!=1)throw new Exception("No recovery");
                     break;
                 case "extreme":Protected(()=>Poll(4.22,69,69),test);break;

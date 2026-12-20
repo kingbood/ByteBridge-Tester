@@ -17,7 +17,7 @@ public sealed partial class Engine {
         var v=report.Results;
         var render=frames.Results;
         v["dxContinuous"]=v["dxIndependentMonitor"]=1;
-        v["dxGovernorVersion"]=7;
+        v["dxGovernorVersion"]=8;
         foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec",
                 "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})render[key]=0;
         v["dxWarmupSec"]=0;
@@ -43,9 +43,16 @@ public sealed partial class Engine {
         bool cooling=false;
         void Revoke(){
             var previous=Interlocked.Exchange(ref grant,null);
-            if(previous is not {Warm:false})return;
-            double seconds=Math.Max(0,Math.Min(Active,previous.Expires)-Math.Max(grantedAt,previous.Origin));
+            if(previous==null)return;
+            double begin=previous.Warm?grantedAt:Math.Max(grantedAt,previous.Origin);
+            double seconds=Math.Max(0,Math.Min(Active,previous.Expires)-begin);
             void Count(string key)=>v[key]=v.GetValueOrDefault(key)+seconds;
+            if(previous.Warm){
+                if(previous.Duty==0)Count("dxWarmupHoldSec");
+                else if(previous.Duty==1)Count("dxWarmupFullSec");
+                else Count("dxWarmupRampSec");
+                return;
+            }
             if(previous.Duty==1)Count("dx99RequestedSec");
             if(cooling)Count("dxCoolingSec");
             if(holdKey!=null)Count(holdKey);

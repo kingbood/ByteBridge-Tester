@@ -247,7 +247,9 @@ internal sealed unsafe partial class DirectXStress {
         }
         drawCount=headroom?flow!.Batch:1;
         if(!clear&&!resting&&budget.CanSubmit(pending,overlap)&&elapsed3D.Elapsed.TotalSeconds-now<.05){
-            bool previewPair=!drain&&Present!=null&&!sampling&&comparison==null&&now>=nextCalibrationPreview&&
+            // Preview pairs cost two draws. Use a single draw while the
+            // governor is ramping, even if a preview is overdue.
+            bool previewPair=!drain&&(report.CanSubmitGraphics==null||allowPair&&duty==1)&&Present!=null&&!sampling&&comparison==null&&now>=nextCalibrationPreview&&
                 report.Results.GetValueOrDefault("dxWarmupDraws")>=3;
             if(previewPair)nextCalibrationPreview=now+.25;
             Dispatch(headroom?flow!.Iterations:96,previewPair);

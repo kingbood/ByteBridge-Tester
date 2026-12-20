@@ -22,6 +22,9 @@ public sealed class GpuThermals {
         sustained=true;
     }
     public bool QuickRiseCheck {get;private set;}
+    public bool VerifyingRestart {get;private set;}
+    bool restartUsed,confirmedPeak;
+    double recoveredAt=double.NegativeInfinity;
     double lastJump=double.NegativeInfinity;
     public int? RestC=>Tracked?Math.Min(Core-6,EmergencyC-10):normalRest;
     readonly int startLimit;
@@ -192,11 +195,22 @@ public sealed class GpuThermals {
             returnBelow=Math.Min(threshold-6,prior.Temp.Value+2);
             return;
         }
-        // A single abrupt core change is untrusted. Suspend submissions first.
-        // Never defer an auxiliary, near-limit, untracked or repeated jump.
+        // A restart can reproduce the previous warm peak from a much
+        // colder trough. Only the very first small warm-up grant after a
+        // confirmed cool-down can qualify, once, with the same two paths.
+        // Always revoke submissions. There is NO fast resume for this case.
+        bool restart=sustained&&!restartUsed&&confirmedPeak&&s.Phase=="gpuWarmup"&&
+            prior is {Phase:"gpuWarmup",Temp:not null,Dispatch:{Duty:>0 and <=.22,Overlap:false}}&&
+            prior.Sec==recoveredAt&&s.Sec-prior.Sec is >0 and <=.4&&
+            t-prior.Temp is >16 and <=17&&t<=verifyPeak+3&&t<=70&&
+            t<=threshold-16&&Margin(s)>=25&&
+            s.CoreSources is {BeforeRetry:null}&&prior.CoreSources is {BeforeRetry:null}&&
+            CoreReadings is {Spread:<=1,Channels:>=2}&&CoreReadings.Mask==verifyMask&&
+            !(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
+        // Never defer auxiliary, near-limit or untracked jumps.
         if(prior!=null && t-prior.Temp>=12 && Tracked && !Resting &&
            prior.Phase is ("render" or "gpuWarmup") && s.Sec-prior.Sec is >0 and <=1.5 &&
-           (t-prior.Temp<16 || (flight && t-prior.Temp==16 && Margin(s)>=16 && (CoreReadings is {Spread:<=1,Channels:>=2}||
+           (restart || t-prior.Temp<16 || (flight && t-prior.Temp==16 && Margin(s)>=16 && (CoreReadings is {Spread:<=1,Channels:>=2}||
                sustained&&CoreReadings is {Spread:<=4,Channels:>=2}&&Margin(s)>=20&&t<=threshold-10))) && Margin(s)>12 &&
            (t<threshold-4 || (t<=threshold-3 && CoreReadings is {Spread:<=1,Channels:>=2}))){
             // Always stop dispatch first. An isolated, corroborated step
@@ -205,6 +219,9 @@ public sealed class GpuThermals {
                 Margin(s)>=18&&t<=threshold-8&&CoreReadings is {Spread:<=2,Channels:>=2}&&
                 !(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
             lastJump=s.Sec;
+            VerifyingRestart=restart;
+            restartUsed|=restart;
+            confirmedPeak=s.CoreSources is {BeforeRetry:null}&&CoreReadings is {Spread:<=1,Channels:>=2};
             VerifyingRise=Resting=true;
             pauseSince=lastCheck=s.Sec;
             verifyMask=CoreReadings!.Mask;
@@ -212,6 +229,10 @@ public sealed class GpuThermals {
             returnBelow=Math.Min(threshold-6,prior.Temp!.Value+2);
             stableChecks=0;
         }else if(VerifyingRise){
+            if(VerifyingRestart&&(prior?.Temp==null||s.CoreSources is not {BeforeRetry:null}||CoreReadings?.Spread>2||t>verifyPeak||
+               t>prior.Temp+2||s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC||
+               Margin(s)<25||s.Sec-pauseSince>=.6&&t>verifyPeak-4))
+                throw new Stop("После возврата нагрузки датчики не подтвердили охлаждение GPU. Проверка остановлена.",protection:true);
             if(!Tracked||CoreReadings?.Mask!=verifyMask||s.Sec-lastCheck is <=0 or >1.5||t>=threshold||Margin(s)<=12||
                t>=verifyPeak+4||s.Sec-pauseSince>=15||prior==null||t-prior.Temp>=12)
                 throw new Stop("После скачка температуры безопасное продолжение не подтверждено. Нагрузка снята.",protection:true);
@@ -223,7 +244,8 @@ public sealed class GpuThermals {
                 if(stableChecks++==0)verifySince=s.Sec;
                 if(stableChecks>=3&&s.Sec-verifySince>=(QuickRiseCheck?.18:1.5)&&
                    (!QuickRiseCheck||t<=prior.Temp&&t<=verifyPeak-6)){
-                    QuickRiseCheck=false;
+                    recoveredAt=s.Sec;
+                    QuickRiseCheck=VerifyingRestart=false;
                     VerifyingRise=Resting=false;
                 }
             }else stableChecks=0;
@@ -266,7 +288,13 @@ public sealed class GpuThermals {
         return Math.Min(1,.95+(margin-12)*.05);
     }
     public void CheckRise(Sample before,Sample now) {
-        if((Margin(now)<=12||RestC!=null)&&((now.Temp-before.Temp>=12&&!VerifyingRise&&!Reconciling)||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12))
-            throw new Stop("Резкий скачок температуры GPU, Hotspot или памяти. Нагрузка снята.",protection:true);
+        if(Margin(now)>12&&RestC==null)return;
+        void Verify(string name,double? from,double? to){
+            if(to-from>=12)
+                throw new Stop($"Резкий скачок температуры {name} с {from:0.#} до {to:0.#} °C. Нагрузка снята.",protection:true);
+        }
+        if(!VerifyingRise&&!Reconciling)Verify("ядра GPU",before.Temp,now.Temp);
+        Verify("Hotspot",before.Hotspot,now.Hotspot);
+        Verify("видеопамяти",before.MemoryC,now.MemoryC);
     }
 }

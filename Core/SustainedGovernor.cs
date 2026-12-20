@@ -1,6 +1,6 @@
 namespace ByteBridge;
 
-// Flight 1.0.8. The pump follows one of three commands: stop, guarded ramp,
+// Flight 1.0.9. The pump follows one of three commands: stop, guarded ramp,
 // or continuous. Only measured telemetry can contribute to the load verdict.
 // A previously observed cool trough is not a forecast of the next peak.
 public sealed class SustainedGovernor(int mode):IRenderGovernor {
@@ -58,21 +58,27 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         Watching=aux>=3||rise>=3&&(!verified||!room||s.Temp>older+2&&n>=2);
         Ripple=!Watching&&!RiseCut&&rise>=3&&!off;
         history.Enqueue(s);
+        // Warnings only tighten the ceiling. In particular "watch" must
+        // never increase a small startup grant. A moderate, corroborated
+        // step well below all limits should not trip the deep cut interlock.
+        bool mild=verified&&limits.CoreReadings!.Spread<=2&&margin>=20&&toPause>=12&&
+            rise is >=3 and <=4&&aux<2&&!PredictedHeat&&!RiseCut;
         double cap=GpuThermals.DutyCeiling(margin,true);
-        // Keep OEM and auxiliary limits independent from the multi-sample trend.
+        if(Holding||toPause<=2||margin<=10)cap=Math.Min(cap,.25);
+        if(RiseCut||PredictedHeat)cap=Math.Min(cap,.4);
+        if(Watching)cap=Math.Min(cap,mild?.92:.65);
         Cooling=off||Holding||margin<=10||toPause<=2||PredictedHeat||RiseCut||Watching;
-        if(off)Duty=0;
-        else if(Holding||toPause<=2||margin<=10)Duty=.25;
-        else if(RiseCut||PredictedHeat)Duty=.4;
-        else if(Watching)Duty=.65;
-        else if(s.Phase=="gpuWarmup"&&now<2)Duty=Math.Min(1,.22+now*.39);
-        else if(!verified&&prior?.GpuCooling==true)Duty=.4;
-        else Duty=1;
-        Duty=Math.Min(cap,Duty);
+        // Apply limits immediately on the way down. On the way up use
+        // consecutive observations, never wall time spent under an interlock.
+        double previous=Duty;
+        bool restart=prior==null||previous==0;
+        double step=restart?0:Math.Min(.10,(now-prior!.Sec)*.45);
+        double next=restart?.22:Cooling||rise>=8?previous:previous+step;
+        // A persistent near-limit cap may allow a low duty, never an
+        // instantaneous return to full after a cut or an idle interval.
+        Duty=off?0:Math.Min(cap,next);
         Overlap=Duty==1&&!Cooling;
-        // Refill immediately after a verified recovery, but wait for one
-        // new observation before growing the size of the batch.
-        Extra=Overlap&&prior?.GpuCooling!=true&&verified&&margin>=14&&toPause>=4;
+        Extra=Overlap&&previous==1&&verified&&margin>=14&&toPause>=4;
         Recovering=!off&&Duty<1&&!Cooling;
         if(!Overlap||s.Load<99)fullSince=double.NaN;
         else if(double.IsNaN(fullSince))fullSince=now;

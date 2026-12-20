@@ -61,6 +61,9 @@ unsafe class Program {
         },320);
         var timer=Stopwatch.StartNew();
         var v=r.Results;
+        for(int i=0;i<30;i++)gl.Warmup(.22,false,false,false);
+        while(!gl.Warmup(0,true,false,false)){}
+        if(previews!=0||v["dxFrames"]!=0)throw new Exception("Verification burst on reduced warm-up grant");
         while(previews<1&&timer.Elapsed.TotalSeconds<10)gl.Warmup(1,false,true,true);
         while(!gl.Warmup(0,true,false,false)){}
         if(v["dxFrames"]!=0||previews==0)throw new Exception("Warmup credited");

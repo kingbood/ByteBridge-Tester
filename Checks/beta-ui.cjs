@@ -60,6 +60,10 @@ const assert=require('node:assert/strict')
  assert.match(await p.innerText("#values"),/5,00%/)
  await msg({type:'done',report:{...first,openGl:{state:'incomplete',reason:'Отмена'}}})
  assert.match(await p.innerText('#values'),/DirectX 11[\s\S]*Отмена/)
+ const spike='Резкий скачок температуры ядра GPU с 52 до 69 °C. Нагрузка снята.'
+ await msg({type:'done',report:{state:'incomplete',reason:spike,results:{dxWarmupSec:3.42}}})
+ assert.equal(await p.innerText('#status'),'Прогрев остановлен')
+ assert.match(await p.innerText('#values'),/прогрев остановлен через 3,4 с[\s\S]*замер не начался[\s\S]*52 до 69 °C[\s\S]*OpenGL не запускался/)
  const reason='120 с истекли во время сверки датчиков.'
  await msg({type:'done',report:{state:'incomplete',reason,results:{dxFinishedOnHold:1,dxFrames:905,dxErrors:0}}})
  assert((await p.innerText('#values')).includes(reason))
