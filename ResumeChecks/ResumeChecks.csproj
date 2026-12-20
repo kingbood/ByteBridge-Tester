@@ -12,4 +12,5 @@
   <Compile Include="../Tester/FlowScreen.cs" Link="FlowScreen.cs"/>
   <Compile Include="../Tester/ProgressStore.cs" Link="ProgressStore.cs"/>
  </ItemGroup>
+ <ItemGroup><Compile Include="../Tester/GpuAwake.cs" Link="GpuAwake.cs" /></ItemGroup>
 </Project>

@@ -67,6 +67,9 @@ internal sealed partial class Worker(Report r) {
         catch(AbandonedMutexException) { }
         catch(Stop e) {Send(new{type="problem",reason=e.Message});return;}
         var report=new Report(plan){GraphicsApi=plan.SingleApi??"DirectX 11"};
+        using var awake=new GpuAwake();
+        awake.Record(report);
+        if(!awake.Accepted)Send(new{type="awakeUnavailable"});
         string? selected=null;
         try {
             var w=new Worker(report){slot=scope,restoring=resume,online=online};
@@ -100,6 +103,7 @@ internal sealed partial class Worker(Report r) {
             long switchAt=Stopwatch.GetTimestamp();
             Send(new{type="nextApi",report});
             var second=new Report(plan){GraphicsApi="OpenGL"};
+            awake.Record(second);
             report.OpenGl=second;
             try{
                 // DX is disposed, the live feed has drained and the first

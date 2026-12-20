@@ -24,6 +24,7 @@ window.FlowHUD=(()=>{
   <div id="flowTime"></div><b id="flowRemaining"></b>
   <div id="flowSteps"></div>
   <div id="flowState" role="status"></div>
+  <div id="flowIdleWarning" hidden role="alert"></div>
  </section>
  <section id="flowChart" aria-label="График температуры и загрузки GPU">
   <div id="flowLegend">

@@ -8,7 +8,24 @@ static IEnumerable<PagesJob> Drafts(string seed){
         yield return kind=="laptop"?PagesJob.LaptopJob(id,secret):PagesJob.Parse("bytebridge://pages/"+kind+"/"+id+"/"+secret)!;
     }
 }
-if(args.Length==0)MainForm.CheckTransition();
+if(args.Length==0){
+    MainForm.CheckTransition();
+    // Observe the actual previous state returned by the Win32 call.
+    // Use this same thread and restore the host's state even on test failure.
+    const uint continuous=0x80000000,system=1,display=2;
+    uint saved=GpuAwake.SetThreadExecutionState(continuous|system);
+    if(saved==0)throw new Exception("Cannot set initial thread state");
+    try{
+        using(var request=new GpuAwake()){
+            if(!request.Accepted||
+               (GpuAwake.SetThreadExecutionState(continuous|system|display)&3)!=3)
+                throw new Exception("Windows did not register display and system requests");
+        }
+        if((GpuAwake.SetThreadExecutionState(continuous)&3)!=system)
+            throw new Exception("Worker did not restore the prior execution state");
+        Console.WriteLine("Windows GPU idle sleep and display requests, previous state restoration passed");
+    }finally{GpuAwake.SetThreadExecutionState(continuous|saved);}
+}
 if(args.Length==1){
     var server=ProgressStore.ServerRecords<ServerFixture>(v=>"seller/online-"+v.Job).Single(v=>v.Job==args[0]);
     if(server.SigningKey!=Wire.Hash(args[0]))throw new InvalidDataException();

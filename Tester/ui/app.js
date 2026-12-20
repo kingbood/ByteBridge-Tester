@@ -29,7 +29,14 @@ $('theme').onclick=()=>{
 function lock(on){
  $('update').disabled=$('start').disabled=$('size').disabled=$('apiChoice').disabled=on||!initialized
 }
+function idleWarning(show){
+ for(const id of ['idleWarning','flowIdleWarning']){
+  $(id).hidden=!show
+  if(show)text(id,'Windows не приняла запрос тестера. Экран может погаснуть или компьютер может перейти в сон.')
+ }
+}
 function reset(){
+ idleWarning(false)
  busy=false;generation++;phase=''
  FlowHUD.clear(canvas);canvas.hidden=true;$('cover').hidden=false
  $('choices').replaceChildren();$('stop').hidden=true;$('start').hidden=false;lock(false)
@@ -86,6 +93,7 @@ function receive(m){
  case 'updating':lock(true);text('status','Обновляем бета-версию · '+m.percent+'%');break
  case 'offer':send('updateChoice',{accept:confirm('Установить бета-версию '+m.version+'?\n'+m.notes)});break
  case 'updateEnd':lock(false);text('status',m.status);break
+ case 'awakeUnavailable':if(busy)idleWarning(true);break
  case 'pick':
   text('status','Выберите видеокарту')
   $('choices').replaceChildren(...m.names.map((name,index)=>{
