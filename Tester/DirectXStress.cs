@@ -426,6 +426,12 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         if(ctx!=0) ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,110))(ctx); // ClearState
         for(int i=resources.Count-1;i>=0;i--) Release(resources[i]);
         resources.Clear();
+        // D3D11 defers destruction. Flush after removing bindings and
+        // releasing the views, before the next API measures free memory.
+        if(ctx!=0&&Ring&&StreamEmpty)
+            ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx);
+        preview=null;
+        Present=null;
         Release(ctx); ctx=0;
         Release(device); device=0;
         Release(adapter3); adapter3=0;

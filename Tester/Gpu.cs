@@ -97,14 +97,16 @@ internal sealed partial class Worker {
             if(!card.Luid.HasValue && !card.Bus.HasValue &&
                 (cards.Count(x=>x.Vendor==card.Vendor)>1||win.Length>1))
                 throw new Stop("Нельзя однозначно связать выбранный GPU с Direct3D и датчиками. Нагрузка запрещена.");
-            var initial=SystemMemory.Read();
-            r.Results["availableRamMiB"]=initial.AvailableMiB;
-            r.Results["availableCommitMiB"]=initial.CommitMiB;
-            GpuMemoryBudget.Check(initial.AvailableMiB,initial.CommitMiB,true);
+            SystemMemory initial=default;
             // Color, depth, two staging pairs and two CPU evidence copies.
-            long renderMiB=((long)r.Plan.Width*r.Plan.Height*32+1048575)/1048576;
+            long renderMiB=GpuStartMemory.RenderMiB(r.Plan.Width,r.Plan.Height);
+            GpuStartMemory.Check(r,renderMiB,()=>{
+                initial=SystemMemory.Read();
+                return (initial.AvailableMiB,initial.CommitMiB);
+            },(sec,ram,commit,required)=>Send(new{type="memoryWait",sec,ram,commit,required,
+                limit=GpuStartMemory.WaitSeconds}),()=>Thread.Sleep(500),Power);
             if(r.Plan.Width>640){
-                GpuMemoryBudget.Check(initial.AvailableMiB-renderMiB,initial.CommitMiB-renderMiB,true);
+                ml.UpdateMemory();
                 if(ml.Free is long room && room<renderMiB+128)
                     throw new Stop(r.Plan.Width>Plan.DefaultRenderWidth?
                         "Недостаточно свободной видеопамяти. Уменьшите разрешение теста.":
@@ -143,7 +145,7 @@ internal sealed partial class Worker {
             var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:saturation);
             if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
             Identify();
-            var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
+            using var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
                 CrossCheck=limits.CoreReadings,Limits=limits,
                 Dedicated=!shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
             };
@@ -315,6 +317,8 @@ internal sealed partial class Worker {
                 r.Field("Режим",$"ByteBridge Tester Beta · {r.GraphicsApi} · {r.Plan.Seconds} с · без проверки VRAM и вычислений");
                 r.Results["dxOnly"]=1;
                 var frames=new Report(r.Plan){GraphicsApi=r.GraphicsApi};
+                using var live=r.Plan.Seconds==120?new GpuLiveFeed(r,(sample,counters,passes)=>
+                    Send(new{type="sample",sample,counters,passes})):null;
                 if(r.GraphicsApi=="OpenGL"){
                     using var gl=new GlContext(card,r);
                     var engine=new GlFlight(frames,gl.Get,Preview,dx.PreviewSize);
@@ -326,16 +330,19 @@ internal sealed partial class Worker {
                     bool fineTimer=OperatingSystem.IsWindows()&&DirectXStress.timeBeginPeriod(1)==0;
                     try{
                         r.Results["glOneMsTimer"]=fineTimer?1:0;
-                        Engine(limits).Sustained(frames,Read,engine.Pump,engine.Warmup);
+                        Engine(limits,live).Sustained(frames,Read,engine.Pump,engine.Warmup);
                     }finally{
                         if(fineTimer)DirectXStress.timeEndPeriod(1);
                     }
                 }else if(r.Plan.Seconds==120){
                     dx.UseRenderReport(frames);
-                    Engine(limits).Sustained(frames,ReadSensors,dx.Pump,dx.Warmup,
+                    Engine(limits,live).Sustained(frames,ReadSensors,dx.Pump,dx.Warmup,
                         temp=>Send(new{type="postCheck",temp}));
                 }else Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup);
-                encoding?.Wait(500);
+                // No late DX preview may cross nextApi. The parent still
+                // supervises the pipe while the final encoder finishes.
+                if(r.Plan.Seconds==120)FinishPreview();
+                else encoding?.Wait(500);
                 return;
             }
             if(r.Plan.DxProbe){

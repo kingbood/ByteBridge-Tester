@@ -45,7 +45,7 @@ public sealed partial class Engine {
         }
         // The monitor is the sole writer. Include polling intervals while the
         // previous permit is actually live, exclude warm-up and expired time.
-        double grantedAt=0;
+        double grantedAt=0,previousAt=-1;
         string? holdKey=null;
         bool cooling=false;
         void Revoke(){
@@ -101,6 +101,14 @@ public sealed partial class Engine {
             // Keep the 650 ms watchdog running across the API's phase
             // boundary. A change of phase cannot renew a stale permit.
             freshness.Validate(at,grantedAt,warm?GpuTiming.MaxWarmupSec:Deadline);
+            if(!warm&&previousAt>=0){
+                v["dxMaxPollIntervalMs"]=Math.Max(v.GetValueOrDefault("dxMaxPollIntervalMs"),(at-previousAt)*1000);
+                if(freshness.WaitSeconds>0){
+                    v["dxLastGapIntervalMs"]=(at-previousAt)*1000;
+                    v["dxLastGapReadMs"]=(grantedAt-at)*1000;
+                }
+            }
+            previousAt=at;
             if(!warm){
                 if(!gpuLimits.FullQueueActive||s.GpuCooling||governor is not {Duty:1,Overlap:true})
                     throw new Stop("Не удалось подтвердить безопасное состояние GPU при полной подаче.",protection:true);

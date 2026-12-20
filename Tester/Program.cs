@@ -452,6 +452,9 @@ sealed partial class MainForm : Form {
                     Send(new{type="nextApi"});
                     continue;
                 }
+                if(type=="memoryWait"&&(firstPass.HasValue||plan.SingleApi=="OpenGL")){
+                    Send(message);continue;
+                }
                 if(type=="postCheck"||type=="cooldown"&&(firstPass.HasValue||plan.SingleApi=="OpenGL")){
                     GpuThermals.CheckSupervisor(message.GetProperty("temp").GetDouble());
                     Send(message);continue;

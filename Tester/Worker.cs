@@ -20,7 +20,10 @@ internal sealed partial class Worker(Report r) {
     }
     void Identify()=>Send(new{type="identified",r.Model,r.Vendor,r.Facts});
     void Phase(string phase)=>Send(new{type="phase",phase});
-    Engine Engine(GpuThermals? gpuLimits=null)=>new(r,s=>Send(new{type="sample",sample=s,counters=r.Results,r.Passes}),()=>{
+    Engine Engine(GpuThermals? gpuLimits=null,GpuLiveFeed? feed=null)=>new(r,s=>{
+        if(feed!=null)feed.Publish(s);
+        else Send(new{type="sample",sample=s,counters=r.Results,r.Passes});
+    },()=>{
         Power();
         if(r.Plan.Kind=="gpu") {
             var memory=SystemMemory.Read();
@@ -98,6 +101,16 @@ internal sealed partial class Worker(Report r) {
             var second=new Report(plan){GraphicsApi="OpenGL"};
             report.OpenGl=second;
             try{
+                // DX is disposed, the live feed has drained and the first
+                // report has been sent. Reclaim its temporary large buffers
+                // once, outside both measured windows, only under pressure.
+                var before=SystemMemory.Read();
+                second.Results["handoffRamMiB"]=before.AvailableMiB;
+                if(Math.Min(before.AvailableMiB,before.CommitMiB)<1536){
+                    GC.Collect(GC.MaxGeneration,GCCollectionMode.Aggressive,true,true);
+                    second.Results["handoffCollected"]=1;
+                }
+                second.Results["handoffAfterMiB"]=SystemMemory.Read().AvailableMiB;
                 var glWorker=new Worker(second);
                 glWorker.Gpu(false,selected,false,false,true,false,firstIdleC:report.Results.GetValueOrDefault("idleC"));
                 SystemIncidents.Review(second);

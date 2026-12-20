@@ -98,6 +98,11 @@ function receive(m){
   FlowHUD.clear(canvas);canvas.hidden=true;$('cover').hidden=false
   $('meter').value=0;text('sceneInfo','2/2 · OpenGL · 02:00');text('percent','')
   text('status','DirectX 11 завершён. Подготовка OpenGL…');text('values','');break
+ case 'memoryWait':
+  text('status','Перед запуском OpenGL ждём освобождения памяти…')
+  text('values','Свободно ОЗУ '+display(m.ram)+' МиБ · запас Windows '+display(m.commit)+
+   ' МиБ · нужно '+display(m.required)+' МиБ · '+time(m.sec)+' / '+time(m.limit))
+  break
  case 'postCheck':
   text('status','Сверяем температуру после DirectX · '+display(m.temp)+' °C. Нагрузка снята.');break
  case 'cooldown':

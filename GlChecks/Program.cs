@@ -63,7 +63,11 @@ unsafe class Program {
                 throw new Exception("Paced render in fixed session");
             return scene.Pump(duty,parallel,n,drain,extra);
         }
-        new Engine(report,_=>{},()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
+        int delivered=0;
+        using(var feed=new GpuLiveFeed(report,(sample,counters,passes)=>{
+            if(sample.Phase=="render"&&delivered++==20)Thread.Sleep(240);
+        }))new Engine(report,feed.Publish,()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
+        if(delivered!=report.Samples.Count(x=>x.Phase=="render"))throw new Exception("Lost live samples");
         report.Finish("diagnostic","Mesa test with simulated telemetry");
         if(v["dxFixedRampSec"]!=3||v["dxWarmupReady"]!=1||v["dxWarmupSec"] is <10 or >15||
            !report.Samples.Any(x=>x.Phase=="gpuWarmup"&&x.Dispatch is {Duty:>0 and <1})||
@@ -84,7 +88,7 @@ unsafe class Program {
         if(delay){
             if(delays!=2||holds==0||!resumed||v["dxSensorWaits"]<2||v["dxSensorWaitSec"]<=0||
                observed>=120||observed<118||!report.Samples.Any(x=>x.GpuTelemetryGap))
-                throw new Exception("Missing freshness interlock or resume");
+                throw new Exception($"Missing interlock or resume: {delays} delays, {holds} holds, resumed {resumed}, {v["dxSensorWaits"]} waits, {observed} s evidence");
             Console.WriteLine($"Delayed polls {delays}, waits {v["dxSensorWaitSec"]:F3} s, resume confirmed");
         }else if(observed!=120)throw new Exception($"Invalid load evidence duration {observed}");
         Console.WriteLine($"100% dispatch for all {v["dxDutySamples"]} polls, {v.GetValueOrDefault("dxConfirmedReturns")} confirmed returns");
