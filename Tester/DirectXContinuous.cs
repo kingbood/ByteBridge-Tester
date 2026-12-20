@@ -32,10 +32,10 @@ internal sealed unsafe partial class DirectXStress {
 
     [DllImport("winmm.dll",ExactSpelling=true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    static extern uint timeBeginPeriod(uint period);
+    internal static extern uint timeBeginPeriod(uint period);
     [DllImport("winmm.dll",ExactSpelling=true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    static extern uint timeEndPeriod(uint period);
+    internal static extern uint timeEndPeriod(uint period);
 
     void BeginStream(){
         var v=report.Results;
@@ -353,6 +353,8 @@ internal sealed unsafe partial class DirectXStress {
                 if(idle)v["dxSleepSec"]=v.GetValueOrDefault("dxSleepSec")+elapsed;
                 if(pending==0){
                     v["dxNoWorkSleepSec"]=v.GetValueOrDefault("dxNoWorkSleepSec")+elapsed;
+                    if(!resting&&budget.Remaining>0)
+                        v["dxBudgetOvershootSec"]=v.GetValueOrDefault("dxBudgetOvershootSec")+Math.Max(0,elapsed-budget.Remaining);
                     if(duty==1)v["dxFullSleepSec"]=v.GetValueOrDefault("dxFullSleepSec")+elapsed;
                 }
             }

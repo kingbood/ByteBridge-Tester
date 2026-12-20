@@ -25,6 +25,7 @@ unsafe class Program {
         var scene=new GlFlight(frames,eglGetProcAddress,_=>{},320);
         int reads=0,polling=0,overlap=0,edgeReads=0;
         double? beforeRestart=null;
+        bool dip=false;
         // Only the optional edge run simulates a short high-load plateau.
         // Observe runs on the sensor thread and uses actual render time.
         Sample Observe(){
@@ -34,7 +35,8 @@ unsafe class Program {
             int temp=55+(reads++%2);
             if(edge){
                 temp=Math.Min(87,55+reads);
-                if(elapsed>=8&&edgeReads++<2)temp=88;
+                if(elapsed>=5&&!dip){temp=83;dip=true;}
+                if(elapsed>=8)temp=edgeReads++<5?88:86;
                 // Exercise a mandatory pause then a long guarded return
                 // with real GPU fences and a synthetic sensor trace.
                 if(elapsed is >=20 and <21)temp=90;
@@ -61,7 +63,14 @@ unsafe class Program {
         new Engine(report,_=>{},()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
         report.Finish("diagnostic","Mesa test with simulated telemetry");
         if(edge){
-            if(v.GetValueOrDefault("dxTaperSamples")!=2||v["dxTaperSec"] is <=0 or >.36||
+            var review=report.Samples.Single(x=>x.Dispatch?.Reason=="continuous");
+            if(v.GetValueOrDefault("dxContinuousReviews")!=1||
+                review.Dispatch is not {Duty:1,Overlap:true}||review.GpuCooling)
+                throw new Exception("Unnecessary break during stable temperature review");
+            var steps=report.Samples.Where(x=>x.Dispatch?.Reason is "taper" or "balance").Select(x=>x.Dispatch!.Duty);
+            if(!steps.SequenceEqual(new[]{.95,.90,.85,.85,.85})||v.GetValueOrDefault("dxBalanceSamples")!=2)
+                throw new Exception("Incorrect ramp "+string.Join(",",steps));
+            if(v.GetValueOrDefault("dxTaperSamples")!=3||v["dxTaperSec"] is <=0 or >.36||
                v["dx99LongestSec"] is <9 or >10||v["dxFullSleepSec"]!=0)
                 throw new Exception("Taper was not isolated from load evidence");
             if(beforeRestart==null||v.GetValueOrDefault("dxPacedDrawsSent")<=beforeRestart||v["dxProtectSleepSec"]<=0||

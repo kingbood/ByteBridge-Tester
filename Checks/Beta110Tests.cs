@@ -51,7 +51,7 @@ static class Beta110Tests {
             if(g.Duty!=1||test!="coldStart"&&!g.Ready)throw new Exception("Missing plateau "+test);
             switch(test){
                 case "slow":Poll(12.16,88);Expect(.25);continue;
-                case "low":Poll(12,88,load:95);Expect(.25);continue;
+                case "low":Poll(12,88,load:65);Expect(.25);continue;
                 case "frequency":Poll(12,88,mhz:800);Expect(.25);continue;
                 case "driver":Poll(12,88,driver:true);Expect(.25);continue;
                 case "retry":Poll(12,88,retry:true);Expect(.25);continue;
@@ -64,10 +64,12 @@ static class Beta110Tests {
             switch(test){
                 case "return":Poll(12.12,87);Poll(12.37,87);Expect(1);break;
                 case "persistent":
-                    Poll(12.10,88);Expect(.85,true);
-                    Poll(12.20,88);Expect(.75,true);
-                    Poll(12.30,88);Expect(.25);break;
-                case "deadline":Poll(12.24,88);Expect(.85,true);Poll(12.37,88);Expect(.25);break;
+                    Poll(12.10,88);Expect(.90,true);
+                    Poll(12.20,88);Expect(.85,true);
+                    Poll(12.30,88);Expect(.85);
+                    if(!g.Balanced||!g.FastPoll||g.Overlap||g.Extra)throw new Exception("Unbounded plateau");
+                    Poll(12.40,89);Expect(.25);break;
+                case "deadline":Poll(12.24,88);Expect(.90,true);Poll(12.37,88);Expect(.25);break;
                 case "warmer":Poll(12.1,89);Expect(.25);break;
                 case "pause":Poll(12.1,90);Expect(0);break;
                 case "emergency":Trip(()=>Poll(12.1,limits.Core));break;

@@ -233,6 +233,8 @@ internal sealed unsafe partial class GlFlight {
                 v["dxNoWorkSleepSec"]+=dt;
                 v["dxSleepSec"]=v.GetValueOrDefault("dxSleepSec")+dt;
                 v[off?"dxProtectSleepSec":budget.Remaining>0?"dxBudgetSleepSec":"dxVerifierSleepSec"]+=dt;
+                if(!off&&budget.Remaining>0)
+                    v["dxBudgetOvershootSec"]=v.GetValueOrDefault("dxBudgetOvershootSec")+Math.Max(0,dt-budget.Remaining);
                 if(duty==1)v["dxFullSleepSec"]+=dt;
             }
         }

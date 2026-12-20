@@ -104,7 +104,7 @@ static class Beta111Tests {
                 test=="gl"?83:86,driver:test=="driver",retry:test=="retry",
                 hotspot:test=="hotspot"?limits.Hotspot-11:null);
             if(test is "dx" or "gl"){
-                Expect(.88);
+                Expect(.95);
                 if(!g.Rebound||!g.Tapering||!g.Cooling||g.Overlap||g.Extra)
                     throw new Exception("Unbounded return "+test);
                 Poll(12.610,87);

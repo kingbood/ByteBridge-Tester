@@ -303,7 +303,15 @@ internal sealed partial class Worker {
                     var engine=new GlFlight(frames,gl.Get,Preview,dx.PreviewSize);
                     var glSample=Read();
                     RenderControl.CheckStart(r.Plan.SelectedMode,glSample,limits.Core,limits);
-                    Engine(limits).Sustained(frames,Read,engine.Pump,engine.Warmup);
+                    // This pass never opens the DirectX stream. Request the
+                    // same timer precision for short waits, even in GL-only runs.
+                    bool fineTimer=OperatingSystem.IsWindows()&&DirectXStress.timeBeginPeriod(1)==0;
+                    try{
+                        r.Results["glOneMsTimer"]=fineTimer?1:0;
+                        Engine(limits).Sustained(frames,Read,engine.Pump,engine.Warmup);
+                    }finally{
+                        if(fineTimer)DirectXStress.timeEndPeriod(1);
+                    }
                 }else if(r.Plan.Seconds==120){
                     dx.UseRenderReport(frames);
                     Engine(limits).Sustained(frames,ReadSensors,dx.Pump,dx.Warmup,

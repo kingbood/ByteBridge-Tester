@@ -5,6 +5,9 @@ namespace ByteBridge;
 // per-source loss watchdog remains responsible for channels disappearing.
 public sealed class GpuCoreReadings(Report report) {
     internal Action? SuspendSubmissions {get;set;}
+    // Set only by a real, synchronous second poll. A repeated high,
+    // a changed channel or a slow read may not qualify.
+    internal bool ConfirmedEdgeFall {get;private set;}
     // A fan speed or PCIe query must not postpone a known thermal interlock.
     public void CheckBeforeTelemetry(GpuThermals limits,double? core,double? hot,double? memory){
         if(SuspendSubmissions==null)return;
@@ -38,8 +41,19 @@ public sealed class GpuCoreReadings(Report report) {
         }
         static double? Peak(double? a,double? b)=>a.HasValue&&b.HasValue?Math.Max(a.Value,b.Value):a??b;
         double spread=Range(c);
-        if(spread>4)SuspendSubmissions?.Invoke();
-        if(Consistent&&!limits.Resting&&spread is >4 and <10&&limits.Margin(s)>=16&&
+        // The first short taper sometimes catches the earlier (LHM)
+        // channel at the peak and the later (NVML) channel already falling.
+        // Freeze submissions before ONE fresh poll. Never lower a peak or
+        // apply this path to an actual (>4 degree) channel dispute.
+        var last=report.Samples.LastOrDefault();
+        bool edge=limits.ShortFlight&&limits.Tracked&&Consistent&&!limits.Resting&&
+            last is {Phase:"render",Dispatch:{Reason:"taper",Duty:>.94 and <.96},CoreSources:{BeforeRetry:null}}&&
+            last.Temp==s.Temp&&s.Temp==limits.RestC-2&&limits.Margin(s)>=12&&
+            spread is >=2 and <=4&&c.Wddm==null&&c.Lhm==s.Temp&&c.Nvml<c.Lhm&&
+            c.Nvml<last.CoreSources.Nvml&&s.Load is >=85 and <=100&&s.Mhz>=last.Mhz*.95&&
+            !(s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16);
+        if(spread>4||edge)SuspendSubmissions?.Invoke();
+        if(edge||Consistent&&!limits.Resting&&spread is >4 and <10&&limits.Margin(s)>=16&&
            s.Temp<limits.RestC-5&&s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000){
             limits.Check(s);
             var v=report.Results;
@@ -64,6 +78,17 @@ public sealed class GpuCoreReadings(Report report) {
                 c.Lhm>c.Nvml&&c.Wddm==null&&n.Lhm<=c.Lhm&&n.Nvml<=c.Nvml+1&&
                 Math.Abs(n.Lhm!.Value-c.Nvml!.Value)<=1&&c.Lhm-n.Nvml<=10&&
                 !(next.Hotspot>first.Hotspot||next.MemoryC>first.MemoryC);
+            if(edge){
+                // Even if the second reading is cooler, all safety checks
+                // see the higher value from each source over both polls.
+                Observe(n.Lhm,n.Nvml,n.Wddm);
+                ConfirmedEdgeFall=ms<=90&&falling&&Spread<=1&&next.Temp<first.Temp&&
+                    next.Mhz>=first.Mhz*.95&&next.Load is >=85 and <=100&&limits.Margin(next)>=12;
+                v["dxEdgeRetries"]=v.GetValueOrDefault("dxEdgeRetries")+1;
+                if(ConfirmedEdgeFall)v["dxEdgeConfirmed"]=v.GetValueOrDefault("dxEdgeConfirmed")+1;
+                return next with{Temp=Peak(first.Temp,next.Temp),Hotspot=Peak(first.Hotspot,next.Hotspot),
+                    MemoryC=Peak(first.MemoryC,next.MemoryC),CoreSources=n with{PrimaryC=current,BeforeRetry=c,RetryMs=Math.Round(ms,3)}};
+            }
             bool matched=ms<=150&&Range(n)<=2&&limits.Margin(next)>=16&&
                 (falling||(Math.Abs(current-chosen)<=4||caughtUp)&&Math.Abs(next.Temp!.Value-first.Temp!.Value)<=4);
             if(matched&&falling)v["dxAlignedFalling"]=v.GetValueOrDefault("dxAlignedFalling")+1;
@@ -86,6 +111,7 @@ public sealed class GpuCoreReadings(Report report) {
     // Agreement is a consistency check, never a source of a thermal rating.
     public bool Consistent=>agreeing>=3&&System.Numerics.BitOperations.PopCount((uint)changed)>=2;
     public void Observe(double? lhm,double? nvml,double? windows) {
+        ConfirmedEdgeFall=false;
         double min=double.PositiveInfinity,max=double.NegativeInfinity;
         int count=0;
         void Include(double? reading){

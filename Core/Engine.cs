@@ -176,8 +176,10 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     if(saturation){
                         string reason=gpuLimits!.Reconciling?"channels":gpuLimits.VerifyingRise?"spike":
                             current.GpuCooling?"cooldown":governor.Gap?"gap":governor.ClockDrop?"clock":
-                            limited?"driver":governor is SustainedGovernor {Tapering:true}?"taper":governor.PredictedHeat?"forecast":governor.RiseCut?"rise":
-                            governor.Watching?"watch":governor.Ripple?"ripple":governor.Holding?"hold":governor.Recovering?"recovery":
+                            limited?"driver":governor is SustainedGovernor {ContinuousReview:true}?"continuous":
+                            governor is SustainedGovernor {Balanced:true}?"balance":
+                            governor is SustainedGovernor {Tapering:true}?"taper":governor.PredictedHeat?"forecast":governor.RiseCut?"rise":
+                            governor is SustainedGovernor {GentleWatch:true}?"smooth":governor.Watching?"watch":governor.Ripple?"ripple":governor.Holding?"hold":governor.Recovering?"recovery":
                             gpuLimits.Margin(current)<=12?"reserve":governor.Duty>=1?"full":"ramp";
                         current=current with{Dispatch=new(current.GpuCooling?0:Math.Round(governor.Duty,4),
                             !current.GpuCooling&&governor.Overlap,reason)};
@@ -186,6 +188,12 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                             report.Results["dxTaperNow"]=sustained.Tapering?1:0;
                             Count("dxTaperSamples",sustained.Tapering);
                             Count("dxReboundChecks",sustained.Rebound);
+                            Count("dxContinuousReviews",sustained.ContinuousReview);
+                            if(phase=="render"){
+                                Count("dxSmoothSteps",sustained.Tapering||sustained.GentleWatch);
+                                Count("dxSafetyCutsBelow85",sustained.SafetyCut);
+                                Count("dxBalanceSamples",sustained.Balanced);
+                            }
                         }
                         report.Results["dxRecovering"]=governor.Recovering?1:0;
                         report.Results["dxDutyNow"]=current.GpuCooling?0:governor.Duty;
@@ -240,7 +248,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 }
                 if(report.Plan.Kind!="ram")report.Checkpoint?.Invoke(stamp,null);
                 bool quickPoll=saturation&&Graphics(phase)&&(gpuLimits!.FastCheck||gpuLimits.QuickRiseCheck||
-                    governor is SustainedGovernor {Tapering:true});
+                    governor is SustainedGovernor {FastPoll:true});
                 bool earlyPoll=saturation&&Graphics(phase)&&(governor!.Recheck||gpuLimits!.VerifyingRise||gpuLimits.Reconciling);
                 // Do not triple the sampling interval at the very moment
                 // the scheduler first grants full dispatch.
