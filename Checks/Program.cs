@@ -13,6 +13,7 @@ Beta116EvidenceTests.Run();
 Beta116QueueTests.Run();
 Beta117Tests.Run();
 Beta118Tests.Run();
+Beta119Tests.Run();
 Beta101Tests.Run();
 Beta102Tests.Run();
 Beta103Tests.Run();

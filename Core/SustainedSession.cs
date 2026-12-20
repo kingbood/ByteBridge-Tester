@@ -17,7 +17,9 @@ public sealed partial class Engine {
         var v=report.Results;
         var render=frames.Results;
         v["dxContinuous"]=v["dxIndependentMonitor"]=1;
-        v["dxGovernorVersion"]=18;
+        v["dxGovernorVersion"]=19;
+        var freshness=new GpuSensorWindow();
+        v["dxSensorWaitSec"]=v["dxSensorWaits"]=0;
         v["dxFullQueue"]=1;
         v["dxHotspotGuardC"]=gpuLimits.Hotspot-GpuThermals.Reserve;
         v["dxMemoryGuardC"]=gpuLimits.Memory-GpuThermals.Reserve;
@@ -74,7 +76,7 @@ public sealed partial class Engine {
             finally{Revoke();}
             var seconds=Stopwatch.GetElapsedTime(start).TotalSeconds;
             v["dxMonitorMaxMs"]=Math.Max(v.GetValueOrDefault("dxMonitorMaxMs"),seconds*1000);
-            if(seconds>=.65)throw new Stop("Слишком долгий опрос датчиков GPU.",protection:true);
+            if(seconds>=GpuSensorWindow.Timeout)throw new Stop("Слишком долгий опрос датчиков GPU.",protection:true);
             return sample;
         }
         string Stage(double t){
@@ -94,23 +96,29 @@ public sealed partial class Engine {
         publishGrant=(s,at)=>{
             CheckPump();
             bool warm=s.Phase=="gpuWarmup";
-            var expiry=Math.Min(at+.65,warm?GpuTiming.MaxWarmupSec:Deadline);
+            var expiry=Math.Min(at+GpuSensorWindow.Timeout,warm?GpuTiming.MaxWarmupSec:Deadline);
+            grantedAt=Active;
+            double? fastUntil=null;
             if(!warm){
                 if(!gpuLimits.FullQueueActive||s.GpuCooling||governor is not {Duty:1,Overlap:true})
                     throw new Stop("Не удалось подтвердить безопасное состояние GPU при полной подаче.",protection:true);
-                // No timed budget or automatic restart. A missing fresh
-                // reading expires the permit instead of allowing more work.
-                expiry=Math.Min(expiry,at+.20);
-            }
+                freshness.Validate(at,grantedAt,Deadline);
+                fastUntil=freshness.SubmitUntil;
+                expiry=freshness.StopAt;
+                v["dxMaxRefreshMs"]=Math.Max(v.GetValueOrDefault("dxMaxRefreshMs"),freshness.RefreshAge*1000);
+                if(freshness.WaitSeconds>0){
+                    v["dxSensorWaits"]++;
+                    v["dxSensorWaitSec"]+=freshness.WaitSeconds;
+                    // The poll timestamp precedes its completion. Do not
+                    // credit either interval adjacent to a delayed poll.
+                    report.Samples[^1]=s with{GpuTelemetryGap=true};
+                }
+            }else if(governor is UnpacedGovernor {FastPoll:true})
+                fastUntil=Math.Min(at+GpuSensorWindow.MaxAge,expiry);
             var duty=!warm?1:s.GpuCooling?0:Math.Min(governor!.Duty,GpuThermals.DutyCeiling(gpuLimits.Margin(s),true));
-            grantedAt=Active;
             cooling=governor!.Cooling;
             holdKey=!s.GpuCooling?null:s.Dispatch?.Reason switch{
                 "channels"=>"dxChannelHoldSec","spike"=>"dxSpikeHoldSec",_=>"dxOtherHoldSec"};
-            // Stop submissions if a rapid recheck is late. The independent
-            // sensor watchdog still owns the terminal timeout.
-            double? fastUntil=warm&&governor is UnpacedGovernor {FastPoll:true}
-                ? Math.Min(at+.20,expiry) : null;
             Volatile.Write(ref grant,new Permit(warm,duty,duty==1&&governor!.Overlap,
                 duty==1&&governor!.Extra,expiry,GpuTiming.Warmup(report),fastUntil));
         };
@@ -155,7 +163,10 @@ public sealed partial class Engine {
                     var now=Active;
                     if(now>=p.Expires){
                         if(!p.Warm&&now>=p.Origin+report.Plan.Seconds){Thread.Yield();continue;}
-                        throw new Stop("Нет свежей температуры GPU. Нагрузка снята.",protection:true);
+                        // A monitor refresh can replace a permit between
+                        // reading the reference and sampling the clock.
+                        if(!ReferenceEquals(Volatile.Read(ref grant),p))continue;
+                        throw new Stop("Нет свежей температуры GPU за 650 мс. Нагрузка снята.",protection:true);
                     }
                     // Retire pending comparisons even if the brief grant expired.
                     // Poll the empty queue as a protective wait, not full duty.

@@ -338,7 +338,7 @@ public sealed class GpuThermals {
         // the return. Require two preceding hot polls, including one at
         // least as high as the return, all within a short, controlled span.
         bool Confirmed(Sample x,int spread){
-            if(x.Phase!="render"||x.GpuCooling||x.CoreSources is not {BeforeRetry:null} c||
+            if(x.Phase!="render"||x.GpuCooling||x.GpuTelemetryGap||x.CoreSources is not {BeforeRetry:null} c||
                x.Load is not (>=0 and <=100)||x.Mhz is not (>0 and <=30000))return false;
             var mask=(c.Lhm.HasValue?1:0)|(c.Nvml.HasValue?2:0)|(c.Wddm.HasValue?4:0);
             if(CoreReadings is not {Channels:>=2} live||live.Mask!=mask)return false;

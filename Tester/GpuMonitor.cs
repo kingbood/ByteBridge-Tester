@@ -9,6 +9,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
     readonly ThrottleMonitor throttle=new(report);
     readonly DriverReasons driver=new(gpu);
     readonly HashSet<string> loadSources=[];
+    long lastDisplayPoll;
     public GpuLink? Link {get;init;}
     public GpuCoreReadings? CrossCheck {get;init;}
     public bool Dedicated {get;init;}
@@ -69,11 +70,18 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         Update("gpuUsedMiB",used);
         Update("gpuTotalMiB",total);
         GraphicsInfo.ObserveMemory(report,Dedicated,total,used);
-        Link?.Observe();
-        Update("gpuLimitW",ml.LimitWatts());
-        for(uint i=0;i<2;i++){
-            Update($"fan{i}Pct",ml.FanPct(i));
-            Update($"fan{i}Rpm",ThermalWatch.Metric(sensors.Where(x=>x.Index==i),SensorType.Fan,_=>true,30000));
+        // Avoid slow display-only driver calls on every safety poll.
+        // Temperatures, driver alarms, utilization, clocks and the VRAM
+        // availability check still run for every measurement.
+        if(Limits?.FullQueueActive!=true||lastDisplayPoll==0||
+           Stopwatch.GetElapsedTime(lastDisplayPoll).TotalSeconds>=1){
+            Link?.Observe();
+            Update("gpuLimitW",ml.LimitWatts());
+            for(uint i=0;i<2;i++){
+                Update($"fan{i}Pct",ml.FanPct(i));
+                Update($"fan{i}Rpm",ThermalWatch.Metric(sensors.Where(x=>x.Index==i),SensorType.Fan,_=>true,30000));
+            }
+            if(Limits?.FullQueueActive==true)lastDisplayPoll=Stopwatch.GetTimestamp();
         }
         var usage=ml.Utilization();
         var coreLoad=usage.Core??Measure(SensorType.Load,"GPU Core",100);

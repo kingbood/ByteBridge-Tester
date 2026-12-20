@@ -14,7 +14,7 @@ unsafe class Program {
     [DllImport(Lib)] static extern nint eglGetProcAddress(string name);
     // Optional real-time integration check. Run explicitly on a Mesa host.
     // 61% is a fake sensor, intentionally below target even at full dispatch.
-    static void Session(bool edge){
+    static void Session(bool edge,bool delay){
         var plan=new Plan("gpu",120){RenderWidth=1920,GpuMode=2,Flow99=true,Level=1,SingleApi="OpenGL"};
         var report=new Report(plan){GraphicsApi="OpenGL"};
         var frames=new Report(plan){GraphicsApi="OpenGL"};
@@ -23,11 +23,16 @@ unsafe class Program {
         var limits=new GpuThermals(report,GpuPlatform.Mobile,localSaturation:true);
         var channels=limits.CoreReadings=new GpuCoreReadings(report);
         var scene=new GlFlight(frames,eglGetProcAddress,_=>{},320);
-        int reads=0,polling=0,overlap=0,trip=0;
+        int reads=0,polling=0,overlap=0,trip=0,delays=0,holds=0;
+        bool resumed=false;
         Sample Observe(){
             Volatile.Write(ref polling,1);
-            Thread.Sleep(28);
             double elapsed=v.GetValueOrDefault("renderWallSec");
+            // First poll crosses the old permit deadline but is fresh on
+            // arrival. The second sample is stale even on arrival.
+            if(delay&&delays==0&&elapsed>=1.54){delays++;Thread.Sleep(155);}
+            else if(delay&&delays==1&&elapsed>=6){delays++;Thread.Sleep(250);}
+            else Thread.Sleep(28);
             int temp=55+(reads++%2),load=61,mhz=936;
             if(edge&&elapsed>0){
                 temp=Math.Min(88,56+(int)(elapsed*3));
@@ -46,15 +51,21 @@ unsafe class Program {
         }
         RenderTick Tick(double duty,bool parallel,int n,bool drain,bool extra){
             if(!drain&&Volatile.Read(ref polling)!=0)overlap++;
+            if(!drain&&duty==0&&delay){
+                if(parallel||extra||frames.CanSubmitGraphics?.Invoke()!=false)throw new Exception("Stale submission");
+                holds++;
+                return scene.Pump(duty,parallel,n,false,extra);
+            }
+            if(!drain&&holds>0&&duty==1)resumed=true;
             if(!drain&&(frames.SingleDraw||duty!=1||!parallel||!extra))
                 throw new Exception("Paced render in fixed session");
             return scene.Pump(duty,parallel,n,drain,extra);
         }
         new Engine(report,_=>{},()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
         report.Finish("diagnostic","Mesa test with simulated telemetry");
-        if(v["dxGovernorVersion"]!=18||v["dxFullQueue"]!=1||v["dxUnpacedSec"] is <118 or >120||
+        if(v["dxGovernorVersion"]!=19||v["dxFullQueue"]!=1||v["dxUnpacedSec"] is <118 or >120||
            v["dx99RequestedSec"]!=v["dxUnpacedSec"]||v["dxSafetyHeldSec"]!=0||v["dxSafetyLimitedSec"]!=0||
-           v["dxNoWorkSleepSec"]!=0||v["dxBudgetSleepSec"]!=0||v["dxDutyAvg"]!=1||
+           !delay&&v["dxNoWorkSleepSec"]!=0||v["dxBudgetSleepSec"]!=0||v["dxDutyAvg"]!=1||
            report.Samples.Any(x=>x.Phase=="render"&&x.Dispatch is not {Duty:1,Overlap:true,Reason:"full"}))
             throw new Exception("Unexpected pacing on fixed demand");
         if(edge){
@@ -64,7 +75,12 @@ unsafe class Program {
         }else if(v["dx95Sec"]!=0||v["dx99LongestSec"]!=0)
             throw new Exception("Demand counted as GPU utilization");
         double observed=v["dxObservedSec"];
-        if(observed!=120)throw new Exception($"Invalid load evidence duration {observed}");
+        if(delay){
+            if(delays!=2||holds==0||!resumed||v["dxSensorWaits"]<2||v["dxSensorWaitSec"]<=0||
+               observed>=120||observed<118||!report.Samples.Any(x=>x.GpuTelemetryGap))
+                throw new Exception("Missing freshness interlock or resume");
+            Console.WriteLine($"Delayed polls {delays}, waits {v["dxSensorWaitSec"]:F3} s, resume confirmed");
+        }else if(observed!=120)throw new Exception($"Invalid load evidence duration {observed}");
         Console.WriteLine($"100% dispatch for all {v["dxDutySamples"]} polls, {v.GetValueOrDefault("dxConfirmedReturns")} confirmed returns");
         if(v["dxErrors"]!=0||v["dxFrames"]<60||v["dxQueueDepth"]>2||
            v["dxPixels"]!=v["dxFrames"]*1920*1080||v["sceneFrames"]!=v["dxFrames"]*2||overlap==0)
@@ -78,7 +94,7 @@ unsafe class Program {
            eglChooseConfig(d,attrs,&cfg,1,&found)==0||found!=1)throw new Exception("No EGL context");
         nint context=eglCreateContext(d,cfg,0,null);
         if(context==0||eglMakeCurrent(d,0,0,context)==0)throw new Exception("No GL context");
-        if(args is ["--session"] or ["--edge"]){Session(args[0]=="--edge");return;}
+        if(args is ["--session"] or ["--edge"] or ["--delay"]){Session(args[0]=="--edge",args[0]=="--delay");return;}
         var r=new Report(new Plan("gpu",120){RenderWidth=640,GpuMode=2,Flow99=true,Level=1});
         foreach(string key in new[]{"dxNoWorkSleepSec","dxFullSleepSec","dxBudgetSleepSec","dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})r.Results[key]=0;
         int previews=0;

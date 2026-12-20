@@ -245,7 +245,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 // Do not triple the sampling interval at the very moment
                 // the scheduler first grants full dispatch.
                 bool rapid=saturation&&gpuLimits!.ShortFlight&&Graphics(phase)&&!governor!.Ready;
-                next=publishGrant!=null ? sampleAt+(quickPoll ? .09 : earlyPoll ? .16 : .25)
+                next=publishGrant!=null ? sampleAt+(gpuLimits!.FullQueueActive ? GpuSensorWindow.PollPeriod : quickPoll ? .09 : earlyPoll ? .16 : .25)
                      : stamp+(quickPoll ? .09 : rapid ? .18 : earlyPoll ? .25 : .75);
                 last=current;
                 if(stamp>=Deadline){

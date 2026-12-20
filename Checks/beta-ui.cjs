@@ -98,6 +98,9 @@ const assert=require('node:assert/strict')
  assert.match(grants,/OpenGL[\s\S]*Подача без ограничений 90 с[\s\S]*Защита · снижение 24 с · пауза 6 с[\s\S]*Ожидание с пустой очередью 9 с \(7,50%\)/)
  assert.doesNotMatch(grants,/Паузы тестера|все 2 минуты/)
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'results exceed viewport')
+ await msg({type:'done',report:{...first,results:{...continuous,dxGovernorVersion:19,dxFullQueue:1,
+  dxSensorWaits:1,dxSensorWaitSec:.025,dxObservedSec:119.8}}})
+ assert.match(await p.innerText('#values'),/Ожидание свежих данных GPU · 25 мс/)
  const stopped='Резкий скачок температуры ядра GPU с 75 до 88 °C. Нагрузка снята.'
  await msg({type:'done',report:{...first,state:'incomplete',severity:'critical',reason:stopped,
   results:{...continuous,dxGovernorVersion:18,renderWallSec:31.79,dxObservedSec:31.53,dxUnpacedSec:29.91,

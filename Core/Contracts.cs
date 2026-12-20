@@ -97,6 +97,8 @@ public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspo
     public CoreChannels? CoreSources {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public GpuDispatch? Dispatch {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GpuTelemetryGap {get;init;}
 }
 public record GpuDispatch(double Duty,bool Overlap,string Reason);
 public record CoreChannels(double? Lhm,double? Nvml,double? Wddm){

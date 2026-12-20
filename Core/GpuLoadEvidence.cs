@@ -128,7 +128,7 @@ public static class GpuLoadEvidence {
             long now=(long)Math.Round(sample.Sec*1000,MidpointRounding.AwayFromZero);
             bool rewind=now<latest;
             latest=Math.Max(latest,now);
-            if(rewind||sample.GpuCooling||sample.Phase!="render"||sample.Load is not (>=0 and <=100)) {
+            if(rewind||sample.GpuCooling||sample.GpuTelemetryGap||sample.Phase!="render"||sample.Load is not (>=0 and <=100)) {
                 previous=-1;streak=run=maxLoadRun=0;
                 continue;
             }

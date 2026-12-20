@@ -138,7 +138,7 @@ function receive(m){
    const paused=100*x.dxNoWorkSleepSec/x.renderWallSec
    // Permission durations and time spent waiting with no outstanding work
    // may overlap. Never add either to the measured load or to each other.
-   const continuous=[17,18].includes(x.dxGovernorVersion)
+   const continuous=[17,18,19].includes(x.dxGovernorVersion)
    const grants=continuous
     ? '\nПодача без ограничений '+seconds(x.dxUnpacedSec)+
       '\nЗащита · снижение '+seconds(x.dxSafetyLimitedSec)+' · пауза '+seconds(x.dxSafetyHeldSec)
@@ -152,6 +152,7 @@ function receive(m){
     (target95&&x.dxObservedSec!==120?'\nС данными о загрузке '+seconds(x.dxObservedSec)+' из 120 с':'')+
     '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors)+
     grants+waits+
+    (x.dxSensorWaits>0?'\nОжидание свежих данных GPU · '+Math.ceil(x.dxSensorWaitSec*1000)+' мс. Непрерывная серия прервана.':'')+
     (Number.isFinite(x.cooldownIdleDeltaC)?'\nДо прогрева · DirectX '+display(x.cooldownReferenceC)+' °C · OpenGL '+display(x.idleC)+' °C'+
       (x.cooldownMismatch?' · условия старта различались':''):'')
   }
