@@ -16,7 +16,7 @@ public sealed partial class Engine {
         bool drained=false,measuring=false;
         string Stage(double t) {
             if(!drained) {
-                if(t>=GpuTiming.MaxWarmupSec)throw new Stop("Не удалось завершить прогрев DirectX 11.",protection:true);
+                if(t>=GpuTiming.MaxWarmupSec)throw new Stop("Не удалось завершить прогрев GPU.",protection:true);
                 v["dxWarmupSec"]=Math.Round(t,2);
                 return "gpuWarmup";
             }
@@ -35,14 +35,14 @@ public sealed partial class Engine {
                 throw new Stop("Счётчик сверенных кадров не совпал.");
             if(tick.Verified){
                 control.PairCompleted(tick.PairSeconds);
-                GpuLoadEvidence.RecordPair(report,Active-GpuTiming.Warmup(report),600);
+                GpuLoadEvidence.RecordPair(report,Active-GpuTiming.Warmup(report),report.Plan.Seconds);
             }
             return tick;
         }
         bool draining=false;
         Run(read,gpuLimits.Core,Stage,t=>{
             if(!measuring){
-                draining|=t>=58.5||t>=30&&governor!.Ready;
+                draining|=report.Plan.Seconds==120 ? t>=15||t>=10&&governor!.Ready : t>=58.5||t>=30&&governor!.Ready;
                 drained=warmup(renderDuty,draining,canDrawLoad,canOverlap&&gpuLimits.Tracked)&&draining;
                 return null;
             }
@@ -52,7 +52,7 @@ public sealed partial class Engine {
         // No new draws. Keep the queue bounded while checking the final pairs.
         var timer=Stopwatch.StartNew();
         while(!Tick(true).Empty){
-            if(timer.Elapsed.TotalSeconds>=1.5)throw new Stop("Очередь DirectX 11 не завершилась.",protection:true);
+            if(timer.Elapsed.TotalSeconds>=1.5)throw new Stop("Очередь GPU не завершилась.",protection:true);
         }
         checkPower();
         var last=read();
@@ -65,15 +65,15 @@ public sealed partial class Engine {
         var frames=v.GetValueOrDefault("dxFrames");
         v["renderSec"]=Math.Round(report.Elapsed-GpuTiming.Warmup(report),3);
         if(!measuring||!GpuTiming.Complete(report))
-            throw new Stop("Не удалось завершить 10 минут измерений DirectX 11.");
+            throw new Stop($"Не удалось завершить замер {report.GraphicsApi??"DirectX 11"} за {report.Plan.Seconds} с.");
         if(frames<60||
            v.GetValueOrDefault("dxErrors",-1)!=0||v.GetValueOrDefault("dxPixels")!=frames*report.Plan.Width*report.Plan.Height)
-            throw new Stop("Недостаточно данных для подтверждения сверки кадров DirectX 11.");
+            throw new Stop("Недостаточно данных для подтверждения сверки кадров.");
         v["dxPairsVerified"]=1;
         if(gpuLimits.Resting){
             v["dxFinishedOnHold"]=1;
             var cause=gpuLimits.Reconciling?"сверки датчиков":gpuLimits.VerifyingRise?"перепроверки скачка температуры":"охлаждения";
-            throw new Stop($"10 минут истекли во время {cause}. Сверено пар кадров без ошибок — {frames:0}. Непрерывная нагрузка 99–100% не подтверждена.");
+            throw new Stop($"{report.Plan.Seconds} с истекли во время {cause}. Сверено пар кадров без ошибок — {frames:0}. Непрерывная нагрузка 99–100% не подтверждена.");
         }
     }
 }

@@ -5,6 +5,24 @@ static class DxOnlyTests {
         if(!plan.Valid()||!plan.DxOnly||(plan with{Flow99=false}).Valid()||
            (plan with{Write=true}).Valid()||(plan with{RenderWidth=640}).Valid())
             throw new Exception("Invalid DX11 scope");
+        var shortPlan=plan with{Seconds=120};
+        if(!shortPlan.Valid()||!shortPlan.DxOnly||(shortPlan with{Seconds=121}).Valid())throw new Exception("Short plan");
+        var first=new Report(shortPlan){GraphicsApi="DirectX 11"};
+        var second=new Report(shortPlan){GraphicsApi="OpenGL"};
+        first.OpenGl=second;
+        foreach(var pass in new[]{first,second}){
+            pass.Results["dxFlow99"]=1;
+            pass.Results["dxWarmupSec"]=15;
+            for(int i=0;i<=135;i++)pass.Samples.Add(new(i,i<15?"gpuWarmup":"render",64,Load:99,Mhz:738));
+            pass.Elapsed=135;
+            if(!GpuTiming.Complete(pass)||!GpuLoadEvidence.ProfileReached(pass)||pass.Results["dx99LongestSec"]!=120)
+                throw new Exception("Short measurement window");
+        }
+        second.Samples[75]=second.Samples[75] with{GpuCooling=true};
+        if(GpuLoadEvidence.ProfileReached(second)||second.Results["dx99LongestSec"]!=59||first.Results["dx99LongestSec"]!=120)
+            throw new Exception("Independent cooling gaps");
+        var json=System.Text.Json.JsonSerializer.SerializeToElement(first,System.Text.Json.JsonSerializerOptions.Web);
+        if(json.GetProperty("openGl").GetProperty("graphicsApi").GetString()!="OpenGL")throw new Exception("Dual report");
         var r=new Report(plan);
         r.Results["dxFlow99"]=1;
         r.Results["dxWarmupSec"]=45;

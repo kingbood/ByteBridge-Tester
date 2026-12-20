@@ -43,7 +43,7 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     [System.Text.Json.Serialization.JsonIgnore] public int SelectedMode=>GpuMode==0?1:GpuMode;
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Flow99 {get;init;}
-    [System.Text.Json.Serialization.JsonIgnore] public bool DxOnly=>Flow99&&Kind=="gpu"&&Level==1&&Seconds==600;
+    [System.Text.Json.Serialization.JsonIgnore] public bool DxOnly=>Flow99&&Kind=="gpu"&&Level==1&&Seconds is 120 or 600;
     public bool Valid() {
         if(DxOnly)return !Combined&&!Write&&!Extended&&!Scenario&&!DxProbe&&!LocalSensors&&CpuProfile==null&&CpuThreads==0&&GpuMode is >=1 and <=3&&SelectableRenderWidths.Contains(RenderWidth);
         if(Flow99&&(Kind!="gpu"||Level!=1||Seconds!=1200))return false;
@@ -107,6 +107,8 @@ public class Report(Plan plan) {
     public const string CurrentVersion="0.8.0";
     public string Version {get;}=CurrentVersion;
     public Plan Plan {get;private set;}=plan;
+    public Report? OpenGl {get;set;}
+    public string? GraphicsApi {get;set;}
     public void SelectGpuLoad(int mode) {
         if(Plan.Kind!="gpu" || Plan.DxProbe || Plan.Scenario || Plan.Combined || Resume!=null ||
            Samples.Count!=0 || mode is <1 or >3)throw new InvalidOperationException();
@@ -161,7 +163,7 @@ public class Report(Plan plan) {
                 if(!Plan.DxOnly&&Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
                 if(!Plan.DxOnly&&Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
                 if(Results.GetValueOrDefault("dxFrames")<(Plan.DxProbe?3:60)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0)
-                    Miss("Графическая нагрузка Direct3D 11 со сверкой кадров");
+                    Miss("Графическая нагрузка "+(GraphicsApi??"Direct3D 11")+" со сверкой кадров");
                 Miss("3DMark Time Spy и графические артефакты в играх");
                 Miss("Часы работы и процент деградации GPU");
             }

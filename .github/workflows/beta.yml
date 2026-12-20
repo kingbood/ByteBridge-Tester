@@ -76,7 +76,7 @@ jobs:
           git -C out/feed add beta.json objects
           git -C out/feed -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Beta $version from $GITHUB_SHA"
           git -C out/feed -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/beta-updates
-          gh release create "beta-dx11-v$version" --target "$GITHUB_SHA" --prerelease --latest=false --title "ByteBridge Tester Beta $version · DirectX 11" --notes-file Installer/release-notes.txt out/ByteBridge-Beta-win-x64.zip out/SHA256SUMS.txt
+          gh release create "beta-dx11-v$version" --target "$GITHUB_SHA" --prerelease --latest=false --title "ByteBridge Tester Beta $version · DirectX 11 + OpenGL" --notes-file Installer/release-notes.txt out/ByteBridge-Beta-win-x64.zip out/SHA256SUMS.txt
   upgrade:
     needs: publish
     runs-on: windows-2025
@@ -93,9 +93,9 @@ jobs:
       - name: Check startup and signed beta upgrade on Windows
         shell: pwsh
         run: |
-          # Exercise the actual shipped 1.0.3 client, including its original trust policy.
-          Invoke-WebRequest "https://github.com/kingbood/ByteBridge-Tester/releases/download/beta-dx11-v1.0.3/ByteBridge-Beta-win-x64.zip" -OutFile old.zip
-          if ((Get-FileHash old.zip -Algorithm SHA256).Hash -ne "80264c1bde4b40898ea52abbc036985bc81867a546c6c3aaaf9b056302be7891") {throw 'Unexpected beta archive'}
+          # Exercise the actual shipped 1.0.4 client, including its original trust policy.
+          Invoke-WebRequest "https://github.com/kingbood/ByteBridge-Tester/releases/download/beta-dx11-v1.0.4/ByteBridge-Beta-win-x64.zip" -OutFile old.zip
+          if ((Get-FileHash old.zip -Algorithm SHA256).Hash -ne "1642eb626362ca3d9620430698b6d28cb06696e96015f0743c9f1b95d4eb55f2") {throw 'Unexpected beta archive'}
           Expand-Archive -Path old.zip -DestinationPath out
           Rename-Item out/ByteBridge-Beta old
           $expected = ([xml](Get-Content Tester/Tester.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText

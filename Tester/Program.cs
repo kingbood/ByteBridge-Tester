@@ -131,7 +131,7 @@ sealed partial class MainForm : Form {
     RunJournal? currentLog;
     public MainForm(Launch param) {
         launch=param;
-        Text="ByteBridge Tester Beta · DirectX 11";
+        Text="ByteBridge Tester Beta · DirectX 11 + OpenGL";
         using var iconData=typeof(MainForm).Assembly.GetManifestResourceStream("ByteBridge.BB.ico")!;
         Icon=new System.Drawing.Icon(iconData);
         StartPosition=FormStartPosition.CenterScreen;
@@ -295,7 +295,7 @@ sealed partial class MainForm : Form {
                 case "saveScenario" when LocalOnly&&!busy&&scenarioFile!=null:
                 case "save" when !busy&&saved.HasValue:
                     var export=m.GetProperty("action").GetString() switch {"saveBasic"=>basicPacket,"saveLaptop"=>laptopFile,"saveScenario"=>scenarioFile,_=>saved};
-                    using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-Beta-DX11-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
+                    using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-Beta-GPU-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
                         if(dialog.ShowDialog(this)==DialogResult.OK)
                             try { await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(export!.Value,new JsonSerializerOptions{WriteIndented=true})); }
                             catch(Exception error) when (error is IOException or UnauthorizedAccessException) {
@@ -362,6 +362,13 @@ sealed partial class MainForm : Form {
         using var journal=new RunJournal(Logs,plan);
         currentLog=journal;
         bool loading=false;
+        JsonElement? firstPass=null;
+        void SaveFirst(JsonElement first,string message){
+            var data=first.Deserialize<Dictionary<string,JsonElement>>(Wire.Opt)!;
+            data["openGl"]=JsonSerializer.SerializeToElement(new{graphicsApi="OpenGL",state="incomplete",reason=message},Wire.Opt);
+            saved=JsonSerializer.SerializeToElement(data,Wire.Opt);
+            Send(new{type="done",report=saved});
+        }
         var start=Stopwatch.StartNew();
         try {
             if(!p.Start()) throw new Stop("Не удалось открыть процесс диагностики.");
@@ -413,7 +420,11 @@ sealed partial class MainForm : Form {
                 string? line;
                 try {line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:loading?5:45));}
                 catch(TimeoutException) {throw new Stop(waiting?"Время выбора устройства истекло.":"Процесс перестал отвечать. Нагрузка остановлена.");}
-                if(worker==null) {if(!laptop&&!plan.Scenario)Send(new{type="cancelled"});return;}
+                if(worker==null) {
+                    if(firstPass.HasValue){SaveFirst(firstPass.Value,"OpenGL остановлен пользователем.");}
+                    else if(!laptop&&!plan.Scenario)Send(new{type="cancelled"});
+                    return;
+                }
                 if(line==null||line.Length>8_000_000) throw new Stop("Диагностика прервалась без отчёта.");
                 using var packet=JsonDocument.Parse(line);
                 var message=packet.RootElement;
@@ -434,6 +445,16 @@ sealed partial class MainForm : Form {
                     if(worker!=p)return;
                     p.StandardInput.WriteLine("ready");
                     continue;
+                }
+                if(type=="nextApi"&&plan.DxOnly&&plan.Seconds==120){
+                    firstPass=message.GetProperty("report").Clone();
+                    loading=false;
+                    Send(new{type="nextApi"});
+                    continue;
+                }
+                if(type=="cooldown"&&firstPass.HasValue){
+                    GpuThermals.CheckSupervisor(message.GetProperty("temp").GetDouble());
+                    Send(message);continue;
                 }
                 journal.Observe(message);
                 if(type=="pick") waiting=true;
@@ -477,6 +498,11 @@ sealed partial class MainForm : Form {
             bool interrupted=worker!=null && loading && !IsDisposed && saved==null;
             StopWorker();
             string reason=error is Stop?error.Message:"Сбой процесса диагностики.";
+            if(firstPass.HasValue){
+                journal.Interrupt(reason,code);
+                SaveFirst(firstPass.Value,reason);
+                return;
+            }
             var partial=interrupted?journal.Recover(reason,code):null;
             journal.Interrupt(reason,code);
             if(partial==null)throw;

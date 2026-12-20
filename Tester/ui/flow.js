@@ -184,7 +184,7 @@ window.FlowHUD=(()=>{
   if(v.dxFlightVersion===1)depth()
   el('flowBrand').textContent=v.dxFlightVersion===1?'ByteBridge / Flight':v.dxFlowVersion===1?'ByteBridge / Flow':'ByteBridge / GPU'
   el('flowModel').textContent=name||'Видеокарта'
-  el('flowMode').textContent='DirectX 11 · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель 99–100%':'')
+  el('flowMode').textContent=(v.glEngine?'OpenGL':'DirectX 11')+' · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель 99–100%':'')
   chart()
   el('flowStats').innerHTML=
    stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,v.stopC))+
@@ -198,7 +198,7 @@ window.FlowHUD=(()=>{
    (warm?'':stat('Мин / ср / макс',[v.sceneMin,v.sceneAvg,v.sceneMax].map(x=>unit(x)).join(' / '))+
    stat('Кадры / пары',unit(v.sceneFrames)+' / '+unit(v.dxFrames))+stat('Время кадра',unit(v.sceneMs,' мс')))+
    '<small>°C / порог остановки · — нет данных'+(warm?'':'<br>FPS с учётом сверки и пауз')+'</small>'
-  el('flowKind').textContent=laptop?'Проверка ноутбука':'Проверка GPU'
+  el('flowKind').textContent=laptop?'Проверка ноутбука':v.glEngine?'02 / OpenGL':'01 / DirectX 11'
   el('flowPhase').textContent=warm?'Подбор нагрузки':'Стресс-тест 3D'
   const steps=el(laptop?'nbSteps':'steps')
   el('flowSteps').replaceChildren(...Array.from(steps.children,node=>{

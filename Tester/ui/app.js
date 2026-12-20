@@ -5,6 +5,7 @@ const display=x=>Number.isFinite(x)?x.toLocaleString('ru-RU',{maximumFractionDig
 const time=x=>[Math.floor(x/60),Math.floor(x%60)].map(n=>String(n).padStart(2,'0')).join(':')
 const text=(id,value)=>{$(id).textContent=value}
 const canvas=$('dxLive')
+let api='DirectX 11'
 let generation=0,busy=false,initialized=false,phase='',width=1920
 function sky(){
  const dark=document.documentElement.classList.contains('dark')
@@ -33,11 +34,12 @@ $('back').onclick=()=>$('consent').close()
 $('go').onclick=()=>{
  $('consent').close()
  if(!initialized||busy)return
- width=+$('size').value;generation++;busy=true;lock(true)
+ api='DirectX 11';width=+$('size').value;generation++;busy=true;lock(true)
  $('stop').hidden=false;$('start').hidden=$('save').hidden=true
- $('meter').value=0;text('values','');text('percent','');text('sceneInfo','10:00 + прогрев')
+ $('meter').hidden=$('steps').hidden=false
+ $('meter').value=0;text('values','');text('percent','');text('sceneInfo','1/2 · DirectX 11 · 02:00')
  text('status','Определяем видеокарту и проверяем датчики…')
- send('start',{plan:{kind:'gpu',seconds:600,level:1,flow99:true,gpuMode:1,renderWidth:width},flowConsent:true,consent:true,share:false})
+ send('start',{plan:{kind:'gpu',seconds:120,level:1,flow99:true,gpuMode:1,renderWidth:width},flowConsent:true,consent:true,share:false})
 }
 $('save').onclick=()=>send('save')
 $('stop').onclick=cancel
@@ -74,31 +76,45 @@ function receive(m){
    return button
   }));break
  case 'identified':text('model',m.model);break
+ case 'nextApi':
+  api='OpenGL';phase='';generation++
+  FlowHUD.clear(canvas);canvas.hidden=true;$('cover').hidden=false
+  $('meter').value=0;text('sceneInfo','2/2 · OpenGL · 02:00');text('percent','')
+  text('status','DirectX 11 завершён. Подготовка OpenGL…');text('values','');break
+ case 'cooldown':
+  text('status','Охлаждение перед OpenGL · '+display(m.temp)+' °C')
+  text('values','Прошло '+time(m.sec)+' · ожидание до 1 минуты');break
  case 'preview':return preview(m.png)
  case 'flowClose':FlowHUD.nativeExit();break
  case 'sample':{
   const s=m.sample,v=m.counters||{}
   if(!busy||!['render','gpuWarmup'].includes(s.phase))break
   phase=s.phase
-  const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(600,Math.max(0,s.sec-(v.dxWarmupSec||0)))
-  $('meter').value=elapsed;text('percent',Math.floor(elapsed/6)+'%')
-  text('sceneInfo',warm?'Прогрев · '+time(s.sec):time(elapsed)+' / 10:00')
-  text('status',v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':'Стресс-тест DirectX 11')
+  const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(120,Math.max(0,s.sec-(v.dxWarmupSec||0)))
+  $('meter').value=elapsed;text('percent',Math.floor(elapsed*100/120)+'%')
+  text('sceneInfo',(api==='OpenGL'?'2/2 · ':'1/2 · ')+api+' · '+(warm?'Прогрев '+time(s.sec):time(elapsed)+' / 02:00'))
+  text('status',v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':'Стресс-тест '+api)
   text('values','GPU '+display(s.load)+'% · '+display(s.temp)+' °C · '+display(v.sceneFps)+' FPS')
   FlowHUD.sample(canvas,s,v,width,$('model').textContent);break
  }
  case 'done':{
   reset();$('save').hidden=false
-  const r=m.report,x=r.results||{},ok=r.state==='diagnostic'&&!x.gpuResting&&x.dx99LongestSec===600&&x.dxObservedSec===600&&x.dxErrors===0
-  text('status',x.dxFinishedOnHold&&r.reason?r.reason:r.state==='diagnostic'?(ok?'99–100% удерживались все 10 минут по замерам.':'10 минут подряд при 99–100% не подтверждены.'):r.reason)
-  text('values','Средняя загрузка '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%\n99–100% подряд · '+time(x.dx99LongestSec||0)+' из 10:00\nСверено пар · '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors))
-  if(x.renderWallSec>0&&Number.isFinite(x.dxNoWorkSleepSec)){
-   const share=100*x.dxNoWorkSleepSec/x.renderWallSec
-   const percent=share>0&&share<.01?'<0,01':share.toFixed(2).replace('.',',')
-   $('values').textContent+='\nПаузы с пустой очередью · '+percent+'%'+
-    '\nРегулятор · '+display(x.dxBudgetSleepSec)+' с · защита · '+display(x.dxProtectSleepSec)+' с'+
-    '\nОжидание сверки · '+display(x.dxVerifierSleepSec)+' с'
+  const first=m.report,second=first.openGl
+  text('sceneInfo','Итоги проверки');text('percent','')
+  $('meter').hidden=$('steps').hidden=true
+  const summary=(name,r)=>{
+   const x=r.results||{}
+   const complete=r.severity!=='critical'&&r.state==='diagnostic'&&x.dxPairsVerified===1&&x.dxErrors===0&&(x.renderSec??x.renderWallSec)>=120
+   const goal=complete&&x.dx99LongestSec===120&&x.dxObservedSec===120&&!x.gpuResting
+   const status=goal?'99–100% все 2 минуты':complete?'2 минуты при 99–100% не подтверждены':r.severity==='critical'&&r.state==='diagnostic'?'Зафиксировано системное событие. Проверьте отчёт.':r.reason||'Не завершено'
+   if(!x.renderWallSec)return name+' · '+status
+   const paused=100*x.dxNoWorkSleepSec/x.renderWallSec
+   return name+' · '+status+'\nСредняя '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'% · 99–100% подряд '+time(x.dx99LongestSec||0)+
+    '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors)+
+    (Number.isFinite(paused)?'\nПаузы '+paused.toFixed(2).replace('.',',')+'% · регулятор '+display(x.dxBudgetSleepSec)+' с · защита '+display(x.dxProtectSleepSec)+' с':'')
   }
+  text('status',second?.state==='diagnostic'?'Оба замера завершены':second?'OpenGL не завершён':'Второй замер не выполнен')
+  text('values',summary('DirectX 11',first)+'\n\n'+(second?summary('OpenGL',second):m.secondError||'OpenGL не запущен.'))
   break
  }
  case 'cancelled':reset();text('status','Проверка отменена');break

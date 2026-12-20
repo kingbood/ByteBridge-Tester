@@ -40,7 +40,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         previous=frame; window=now;
     }
 
-    public DirectXStress(Report report,uint vendor,int? bus,string? pci,long? luid=null) {
+    public DirectXStress(Report report,uint vendor,int? bus,string? pci,long? luid=null,bool telemetryOnly=false) {
         this.report=report;
         Width=report.Plan.Width;Height=report.Plan.Height;
         try {
@@ -52,6 +52,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
                 device=d; ctx=c;
                 Check(hr,"Создание устройства FL 11.0");
             } finally { Release(adapter); }
+            if(telemetryOnly)return;
             Prepare();
             report.Field("Direct3D",$"11 · FL 11.0 · 3D-тор · {Width} × {Height} · двойной рендер вне экрана");
             report.Field("Версия тестера",typeof(DirectXStress).Assembly.GetName().Version?.ToString(3));

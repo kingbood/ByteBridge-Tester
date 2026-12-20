@@ -63,13 +63,14 @@ internal sealed partial class Worker(Report r) {
         try { if(!single.WaitOne(0)) throw new Stop("Другая проверка уже идёт."); }
         catch(AbandonedMutexException) { }
         catch(Stop e) {Send(new{type="problem",reason=e.Message});return;}
-        var report=new Report(plan);
+        var report=new Report(plan){GraphicsApi="DirectX 11"};
+        string? selected=null;
         try {
             var w=new Worker(report){slot=scope,restoring=resume,online=online};
             if(plan.Kind!="mb") Power();
             w.Phase("detect");
             switch(plan.Kind) {
-                case "gpu":w.Gpu(probe,pin,preflight,paired,automatic,cycle);if(probe)return;break;
+                case "gpu":w.Gpu(probe,pin,preflight,paired,automatic,cycle);if(probe)return;selected=w.adapterKey;break;
                 case "cpu":w.Cpu();break;
                 case "ram":w.Ram();break;
                 case "ssd":case "hdd":w.Disk(probe,pin);if(probe)return;break;
@@ -90,6 +91,18 @@ internal sealed partial class Worker(Report r) {
         if(probe){Send(new{type="problem",reason=report.Reason});return;}
         if(scope!=null&&(!resume||report.Resume!=null)&&((!cycle&&!online&&report.State=="completed")||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
             ProgressStore.Clear(scope);
+        if(plan.Seconds==120&&report.State=="diagnostic"&&report.Severity=="ok"&&selected!=null){
+            Send(new{type="nextApi",report});
+            var second=new Report(plan){GraphicsApi="OpenGL"};
+            report.OpenGl=second;
+            try{
+                var glWorker=new Worker(second){previousIdle=report.Samples.FirstOrDefault()?.Temp};
+                glWorker.Gpu(false,selected,false,false,true,false);
+                SystemIncidents.Review(second);
+                second.Finish("diagnostic","Замер OpenGL завершён. Короткий тест без оценки.");
+            }catch(Stop e){second.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
+            catch(Exception e){second.Finish("incomplete","Ошибка OpenGL · "+e.GetType().Name);}
+        }
         Send(new{type="done",report});
     }
     static (long,long) Available() {

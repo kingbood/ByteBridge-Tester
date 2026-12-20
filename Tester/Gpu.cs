@@ -6,6 +6,8 @@ using LibreHardwareMonitor.Hardware.Gpu;
 
 namespace ByteBridge;
 internal sealed partial class Worker {
+    string? adapterKey;
+    double? previousIdle;
     void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle) {
         if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
@@ -13,6 +15,7 @@ internal sealed partial class Worker {
         var card=pin!=null?GpuSelection.Pinned(cards,pin):GpuSelection.Preferred(cards) ?? cards[Pick(cards.Select(v=>
             $"{v.Name} · {(GpuSelection.Integrated(v)?"встроенная графика":"GPU")} · {v.Bytes>>20} МиБ"+
             (v.Bus.HasValue?$" · PCI {v.Bus}":"")).ToArray())];
+        adapterKey=GpuSelection.Key(card);
         if(probe)GpuSelection.Pinned(cards,GpuSelection.Key(card));
         bool nv=card.Vendor==0x10de;
         bool amd=card.Vendor==0x1002;
@@ -104,7 +107,7 @@ internal sealed partial class Worker {
             }
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
-            using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid){Present=Preview,
+            using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid,telemetryOnly:r.GraphicsApi=="OpenGL"){Present=Preview,
                 PreviewSize=initial.TotalMiB>4608&&initial.AvailableMiB>1536&&r.Plan.Width>640?640:320};
             if(!pci.Success){
                 r.Field("PCI ID",dx.PciId);
@@ -130,7 +133,7 @@ internal sealed partial class Worker {
                 } else r.Miss("VRAM, МиБ");
             }
             bool saturation=(Slots.Flow99||r.Plan.Flow99)&&automatic&&!restoring&&!online&&!cycle&&
-                r.Plan is {Level:1,Seconds:600,Scenario:false,Combined:false,DxProbe:false};
+                r.Plan is {Level:1,Seconds:120 or 600,Scenario:false,Combined:false,DxProbe:false};
             var caps=DirectXStress.WindowsLimits(dx.Luid??card.Luid);
             var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:saturation);
             if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
@@ -237,6 +240,23 @@ internal sealed partial class Worker {
                     blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
                 return;
             }
+            if(r.GraphicsApi=="OpenGL"){
+                var cooling=System.Diagnostics.Stopwatch.StartNew();
+                int stable=0;
+                while(true){
+                    Power();
+                    var rest=Read();
+                    limits.Check(rest);
+                    if(rest.Temp==null)throw new Stop("Потерян датчик GPU.",protection:true);
+                    stable=rest.Temp<=Math.Min(previousIdle.GetValueOrDefault(55)+5,limits.RegulationC-16)
+                        &&limits.Margin(rest)>=16&&limits.CoreReadings!.Spread<=4?stable+1:0;
+                    Send(new{type="cooldown",rest.Temp,sec=cooling.Elapsed.TotalSeconds});
+                    if(cooling.Elapsed.TotalSeconds>=5&&stable>=3)break;
+                    if(cooling.Elapsed.TotalSeconds>=60)throw new Stop("Карта не остыла за минуту. OpenGL не запускался.",protection:true);
+                    Thread.Sleep(500);
+                }
+                r.Results["cooldownSec"]=cooling.Elapsed.TotalSeconds;
+            }
             var idle=Read();
             limits.Check(idle,true);
             if(automatic){
@@ -256,16 +276,23 @@ internal sealed partial class Worker {
                         throw new Stop("Для проверки 99–100% нужны выделенная видеокарта, частота, температура и загрузка GPU.",protection:true);
                     r.Results["dxFlow99"]=1;
                     r.Results["gpuEmergencyC"]=GpuThermals.EmergencyC;
-                    r.Field("Автоматическая нагрузка","Локальная диагностика · цель 99–100% на 600 с. При нагреве или ограничениях драйвера нагрузка снижается.");
+                    r.Field("Автоматическая нагрузка", $"Локальная диагностика · цель 99–100% на {r.Plan.Seconds} с. При нагреве или ограничениях драйвера нагрузка снижается.");
                     r.Field("Термозащита GPU",$"{r.Facts["Термозащита GPU"]} · остановка при {limits.Core} °C, аварийная отсечка {GpuThermals.EmergencyC} °C");
                 }
                 Send(new{type="gpuSelected",mode,flow99=saturation});
             }
             if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
             if(r.Plan.DxOnly&&saturation){
-                r.Field("Режим","ByteBridge Tester Beta · только DirectX 11 · без проверки VRAM и вычислений");
+                r.Field("Режим",$"ByteBridge Tester Beta · {r.GraphicsApi} · {r.Plan.Seconds} с · без проверки VRAM и вычислений");
                 r.Results["dxOnly"]=1;
-                Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup);
+                if(r.GraphicsApi=="OpenGL"){
+                    using var gl=new GlContext(card,r);
+                    var engine=new GlFlight(r,gl.Get,Preview,dx.PreviewSize);
+                    var glSample=Read();
+                    RenderControl.CheckStart(r.Plan.SelectedMode,glSample,limits.Core,limits);
+                    Engine(limits).DirectXOnly(Read,engine.Pump,engine.Warmup);
+                }else Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup);
+                encoding?.Wait(500);
                 return;
             }
             if(r.Plan.DxProbe){
