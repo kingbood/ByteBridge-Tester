@@ -93,6 +93,32 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             }
         }
     }
+    // Average only verified colours. The central square uses the entire
+    // target height so the projected outer fibres do not hit the old crop.
+    internal static void ExtractRing(byte* src,uint pitch,byte[] buffer,int width,int height) {
+        int size=buffer.Length==640*640*4?640:320;
+        if(width<height||height<1||pitch<width*4||buffer.Length!=size*size*4)throw new ArgumentException();
+        int taps=Math.Clamp((int)Math.Round((double)height/size),1,3);
+        Span<int> index=stackalloc int[size*taps];
+        for(int i=0;i<index.Length;i++)index[i]=(2*i+1)*height/(2*index.Length);
+        int start=(width-height)/2;
+        fixed(byte* bytes=buffer){
+            uint* dest=(uint*)bytes;
+            for(int y=0;y<size;y++)for(int x=0;x<size;x++){
+                uint count=0,r=0,g=0,b=0;
+                for(int j=0;j<taps;j++){
+                    uint* row=(uint*)(src+index[y*taps+j]*pitch)+start;
+                    for(int i=0;i<taps;i++){
+                        uint c=row[index[x*taps+i]];
+                        if((c&0x80000000u)==0)continue;
+                        count++;r+=c&255;g+=(c>>8)&255;b+=(c>>16)&255;
+                    }
+                }
+                *dest++=count==0?0:((count*255/(uint)(taps*taps))<<24)|((r/count)<<16)|((g/count)<<8)|(b/count);
+            }
+        }
+    }
+
     public double Step(int iterations){
         if(queue==null){
             frame=previous=checked((uint)report.Results.GetValueOrDefault("dxFrames"));
@@ -137,9 +163,11 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         !r.Plan.DxProbe&&!r.Plan.Combined&&
         (r.Resume==null||r.Resume.Values.GetValueOrDefault("dxFlowVersion")==1||
          r.Resume.Values.GetValueOrDefault("dxFrames")==0&&r.Resume.Values.GetValueOrDefault("dxWarmupSec")==0);
+    bool Ring=>report.Plan.DxOnly&&report.Plan.Seconds==120;
     void BindSurface(bool flow){
         ((delegate* unmanaged[Stdcall]<nint,nint,nint,uint,void>)Slot(ctx,11))(ctx,flow?flowVs:referenceVs,0,0);
         ((delegate* unmanaged[Stdcall]<nint,nint,nint,uint,void>)Slot(ctx,9))(ctx,flow?flowPs:referencePs,0,0);
+        ((delegate* unmanaged[Stdcall]<nint,uint,void>)Slot(ctx,24))(ctx,flow&&Ring?5u:4u);
         flowBound=flow;
     }
     uint SetScene(uint scene,int iterations,bool reference=false) {
@@ -150,8 +178,8 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             BindSurface(flow);
             if(flow){
                 report.Results["dxFlowVersion"]=1;
-                report.Field("Direct3D · стресс-тест",report.Plan.DxOnly?"ByteBridge Flow · полёт в пространстве":"ByteBridge Flow 1 · металлические нити и частицы");
-                if(report.Plan.DxOnly)report.Results["dxFlightVersion"]=1;
+                report.Field("Direct3D · стресс-тест",Ring?"ByteBridge Flow · 730 нитей":report.Plan.DxOnly?"ByteBridge Flow · полёт в пространстве":"ByteBridge Flow 1 · металлические нити и частицы");
+                if(report.Plan.DxOnly)report.Results["dxFlightVersion"]=Ring?2:1;
             }
         }
         uint* values=stackalloc uint[4]{scene,(uint)iterations,0,0};
@@ -159,8 +187,10 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         // Capture once, so both renders receive bit-identical constants.
         if(flow){
             if(!animationClock.IsRunning)animationClock.Start();
-            if(report.Plan.DxOnly)values[3]=FlightPose(animationClock.Elapsed.TotalSeconds);
-            values[2]=BitConverter.SingleToUInt32Bits((float)(animationClock.Elapsed.TotalSeconds%8*(Math.Tau/8)));
+            double now=animationClock.Elapsed.TotalSeconds;
+            float phase=(float)(now%8*(Math.Tau/8));
+            if(report.Plan.DxOnly)values[3]=Ring?RingScene.Pose(phase):FlightPose(now);
+            values[2]=BitConverter.SingleToUInt32Bits(phase);
         }
         // UpdateSubresource: one 16-byte constant buffer, identical for both renders.
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
@@ -249,7 +279,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         float* clear=stackalloc float[4]{0,0,0,0};
         ((delegate* unmanaged[Stdcall]<nint,nint,float*,void>)Slot(ctx,50))(ctx,color,clear);
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,float,byte,void>)Slot(ctx,53))(ctx,depth,1,1,0);
-        ((delegate* unmanaged[Stdcall]<nint,uint,uint,void>)Slot(ctx,13))(ctx,flowBound?FlowVertices:Vertices,0); // Draw
+        ((delegate* unmanaged[Stdcall]<nint,uint,uint,void>)Slot(ctx,13))(ctx,flowBound?(Ring?RingScene.Vertices:FlowVertices):Vertices,0); // Draw
         if(staging!=0)((delegate* unmanaged[Stdcall]<nint,nint,nint,void>)Slot(ctx,47))(ctx,staging,target); // CopyResource
     }
 
@@ -302,8 +332,21 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         referenceVs=Shader("VS","vs_5_0",12,Scene);
         referencePs=Shader("PS","ps_5_0",15,Scene);
         if(!report.Plan.DxProbe&&!report.Plan.Combined){
-            flowVs=Shader("VS","vs_5_0",12,FlowScene);
-            flowPs=Shader("PS","ps_5_0",15,FlowScene);
+            string material=Ring?RingScene.Source:FlowScene;
+            flowVs=Shader("VS","vs_5_0",12,material);
+            flowPs=Shader("PS","ps_5_0",15,material);
+            if(Ring){
+                var seeds=RingScene.Seeds();
+                nint table=0;
+                BufferDesc fibers=new(){ByteWidth=(uint)seeds.Length*4,BindFlags=4};
+                Check(((delegate* unmanaged[Stdcall]<nint,BufferDesc*,nint,nint*,int>)Slot(device,3))
+                    (device,&fibers,0,&table),"Параметры нитей Flow");
+                Keep(table);
+                fixed(float* ptr=seeds)
+                    ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
+                        (ctx,table,0,0,ptr,0,0);
+                ((delegate* unmanaged[Stdcall]<nint,uint,uint,nint*,void>)Slot(ctx,7))(ctx,1,1,&table);
+            }
         }
         BindSurface(false);
         ((delegate* unmanaged[Stdcall]<nint,uint,void>)Slot(ctx,24))(ctx,4); // TRIANGLELIST

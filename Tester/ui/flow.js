@@ -112,6 +112,48 @@ window.FlowHUD=(()=>{
    field.append(plane)
   }
  }
+ // The UI composites only the background motes. The ring itself
+ // always comes from a successfully compared pair of GPU renders.
+ const motes=document.createElement('canvas')
+ motes.width=960;motes.height=540
+ motes.id='ringMotes'
+ el('flowSky').after(motes)
+ const field=motes.getContext('2d')
+ let dust
+ function ringSky(){
+  if(!active||last?.v.dxFlightVersion!==2||!field||document.hidden)return
+  if(!dust){
+   // Same deterministic MT19937 sequence and drift as docs/ring/ring.cpp.
+   const state=new Uint32Array(624)
+   state[0]=8
+   for(let i=1;i<624;i++)state[i]=Math.imul(1812433253,state[i-1]^(state[i-1]>>>30))+i
+   let at=624
+   function next(){
+    if(at===624){
+     for(let i=0;i<624;i++){
+      const v=(state[i]&0x80000000)|(state[(i+1)%624]&0x7fffffff)
+      state[i]=state[(i+397)%624]^(v>>>1)^(v&1?0x9908b0df:0)
+     }
+     at=0
+    }
+    let y=state[at++]
+    y^=y>>>11;y^=(y<<7)&0x9d2c5680;y^=(y<<15)&0xefc60000;y^=y>>>18
+    return (y>>>0)/4294967296
+   }
+   dust=Array.from({length:2600},()=>[next(),(next()-.5)*(.24+.54*next()),(.35+next()**4*1.1)*960/1080])
+  }
+  const dark=document.documentElement.classList.contains('dark')
+  const t=(last.s.sec%8)/8
+  field.clearRect(0,0,960,540)
+  for(let i=0;i<dust.length;i++){
+   const [start,y,r]=dust[i],x=(start+t)%1
+   field.fillStyle=dark?'#8ec3f5':i%9?'#44474a':'#b17036'
+   field.globalAlpha=dark?.5+.3*Math.sin(t*4*Math.PI+i):.85
+   field.beginPath()
+   field.arc(x*960,(.5-.22*Math.sin((x-.5)*5.8)+y)*540,r,0,2*Math.PI)
+   field.fill()
+  }
+ }
  function sky(){
   window.hardwareParticleSky(el('flowSky'),document.documentElement.classList.contains('dark'))
   el('flowTheme').innerHTML=el('theme').innerHTML
@@ -129,6 +171,7 @@ window.FlowHUD=(()=>{
   document.querySelector('header').inert=true
   sky()
   refresh()
+  ringSky()
   el('flowExit').focus({preventScroll:true})
   send('flowFullscreen',{active:true})
  }
@@ -146,7 +189,7 @@ window.FlowHUD=(()=>{
   focus=null
  }
  expand.onclick=open
- el('flowTheme').onclick=()=>{el('theme').click();sky()}
+ el('flowTheme').onclick=()=>{el('theme').click();sky();ringSky()}
  el('flowExit').onclick=()=>exit()
  el('flowStop').onclick=()=>{
   const laptop=last.laptop
@@ -192,9 +235,10 @@ window.FlowHUD=(()=>{
   const fan=k=>[unit(v['fan'+k+'Pct'],'%'),unit(v['fan'+k+'Rpm']??(k===0?s.rpm:null),' об/мин')].filter(x=>x!=='—').join(' · ')||'—'
   const used=n(v.gpuUsedMiB)?unit(v.gpuUsedMiB)+(n(v.gpuTotalMiB)?' / '+unit(v.gpuTotalMiB):'')+' МиБ':'—'
   root.classList.toggle('flight',v.dxFlightVersion===1)
+  root.classList.toggle('ring',v.dxFlightVersion===2)
   root.classList.toggle('paused',!!v.gpuResting)
   if(v.dxFlightVersion===1)depth()
-  el('flowBrand').textContent=v.dxFlightVersion===1?'ByteBridge / Flight':v.dxFlowVersion===1?'ByteBridge / Flow':'ByteBridge / GPU'
+  el('flowBrand').textContent=v.dxFlightVersion===1?'ByteBridge / Flight':v.dxFlightVersion===2||v.dxFlowVersion===1?'ByteBridge / Flow':'ByteBridge / GPU'
   el('flowModel').textContent=name||'Видеокарта'
   el('flowMode').textContent=(v.glEngine?'OpenGL':'DirectX 11')+' · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель '+(v.dxTargetMin===95?'95':'99')+'–100%':'')+
    (v.dxFullQueue===1?' · Полная подача (эксперимент)':'')
@@ -213,7 +257,7 @@ window.FlowHUD=(()=>{
    '<small>°C / порог остановки · — нет данных'+(warm?'':'<br>FPS с учётом сверки и пауз')+'</small>'
   el('flowKind').textContent=laptop?'Проверка ноутбука':el('steps').childElementCount===1?
    (v.glEngine?'OpenGL':'DirectX 11'):(v.glEngine?'02 / OpenGL':'01 / DirectX 11')
-  el('flowPhase').textContent=warm?'Подбор нагрузки':'Стресс-тест 3D'
+  el('flowPhase').textContent=warm?(v.dxGovernorVersion===20?'Прогрев GPU':'Подбор нагрузки'):'Стресс-тест 3D'
   const steps=el(laptop?'nbSteps':'steps')
   el('flowSteps').replaceChildren(...Array.from(steps.children,node=>{
    const copy=node.cloneNode(true)
@@ -234,6 +278,7 @@ window.FlowHUD=(()=>{
    refresh()
   },
   frame(target){
+   if(canvas===target){ringSky();return}
    if(canvas||!last||last.laptop!==(target.id==='nbLive'))return
    canvas=target
    slot=document.createComment('Flow')

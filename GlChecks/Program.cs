@@ -104,6 +104,13 @@ unsafe class Program {
         var r=new Report(new Plan("gpu",120){RenderWidth=640,GpuMode=2,Flow99=true,Level=1});
         foreach(string key in new[]{"dxNoWorkSleepSec","dxFullSleepSec","dxBudgetSleepSec","dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})r.Results[key]=0;
         int previews=0;
+        if(args.Length>0&&args[0]=="--ring"){
+            int width=args.Length>2?int.Parse(args[2]):640;
+            if(width is not (640 or 1920 or 2560 or 3840))throw new ArgumentOutOfRangeException(nameof(width));
+            new GlFlight(new Report(r.Plan with{RenderWidth=width}),eglGetProcAddress,_=>{},width==640?320:640)
+                .CheckRing(args.ElementAtOrDefault(1));
+            return;
+        }
         var gl=new GlFlight(r,eglGetProcAddress,buf=>{
             if(buf.Length!=320*320*4||buf[3]!=0||!buf.Any(b=>b!=0))throw new Exception("Preview");
             previews++;

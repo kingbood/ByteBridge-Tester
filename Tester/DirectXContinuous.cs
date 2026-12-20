@@ -196,7 +196,11 @@ internal sealed unsafe partial class DirectXStress {
             RecordFailure(report,cpuPair.Scene,result.Result,pixelsA,pixelsB,EvidenceRoot);
         CheckDevice();
         if(Present!=null&&elapsed3D.Elapsed.TotalSeconds>=nextPreview) {
-            fixed(uint* p=pixelsA)Extract((byte*)p,(uint)Width*4,preview??=new byte[PreviewSize*PreviewSize*4],Width,Height);
+            preview??=new byte[PreviewSize*PreviewSize*4];
+            fixed(uint* p=pixelsA){
+                if(Ring)ExtractRing((byte*)p,(uint)Width*4,preview,Width,Height);
+                else Extract((byte*)p,(uint)Width*4,preview,Width,Height);
+            }
             Present(preview!);
             nextPreview=elapsed3D.Elapsed.TotalSeconds+1d/15;
         }

@@ -76,6 +76,13 @@ internal sealed unsafe partial class GlFlight {
         if(ok!=1)throw new Stop("Драйвер не связал шейдеры OpenGL.");
         UseProgram(program);
         uFrame=Location("frame");uPose=Location("pose");uPhase=Location("clockPhase");uWork=Location("workIterations");
+        // The only std140 block defaults to binding 0.
+        uint table;
+        var seeds=RingScene.Seeds();
+        GenBuffers(1,&table);
+        BindBuffer(0x8A11,table);
+        fixed(float* ptr=seeds)BufferData(0x8A11,seeds.Length*4,(nint)ptr,0x88E4);
+        BindBufferBase(0x8A11,0,table);
         fixed(uint* buf=pbo)GenBuffers(2,buf);
         foreach(uint name in pbo){
             BindBuffer(Pack,name);
@@ -83,18 +90,19 @@ internal sealed unsafe partial class GlFlight {
         }
         Check();
         foreach(string key in new[]{"dxFrames","dxPixels","dxErrors","dxStressDraws","sceneFrames"})r.Results[key]=0;
-        r.Results["dxFlightVersion"]=1;
+        r.Results["dxFlightVersion"]=2;
         r.Results["glEngine"]=1;
     }
     void Submit(double now,bool pair,int iterations){
-        var pose=DirectXStress.FlightPose(now);
+        float phase=(float)(now%8*Math.Tau/8);
+        var pose=RingScene.Pose(phase);
         Uniform1ui(uFrame,++id);
         Uniform1ui(uPose,pose);
-        Uniform1f(uPhase,(float)(now%8*Math.Tau/8));
+        Uniform1f(uPhase,phase);
         Uniform1ui(uWork,(uint)Math.Clamp(iterations,96,576));
         for(int i=0;i<(pair?2:1);i++){
             Clear(0x0100);
-            DrawArrays(4,0,3+(6144+12800+2400)*6);
+            DrawArrays(5,0,RingScene.Vertices);
             if(pair){
                 BindBuffer(Pack,pbo[i]);
                 ReadPixels(0,0,w,h,0x8D99,0x1401,0);
@@ -197,7 +205,7 @@ internal sealed unsafe partial class GlFlight {
                 if(!submitted&&full&&budget.CanSubmit(jobs.Count,true)&&clock.Elapsed.TotalSeconds-now<.05)
                     Issue(clock.Elapsed.TotalSeconds>=nextPair);
                 if(now-previousPreview>=.08){
-                    fixed(uint* a=left)DirectXStress.Extract((byte*)a,(uint)w*4,preview,w,h);
+                    fixed(uint* a=left)DirectXStress.ExtractRing((byte*)a,(uint)w*4,preview,w,h);
                     present(preview);
                     previousPreview=now;
                 }

@@ -117,3 +117,17 @@ html:not(.dark) #flightDepth canvas{filter:grayscale(1) brightness(.18)}
  100%{transform:scale(2.15) rotate(4deg);opacity:0}
 }
 @media(prefers-reduced-motion:reduce){.flight #flightDepth{display:none}}
+
+/* Flow reference. Keep the HUD and graph outside the preview square. */
+#ringMotes{display:none;pointer-events:none;position:absolute;inset:0;width:100%;height:100%}
+#flowScene.ring #ringMotes{display:block}
+#flowScene.ring #flowSky{display:none}
+#flowScene.ring{background:radial-gradient(ellipse 66vh 66vh at 48% 47%,#e0e2e3,#fbfbf9)}
+.dark #flowScene.ring{background:radial-gradient(ellipse 66vh 66vh at 48% 47%,#111922,#09090a)}
+#flowScene.ring #flowFrame #dxLive{width:min(60vw,100vh);height:100%;max-width:100%;object-fit:contain}
+@media(min-width:681px) and (max-width:1000px){
+ #flowScene.ring #flowFrame #dxLive{width:53vw}
+}
+@media(max-width:680px){
+ #flowScene.ring #flowFrame #dxLive{width:100%}
+}

@@ -36,7 +36,9 @@ internal sealed unsafe partial class GlFlight {
     delegate* unmanaged[Stdcall]<nint,uint,ulong,uint> ClientWaitSync;
     delegate* unmanaged[Stdcall]<nint,void> DeleteSync;
     delegate* unmanaged[Stdcall]<void> Flush;
+    delegate* unmanaged[Stdcall]<uint,uint,uint,void> BindBufferBase;
     void Bind(Func<string,nint> get){
+        BindBufferBase=(delegate* unmanaged[Stdcall]<uint,uint,uint,void>)get("glBindBufferBase");
         GetError=(delegate* unmanaged[Stdcall]<uint>)get("glGetError");
         GenVertexArrays=(delegate* unmanaged[Stdcall]<int,uint*,void>)get("glGenVertexArrays");
         BindVertexArray=(delegate* unmanaged[Stdcall]<uint,void>)get("glBindVertexArray");
