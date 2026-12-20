@@ -53,29 +53,50 @@ window.FlowHUD=(()=>{
  // sample. Keep history on Esc, but never join separate stages or tests.
  const history=[]
  let zero=0
- function record(s,laptop){
+ function record(s,laptop,warmup){
   if(!Number.isFinite(s.sec))return
   const prior=history.at(-1)
   if(!prior||last?.laptop!==laptop||s.phase!==prior.phase||s.sec<prior.sec){
    history.length=0
-   zero=s.sec
+   zero=s.phase==='render'&&Number.isFinite(warmup)?warmup:s.sec
   }else if(s.sec===prior.sec)history.pop()
   history.push({sec:s.sec,phase:s.phase,temp:s.temp,load:s.load})
-  while(history.length>512||history[0].sec<s.sec-120)history.shift()
+  // The ten-minute trace retains the extrema of each completed second.
+  // Never decimate the report, counters or latest reading.
+  const second=Math.floor(s.sec-zero)
+  if(prior&&history.length>1&&Math.floor(prior.sec-zero)<second){
+   const end=history.length-1
+   let start=end-1
+   while(start>0&&Math.floor(history[start-1].sec-zero)===second-1)start--
+   // Leave gaps visible if a sensor reading is missing within the second.
+   if(end-start>4&&history.slice(start,end).every(p=>Number.isFinite(p.temp)&&Number.isFinite(p.load))){
+    const keep=new Set([start,end-1])
+    for(const field of ['temp','load']){
+     let low=start,high=start
+     for(let i=start+1;i<end;i++){
+      if(history[i][field]<history[low][field])low=i
+      if(history[i][field]>history[high][field])high=i
+     }
+     keep.add(low);keep.add(high)
+    }
+    history.splice(start,end-start,...Array.from(keep).sort((a,b)=>a-b).map(i=>history[i]))
+   }
+  }
+  while(history.length>10000||history[0].sec<s.sec-el('meter').max-1)history.shift()
  }
  function chart(){
   if(!history.length)return
   const current=history.at(-1)
-  const span=current.phase==='gpuWarmup'?60:120
-  const start=Math.max(0,current.sec-zero-span)
+  const span=current.phase==='gpuWarmup'?60:el('meter').max
+  const start=current.phase==='gpuWarmup'?Math.max(0,current.sec-zero-span):0
   const axis=el('flowAxis').children
   for(let i=0;i<axis.length;i++)axis[i].textContent=time(start+i*span/4)
   function plot(field,id,label,suffix){
    let d='',prev=-Infinity
    const valid=y=>Number.isFinite(y)&&y>=0&&y<=(field==='load'?100:145)
    for(const p of history){
-    const t=p.sec-zero-start
-    if(t<0||!valid(p[field])){prev=-Infinity;continue}
+    if(!valid(p[field])){prev=-Infinity;continue}
+    const t=Math.min(span,Math.max(0,p.sec-zero-start))
     const x=(t*1000/span).toFixed(2),y=(100-Math.min(100,p[field])).toFixed(2)
     // An isolated sample is a dot. Skip intervals with missing readings.
     d+=(p.sec-prev<=2?'L':'M')+x+' '+y+(p.sec-prev<=2?'':'h0')
@@ -273,7 +294,7 @@ window.FlowHUD=(()=>{
   sample(target,s,v,width,name){
    if(s.phase!=='gpuWarmup'&&s.phase!=='render')return
    const laptop=target.id==='nbLive'
-   record(s,laptop)
+   record(s,laptop,v?.dxWarmupSec)
    last={s,v:v||{},laptop,width,name}
    refresh()
   },

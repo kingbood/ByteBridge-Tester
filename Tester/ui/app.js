@@ -5,13 +5,14 @@ const display=x=>Number.isFinite(x)?x.toLocaleString('ru-RU',{maximumFractionDig
 const time=x=>[Math.floor(x/60),Math.floor(x%60)].map(n=>String(n).padStart(2,'0')).join(':')
 const text=(id,value)=>{$(id).textContent=value}
 const canvas=$('dxLive')
+const duration=$('meter').max
 let api='DirectX 11',singleApi=''
 const passTitle=()=>singleApi||((api==='OpenGL'?'2/2 · ':'1/2 · ')+api)
 function configure(){
  const selected=$('apiChoice').value
  text('start',selected?'Запустить '+selected:'Запустить оба теста')
- text('runLength',selected?selected+' · 2 минуты':'Два замера по 2 минуты')
- if($('save').hidden)text('sceneInfo',selected?'02:00 + прогрев':'2 × 02:00 + прогрев')
+ text('runLength',selected?selected+' · 10 минут':'Два замера по 10 минут')
+ if($('save').hidden)text('sceneInfo',selected?'10:00 + прогрев':'2 × 10:00 + прогрев')
 }
 $('apiChoice').onchange=configure
 let generation=0,busy=false,initialized=false,phase='',width=1920
@@ -48,15 +49,15 @@ $('go').onclick=()=>{
  singleApi=$('apiChoice').value;api=singleApi||'DirectX 11'
  $('steps').replaceChildren(...(singleApi?[api]:['DirectX 11','OpenGL']).map((item,index)=>{
   const row=document.createElement('div')
-  row.textContent=(singleApi?'':'0'+(index+1)+'　')+item+' · 2 мин'
+  row.textContent=(singleApi?'':'0'+(index+1)+'　')+item+' · 10 мин'
   return row
  }))
  width=+$('size').value;generation++;busy=true;lock(true)
  $('stop').hidden=false;$('start').hidden=$('save').hidden=true
  $('meter').hidden=$('steps').hidden=false
- $('meter').value=0;text('values','');text('percent','');text('sceneInfo',passTitle()+' · 02:00')
+ $('meter').value=0;text('values','');text('percent','');text('sceneInfo',passTitle()+' · 10:00')
  text('status','Определяем видеокарту и проверяем датчики…')
- send('start',{plan:{kind:'gpu',seconds:120,level:1,flow99:true,gpuMode:1,renderWidth:width,...(singleApi?{singleApi}:{})},flowConsent:true,consent:true,share:false})
+ send('start',{plan:{kind:'gpu',seconds:duration,flowTenMinutes:true,level:1,flow99:true,gpuMode:1,renderWidth:width,...(singleApi?{singleApi}:{})},flowConsent:true,consent:true,share:false})
 }
 $('save').onclick=()=>send('save')
 $('stop').onclick=cancel
@@ -96,7 +97,7 @@ function receive(m){
  case 'nextApi':
   api='OpenGL';phase='';generation++
   FlowHUD.clear(canvas);canvas.hidden=true;$('cover').hidden=false
-  $('meter').value=0;text('sceneInfo','2/2 · OpenGL · 02:00');text('percent','')
+  $('meter').value=0;text('sceneInfo','2/2 · OpenGL · 10:00');text('percent','')
   text('status','DirectX 11 завершён. Подготовка OpenGL…');text('values','');break
  case 'memoryWait':
   text('status','Перед запуском OpenGL ждём освобождения памяти…')
@@ -116,9 +117,9 @@ function receive(m){
   const s=m.sample,v=m.counters||{}
   if(!busy||!['render','gpuWarmup'].includes(s.phase))break
   phase=s.phase
-  const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(120,Math.max(0,s.sec-(v.dxWarmupSec||0)))
-  $('meter').value=elapsed;text('percent',Math.floor(elapsed*100/120)+'%')
-  text('sceneInfo',passTitle()+' · '+(warm?'Прогрев '+time(s.sec):time(elapsed)+' / 02:00'))
+  const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(duration,Math.max(0,s.sec-(v.dxWarmupSec||0)))
+  $('meter').value=elapsed;text('percent',Math.floor(elapsed*100/duration)+'%')
+  text('sceneInfo',passTitle()+' · '+(warm?'Прогрев '+time(s.sec):time(elapsed)+' / 10:00'))
   text('status',FlowHUD.fullMeasurement(s,v)?FlowHUD.dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?(v.dxGovernorVersion===20?'Прогрев GPU':'Подбор нагрузки'):FlowHUD.dispatchStatus(s,v)||'Стресс-тест '+api)
   text('values','GPU '+display(s.load)+'% · '+display(s.temp)+' °C · '+display(v.sceneFps)+' FPS')
   FlowHUD.sample(canvas,s,v,width,$('model').textContent);break
@@ -130,14 +131,16 @@ function receive(m){
   $('meter').hidden=$('steps').hidden=true
   const summary=(name,r)=>{
    const x=r.results||{}
+   const total=r.plan?.seconds===120?120:duration
+   const label=total===120?'2 минуты':'10 минут'
    if(x.dxFullQueue===1)name+=' · Полная подача (эксперимент)'
    const target95=x.dxTargetMin===95||Number.isFinite(x.dx95Sec)||Number.isFinite(x.dx95LongestSec)
    const target=target95?'95–100%':'99–100%'
-   const complete=r.severity!=='critical'&&r.state==='diagnostic'&&x.dxPairsVerified===1&&x.dxErrors===0&&(r.errors??0)===0&&(x.renderSec??x.renderWallSec)>=120
-   const sustained=target95?x.dx95LongestSec===120&&x.dx95Sec===120:x.dx99LongestSec===120
-   const goal=complete&&sustained&&x.dxObservedSec===120&&!x.gpuResting&&!x.dxFinishedOnHold
-   const status=goal?target+' все 2 минуты':r.severity==='critical'&&r.state==='diagnostic'?'Зафиксировано системное событие. Проверьте отчёт.':r.state==='diagnostic'?'2 минуты при '+target+' не подтверждены':r.reason||'Не завершено'
-   if(!x.renderWallSec&&x.dxWarmupSec>0)return name+' · прогрев остановлен через '+display(x.dxWarmupSec)+' с. Двухминутный замер не начался.\n'+status
+   const complete=r.severity!=='critical'&&r.state==='diagnostic'&&x.dxPairsVerified===1&&x.dxErrors===0&&(r.errors??0)===0&&(x.renderSec??x.renderWallSec)>=total
+   const sustained=target95?x.dx95LongestSec===total&&x.dx95Sec===total:x.dx99LongestSec===total
+   const goal=complete&&sustained&&x.dxObservedSec===total&&!x.gpuResting&&!x.dxFinishedOnHold
+   const status=goal?target+' все '+label:r.severity==='critical'&&r.state==='diagnostic'?'Зафиксировано системное событие. Проверьте отчёт.':r.state==='diagnostic'?label+' при '+target+' не подтверждены':r.reason||'Не завершено'
+   if(!x.renderWallSec&&x.dxWarmupSec>0)return name+' · прогрев остановлен через '+display(x.dxWarmupSec)+' с. Основной замер не начался.\n'+status
    if(!x.renderWallSec)return name+' · '+status
    const seconds=value=>Number.isFinite(value)?value.toLocaleString('ru-RU',{maximumFractionDigits:2})+' с':'—'
    const paused=100*x.dxNoWorkSleepSec/x.renderWallSec
@@ -154,7 +157,7 @@ function receive(m){
    const band=(low,longest,total)=>'\n'+low+'–100% подряд '+seconds(longest)+' · всего '+seconds(total)
    return name+' · '+status+'\nСредняя '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%'+
     (target95?band(95,x.dx95LongestSec,x.dx95Sec):'')+band(99,x.dx99LongestSec,x.dx99Sec)+
-    (target95&&x.dxObservedSec!==120?'\nС данными о загрузке '+seconds(x.dxObservedSec)+' из 120 с':'')+
+    (target95&&x.dxObservedSec!==total?'\nС данными о загрузке '+seconds(x.dxObservedSec)+' из '+total+' с':'')+
     '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors)+
     grants+waits+
     (x.dxSensorWaits>0?'\nОжидание свежих данных GPU · '+Math.ceil(x.dxSensorWaitSec*1000)+' мс. Непрерывная серия прервана.':'')+
@@ -167,7 +170,7 @@ function receive(m){
    text('values',summary(name,first)+(singleApi?'':'\nOpenGL не запускался.'))
    break
   }
-  const onHold=r=>r?.state==='incomplete'&&r.results?.dxFinishedOnHold===1&&r.results?.dxPairsVerified===1&&r.results?.dxErrors===0&&r.results?.renderSec>=120
+  const onHold=r=>r?.state==='incomplete'&&r.results?.dxFinishedOnHold===1&&r.results?.dxPairsVerified===1&&r.results?.dxErrors===0&&r.results?.renderSec>=(r.plan?.seconds===120?120:duration)
   if(singleApi){
    const name=first.graphicsApi||singleApi
    text('status',name+(onHold(first)?' · время истекло во время защитной паузы':first.state==='diagnostic'&&first.severity!=='critical'?' · замер завершён':' · замер не завершён'))

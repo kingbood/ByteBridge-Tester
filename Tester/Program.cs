@@ -242,7 +242,7 @@ sealed partial class MainForm : Form {
                 case "start" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     inspector?.Cancel();
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-                    if(plan==null||!plan.DxOnly||plan.Scenario||plan.LocalSensors||!MatchesOrder(plan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
+                    if(plan==null||!plan.FlowTenMinutes||plan.Scenario||plan.LocalSensors||!MatchesOrder(plan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
                         (plan.Flow99&&(!LocalOnly||launch.Notebook!=null||Buyer||!m.TryGetProperty("flowConsent",out var optIn)||optIn.ValueKind!=JsonValueKind.True))||
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
                         ((plan.Extended||plan.Level==3&&(plan.Kind is "ssd" or "hdd"))&&((plan.Extended&&!LocalOnly)||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
@@ -363,11 +363,26 @@ sealed partial class MainForm : Form {
         currentLog=journal;
         bool loading=false;
         JsonElement? firstPass=null;
+        void SendDone(){
+            // The desktop owns the complete export. Do not copy twenty
+            // minutes of raw samples into WebView just to show the totals.
+            static Dictionary<string,object> Summary(JsonElement pass){
+                var data=new Dictionary<string,object>();
+                foreach(var field in pass.EnumerateObject()){
+                    if(field.NameEquals("samples"))continue;
+                    data[field.Name]=field.NameEquals("openGl")&&field.Value.ValueKind==JsonValueKind.Object
+                        ?Summary(field.Value):field.Value;
+                }
+                return data;
+            }
+            if(plan.FlowTenMinutes&&saved is {} result)Send(new{type="done",report=Summary(result)});
+            else Send(new{type="done",report=saved});
+        }
         void SaveFirst(JsonElement first,string message){
             var data=first.Deserialize<Dictionary<string,JsonElement>>(Wire.Opt)!;
             data["openGl"]=JsonSerializer.SerializeToElement(new{graphicsApi="OpenGL",state="incomplete",reason=message},Wire.Opt);
             saved=JsonSerializer.SerializeToElement(data,Wire.Opt);
-            Send(new{type="done",report=saved});
+            SendDone();
         }
         var start=Stopwatch.StartNew();
         try {
@@ -425,12 +440,12 @@ sealed partial class MainForm : Form {
                     else if(!laptop&&!plan.Scenario)Send(new{type="cancelled"});
                     return;
                 }
-                if(line==null||line.Length>8_000_000) throw new Stop("Диагностика прервалась без отчёта.");
+                if(line==null||line.Length>GpuTiming.WorkerMessageLimit(plan)) throw new Stop("Диагностика прервалась без отчёта.");
                 using var packet=JsonDocument.Parse(line);
                 var message=packet.RootElement;
                 var type=message.GetProperty("type").GetString();
                 if(type=="heartbeat"&&plan.Level>0&&(plan.Kind is "mb" or "ssd" or "hdd")){
-                    if(start.Elapsed.TotalSeconds>GpuTiming.Maximum(plan)+300)throw new Stop("Превышено время проверки.");
+                    if(start.Elapsed.TotalSeconds>GpuTiming.WorkerSeconds(plan))throw new Stop("Превышено время проверки.");
                     if(message.TryGetProperty("sec",out var elapsedSec)){
                         if(laptop)Send(new{type="laptopTick",sec=elapsedSec});
                         else Send(message);
@@ -446,7 +461,7 @@ sealed partial class MainForm : Form {
                     p.StandardInput.WriteLine("ready");
                     continue;
                 }
-                if(type=="nextApi"&&plan.SingleApi==null&&plan.DxOnly&&plan.Seconds==120){
+                if(type=="nextApi"&&plan.SingleApi==null&&plan.FixedFlow){
                     firstPass=message.GetProperty("report").Clone();
                     loading=false;
                     Send(new{type="nextApi"});
@@ -468,7 +483,7 @@ sealed partial class MainForm : Form {
                         GpuThermals.CheckSupervisor(coreTemp.GetDouble());
                     if(assignment!=null)bridge.Observe(assignment,message.GetProperty("sample"));
                 }
-                if(start.Elapsed.TotalSeconds>GpuTiming.Maximum(plan)+300) throw new Stop("Превышено время проверки.");
+                if(start.Elapsed.TotalSeconds>GpuTiming.WorkerSeconds(plan)) throw new Stop("Превышено время проверки.");
                 if(type=="preview"){
                     // Never queue previews behind a slow or suspended WebView.
                     // Keep consuming worker output so checks and safety can run.
@@ -481,7 +496,7 @@ sealed partial class MainForm : Form {
                 }
                 if(type=="done") {
                     saved=message.GetProperty("report").Clone();
-                    if(!laptop&&!plan.Scenario)Send(message);
+                    if(!laptop&&!plan.Scenario)SendDone();
                     break;
                 }
                 if((laptop||plan.Scenario)&&type=="problem")throw new Stop(message.GetProperty("reason").GetString()??"Диагностика прервалась без отчёта.");
@@ -511,7 +526,7 @@ sealed partial class MainForm : Form {
             if(partial==null)throw;
             if(plan.DxOnly)partial.GraphicsApi=plan.SingleApi??"DirectX 11";
             saved=JsonSerializer.SerializeToElement(partial,Wire.Opt);
-            if(!laptop&&!plan.Scenario)Send(new{type="done",report=saved});
+            if(!laptop&&!plan.Scenario)SendDone();
         } finally {waiting=false; StopWorker();currentLog=null;flowAvailable=false;RestoreWindow();}
         if(laptop)return;
         if(ServerProgress&&assignment!=null&&saved is {} report){

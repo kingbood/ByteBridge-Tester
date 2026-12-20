@@ -7,6 +7,10 @@ namespace ByteBridge;
 public static class GpuTiming {
     public const int MaxWarmupSec=60;
     public static int Maximum(Plan p)=>p.Seconds+(p.Kind=="gpu"&&!p.DxProbe&&!p.Combined?MaxWarmupSec:0);
+    // The supervisor spans both runs. Sensor freshness and device
+    // watchdogs remain per pass and are not extended by this limit.
+    public static int WorkerSeconds(Plan p)=>Maximum(p)*(p.FlowTenMinutes&&p.SingleApi==null?2:1)+300;
+    public static int WorkerMessageLimit(Plan p)=>p.FlowTenMinutes?(p.SingleApi==null?24_000_000:12_000_000):8_000_000;
     // Place the *first* render reading just before (or on) the scheduled
     // window. The final sensor read brackets its other end. This never
     // extends evidence past either actual observation.

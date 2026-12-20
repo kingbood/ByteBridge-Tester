@@ -21,7 +21,7 @@ const assert=require('node:assert/strict')
  assert.equal(await p.innerText('#cover h2'),'95–100%')
  for(const cancel of ['button','escape']){
   await p.click('#start')
-  assert.match(await p.innerText('#consent'),/Полная подача.*3 секунды.*После прогрева.*120 секунд.*Фактическую загрузку измеряет датчик[\s\S]*0,2 секунды.*0,65 секунды.*защиты эксперимент прекратится/)
+  assert.match(await p.innerText('#consent'),/Полная подача.*3 секунды.*После прогрева.*600 секунд.*Фактическую загрузку измеряет датчик[\s\S]*0,2 секунды.*0,65 секунды.*защиты эксперимент прекратится/)
   assert.equal(await p.evaluate(()=>document.activeElement.id),'back')
   if(cancel==='button')await p.click('#back')
   else await p.keyboard.press('Escape')
@@ -32,15 +32,33 @@ const assert=require('node:assert/strict')
  await p.click('#go')
  const run=await p.evaluate(()=>window.actions.at(-1))
  assert(!('fullQueue' in run.plan)&&!('fullQueueConsent' in run))
- assert(run.plan.flow99&&run.plan.seconds===120&&run.flowConsent&&!('singleApi' in run.plan))
+ assert(run.plan.flow99&&run.plan.seconds===600&&run.plan.flowTenMinutes&&run.flowConsent&&!('singleApi' in run.plan))
  await msg({type:'identified',model:'GT 720M'})
  await msg({type:'sample',sample:{phase:'gpuWarmup',sec:5,temp:64,load:65},counters:{dxFlow99:1}})
+ // Replay a ten-minute trace before opening the overlay. Keep the early
+ // extremes, the break in the load trace and both ends of the time axis.
+ await p.evaluate(()=>{
+  const c=document.getElementById('dxLive')
+  for(let i=0;i*70<600000;i++)
+   FlowHUD.sample(c,{phase:'render',sec:15+i*0.07,temp:i===301?88:70,load:i===302?42:i===602?null:99},{dxWarmupSec:15},1920,'GT 720M')
+ })
+ await msg({type:'sample',sample:{phase:'render',sec:615,temp:70,load:99},counters:{dxWarmupSec:15}})
  await msg({type:'preview',png:await p.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1])})
  await p.waitForSelector('#flowScene:visible')
+ const line=await p.getAttribute('#flowUsageLine','d')
+ assert.match(line,/^M0\.00 1\.00h0.*L35\.23 58\.00.*M.*L1000\.00 1\.00$/)
+ assert.match(await p.getAttribute('#flowTempLine','d'),/L35\.12 12\.00/)
  await msg({type:'sample',sample:{phase:'render',sec:75,temp:71,load:98},counters:{dxFlightVersion:1,dxFlow99:1,dxTargetMin:95,dxWarmupSec:15}})
  assert.match(await p.innerText('#flowMode'),/DirectX 11 .*цель 95–100%/)
- assert.equal(await p.innerText('#flowTime'),'1/2 · DirectX 11 · 01:00 / 02:00')
+ assert.equal(await p.innerText('#flowTime'),'1/2 · DirectX 11 · 01:00 / 10:00')
  assert.equal(await p.locator('#flightDepth canvas').count(),3)
+ assert.equal(await p.innerText('#flowPercent'),'10%')
+ assert.equal(await p.textContent('#flowAxis span:last-child'),'10:00')
+ for(const seconds of [120,300,599,600]){
+  await msg({type:'sample',sample:{phase:'render',sec:seconds+15,temp:78,load:100},counters:{dxFlightVersion:2,dxFlow99:1,dxTargetMin:95,dxWarmupSec:15}})
+  assert.equal(await p.innerText('#flowPercent'),Math.floor(seconds/6)+'%')
+ }
+ assert.equal(await p.innerText('#flowTime'),'1/2 · DirectX 11 · 10:00 / 10:00')
  // The transparent pixels of a second image must erase the first ring.
  async function marker(x){
   const png=await p.evaluate(x=>{
@@ -58,7 +76,7 @@ const assert=require('node:assert/strict')
   assert(await p.evaluate(()=>document.querySelector('#dxLive').getBoundingClientRect().bottom<=document.querySelector('#flowChart').getBoundingClientRect().top-4),'chart clearance '+width)
  }
  await p.keyboard.press('Escape')
- const first={graphicsApi:'DirectX 11',state:'diagnostic',results:{dx99LongestSec:118,dxObservedSec:120,dxErrors:0,dxPairsVerified:1,renderWallSec:120,dxNoWorkSleepSec:6,dxBudgetSleepSec:4,dxProtectSleepSec:2,dxVerifierSleepSec:0}}
+ const first={plan:{seconds:120},graphicsApi:'DirectX 11',state:'diagnostic',results:{dx99LongestSec:118,dxObservedSec:120,dxErrors:0,dxPairsVerified:1,renderWallSec:120,dxNoWorkSleepSec:6,dxBudgetSleepSec:4,dxProtectSleepSec:2,dxVerifierSleepSec:0}}
  await msg({type:'postCheck',temp:57})
  assert.match(await p.innerText('#status'),/Сверяем температуру после DirectX/)
  await msg({type:'nextApi',report:first})
@@ -76,12 +94,19 @@ const assert=require('node:assert/strict')
  await msg({type:'sample',sample:{phase:'render',sec:30,temp:71,load:98},counters:{dxFlightVersion:1,dxFlow99:1,dxTargetMin:95,glEngine:1,dxWarmupSec:15}})
  await marker(15)
  assert.match(await p.innerText('#flowMode'),/OpenGL .*цель 95–100%/)
- assert.equal(await p.innerText('#flowTime'),'2/2 · OpenGL · 00:15 / 02:00')
+ assert.equal(await p.innerText('#flowTime'),'2/2 · OpenGL · 00:15 / 10:00')
  await msg({type:'done',report:{...first,openGl:{...first,graphicsApi:'OpenGL',results:{...first.results,dx99LongestSec:120}}}})
  assert.match(await p.innerText('#values'),/DirectX 11 .*не подтверждены[\s\S]*OpenGL .*все 2 минуты/)
  assert.match(await p.innerText("#values"),/5,00%/)
  assert.doesNotMatch(await p.innerText('#values'),/До прогрева/)
  assert.doesNotMatch(await p.innerText('#values'),/95–100%/)
+ const ten={...first,plan:run.plan,results:{...first.results,dxTargetMin:95,dx95Sec:600,dx95LongestSec:600,dx99Sec:600,dx99LongestSec:600,renderWallSec:600,dxObservedSec:600}}
+ await msg({type:'done',report:{...ten,openGl:{...ten,graphicsApi:'OpenGL'}}})
+ assert.equal((await p.innerText('#values')).split('95–100% все 10 минут').length-1,2)
+ for(const fields of [{dxObservedSec:599.99},{dx95LongestSec:599.99},{dxErrors:1},{renderWallSec:120},{...first.results}]){
+  await msg({type:'done',report:{...ten,results:{...ten.results,...fields}}})
+  assert.match(await p.innerText('#values'),/10 минут при 95–100% не подтверждены/)
+ }
  const measured={...first.results,dxTargetMin:95,dx95Sec:120,dx95LongestSec:120,dx99Sec:94.39,dx99LongestSec:39.69,
   dxNoWorkSleepSec:0,dxBudgetSleepSec:0,dxProtectSleepSec:0}
  await msg({type:'done',report:{...first,results:measured,openGl:{...first,graphicsApi:'OpenGL',results:{
@@ -128,7 +153,7 @@ const assert=require('node:assert/strict')
  await msg({type:'done',report:{...first,openGl:{state:'incomplete',reason:'Отмена'}}})
  assert.match(await p.innerText('#values'),/DirectX 11[\s\S]*Отмена/)
  await msg({type:'done',report:{...first,results:{...first.results,dx99Sec:52.12,dx99LongestSec:38.71},openGl:{
-  graphicsApi:'OpenGL',state:'incomplete',reason:'120 с истекли во время сверки датчиков.',
+  plan:{seconds:120},graphicsApi:'OpenGL',state:'incomplete',reason:'120 с истекли во время сверки датчиков.',
   results:{...first.results,renderSec:120.03,dxFinishedOnHold:1,dx99Sec:23.57,dx99LongestSec:11.45}}}})
  assert.match(await p.innerText('#values'),/38,71 с · всего 52,12 с[\s\S]*11,45 с · всего 23,57 с/)
  assert.match(await p.innerText('#status'),/OpenGL .*защитной паузы/)
@@ -148,16 +173,16 @@ const assert=require('node:assert/strict')
   const single=await p.evaluate(()=>window.actions.at(-1))
   assert.equal(single.plan.singleApi,singleApi)
   assert(!('fullQueue' in single.plan)&&!('fullQueueConsent' in single))
-  assert(single.plan.flow99&&single.plan.seconds===120&&single.flowConsent)
+  assert(single.plan.flow99&&single.plan.seconds===600&&single.plan.flowTenMinutes&&single.flowConsent)
   assert(await p.isDisabled('#apiChoice'))
   if(singleApi==='OpenGL')await msg({type:'cooldown',temp:55,sec:3,target:60,load:2})
   await msg({type:'sample',sample:{phase:'render',sec:30,temp:71,load:98},counters:{
    dxFlightVersion:1,dxFlow99:1,dxWarmupSec:15,glEngine:singleApi==='OpenGL'?1:0}})
   await marker(15)
   await p.waitForSelector('#flowScene:visible')
-  assert.equal(await p.innerText('#flowTime'),singleApi+' · 00:15 / 02:00')
+  assert.equal(await p.innerText('#flowTime'),singleApi+' · 00:15 / 10:00')
   assert.equal(await p.textContent('#flowKind'),singleApi)
-  assert.equal(await p.innerText('#flowSteps'),singleApi+' · 2 мин')
+  assert.equal(await p.innerText('#flowSteps'),singleApi+' · 10 мин')
   for(const [duty,expected,extra] of [
    [1,'Непрерывная подача кадров'],[.95,'Защита ограничила подачу кадров'],[0,'Защитная пауза'],
    [0,'Пауза охлаждения',{gpuResting:1,gpuRestC:90}]
@@ -184,7 +209,7 @@ const assert=require('node:assert/strict')
   const experiment=await p.evaluate(()=>window.actions.at(-1))
   assert.equal(experiment.plan.singleApi,singleApi||undefined)
   assert(!('fullQueue' in experiment.plan)&&!('fullQueueConsent' in experiment))
-  assert(experiment.flowConsent&&experiment.consent&&experiment.plan.seconds===120)
+  assert(experiment.flowConsent&&experiment.consent&&experiment.plan.seconds===600&&experiment.plan.flowTenMinutes)
   const counters={...continuous,dxGovernorVersion:20,dxFullQueue:1,dxFlightVersion:2,dxFlow99:1,dxWarmupSec:15,glEngine:singleApi==='OpenGL'?1:0}
   Object.assign(counters,{gpuRestC:90,stopC:100,hotspotStopC:86,vramStopC:82,dxRestC:90,dxHotspotGuardC:81,dxMemoryGuardC:77})
   const sample={phase:'render',sec:30,temp:71,hotspot:73,memoryC:70,load:61,dispatch:{duty:1}}

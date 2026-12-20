@@ -8,7 +8,7 @@
     <SelfContained>true</SelfContained>
     <AssemblyName>ByteBridge</AssemblyName>
     <AssemblyTitle>ByteBridge Tester Beta</AssemblyTitle>
-    <Version>1.0.22</Version>
+    <Version>1.0.23</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

@@ -10,13 +10,13 @@ static class Beta120Tests {
         throw new Exception("Missing protection: "+label);
     }
 
-    sealed class Session {
+    internal sealed class Session {
         public readonly Report Report;
         readonly GpuThermals limits;
         readonly GpuCoreReadings channels;
         public readonly FixedQueueDispatch Policy=new(2);
-        public Session(string api){
-            var plan=new Plan("gpu",120){Level=1,Flow99=true,RenderWidth=1920,GpuMode=2,SingleApi=api};
+        public Session(string api,bool ten=false,bool dual=false){
+            var plan=new Plan("gpu",ten?600:120){Level=1,Flow99=true,FlowTenMinutes=ten,RenderWidth=1920,GpuMode=2,SingleApi=dual?null:api};
             Report=new Report(plan){GraphicsApi=api,Vendor="NVIDIA"};
             limits=new GpuThermals(Report,GpuPlatform.Mobile,localSaturation:true);
             channels=limits.CoreReadings=new GpuCoreReadings(Report);

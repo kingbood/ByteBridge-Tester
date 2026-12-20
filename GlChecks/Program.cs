@@ -14,8 +14,8 @@ unsafe class Program {
     [DllImport(Lib)] static extern nint eglGetProcAddress(string name);
     // Optional real-time integration check. Run explicitly on a Mesa host.
     // 61% is a fake sensor, intentionally below target even at full dispatch.
-    static void Session(bool edge,bool delay){
-        var plan=new Plan("gpu",120){RenderWidth=1920,GpuMode=2,Flow99=true,Level=1,SingleApi="OpenGL"};
+    static void Session(bool edge,bool delay,int duration){
+        var plan=new Plan("gpu",duration){FlowTenMinutes=duration==600,RenderWidth=1920,GpuMode=2,Flow99=true,Level=1,SingleApi="OpenGL"};
         var report=new Report(plan){GraphicsApi="OpenGL"};
         var frames=new Report(plan){GraphicsApi="OpenGL"};
         var v=report.Results;
@@ -73,7 +73,7 @@ unsafe class Program {
            !report.Samples.Any(x=>x.Phase=="gpuWarmup"&&x.Dispatch is {Duty:>0 and <1})||
            report.Samples.Any(x=>x.Phase=="gpuWarmup"&&x.Sec>3.5&&x.Dispatch?.Duty!=1))
             throw new Exception("Fixed start changed with simulated utilization");
-        if(v["dxGovernorVersion"]!=20||v["dxFullQueue"]!=1||v["dxUnpacedSec"] is <118 or >120||
+        if(v["dxGovernorVersion"]!=20||v["dxFullQueue"]!=1||v["dxUnpacedSec"]<duration-2||v["dxUnpacedSec"]>duration||
            v["dx99RequestedSec"]!=v["dxUnpacedSec"]||v["dxSafetyHeldSec"]!=0||v["dxSafetyLimitedSec"]!=0||
            !delay&&v["dxNoWorkSleepSec"]!=0||v["dxBudgetSleepSec"]!=0||v["dxDutyAvg"]!=1||
            report.Samples.Any(x=>x.Phase=="render"&&x.Dispatch is not {Duty:1,Overlap:true,Reason:"full"}))
@@ -87,15 +87,15 @@ unsafe class Program {
         double observed=v["dxObservedSec"];
         if(delay){
             if(delays!=2||holds==0||!resumed||v["dxSensorWaits"]<2||v["dxSensorWaitSec"]<=0||
-               observed>=120||observed<118||!report.Samples.Any(x=>x.GpuTelemetryGap))
+               observed>=duration||observed<duration-2||!report.Samples.Any(x=>x.GpuTelemetryGap))
                 throw new Exception($"Missing interlock or resume: {delays} delays, {holds} holds, resumed {resumed}, {v["dxSensorWaits"]} waits, {observed} s evidence");
             Console.WriteLine($"Delayed polls {delays}, waits {v["dxSensorWaitSec"]:F3} s, resume confirmed");
-        }else if(observed!=120)throw new Exception($"Invalid load evidence duration {observed}");
+        }else if(observed!=duration)throw new Exception($"Invalid load evidence duration {observed}");
         Console.WriteLine($"100% dispatch for all {v["dxDutySamples"]} polls, {v.GetValueOrDefault("dxConfirmedReturns")} confirmed returns");
         if(v["dxErrors"]!=0||v["dxFrames"]<60||v["dxQueueDepth"]>2||
            v["dxPixels"]!=v["dxFrames"]*1920*1080||v["sceneFrames"]!=v["dxFrames"]*2||overlap==0)
             throw new Exception("Sensor, queue or timing evidence mismatch");
-        Console.WriteLine($"Mesa 120 s, {v["dxFrames"]} checked pairs, {v["dxStressDraws"]} other draws, {overlap} concurrent calls, {observed} s evidence, {v["dxNoWorkSleepSec"]} s idle, {v["dx99LongestSec"]} s measured at target");
+        Console.WriteLine($"Mesa {duration} s, {v["dxFrames"]} checked pairs, {v["dxStressDraws"]} other draws, {overlap} concurrent calls, {observed} s evidence, {v["dxNoWorkSleepSec"]} s idle, {v["dx99LongestSec"]} s measured at target");
     }
     static void Main(string[] args){
         nint d=eglGetDisplay(0),cfg=0;int found=0;
@@ -104,7 +104,7 @@ unsafe class Program {
            eglChooseConfig(d,attrs,&cfg,1,&found)==0||found!=1)throw new Exception("No EGL context");
         nint context=eglCreateContext(d,cfg,0,null);
         if(context==0||eglMakeCurrent(d,0,0,context)==0)throw new Exception("No GL context");
-        if(args is ["--session"] or ["--edge"] or ["--delay"]){Session(args[0]=="--edge",args[0]=="--delay");return;}
+        if(args is ["--session"] or ["--edge"] or ["--delay"] or ["--ten"]){Session(args[0]=="--edge",args[0]=="--delay",args[0]=="--ten"?600:120);return;}
         var r=new Report(new Plan("gpu",120){RenderWidth=640,GpuMode=2,Flow99=true,Level=1});
         foreach(string key in new[]{"dxNoWorkSleepSec","dxFullSleepSec","dxBudgetSleepSec","dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})r.Results[key]=0;
         int previews=0;

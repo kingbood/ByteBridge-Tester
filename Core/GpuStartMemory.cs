@@ -13,7 +13,7 @@ public static class GpuStartMemory {
         long required=GpuMemoryBudget.StartMiB+renderMiB;
         values["gpuStartRequiredMiB"]=required;
         values["gpuRenderReserveMiB"]=renderMiB;
-        bool retry=report.Plan.DxOnly&&report.Plan.Seconds==120&&report.GraphicsApi=="OpenGL";
+        bool retry=report.Plan.FixedFlow&&report.GraphicsApi=="OpenGL";
         bool previousReady=false;
         for(int i=0;;i++){
             power();

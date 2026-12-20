@@ -8,11 +8,11 @@ public sealed partial class Engine {
     public void Sustained(Report frames,Func<Sample> read,
         Func<double,bool,int,bool,bool,RenderTick> pump,
         Func<double,bool,bool,bool,bool> warmup,Action<double>? rechecking=null) {
-        if(!report.Plan.DxOnly||!report.Plan.Valid()||report.Plan.Seconds!=120||
+        if(!report.Plan.FixedFlow||!report.Plan.Valid()||
            report.Resume!=null||gpuLimits is not {ShortFlight:true}||report.Plan.SelectedMode<2||
            report.Results.GetValueOrDefault("dxFlow99")!=1||frames.Plan!=report.Plan||
            ReferenceEquals(report,frames)||frames.Errors!=0||frames.Results.GetValueOrDefault("dxFrames")!=0)
-            throw new Stop("Нужен новый двухминутный замер GPU.");
+            throw new Stop("Нужен новый замер GPU.");
         gpuLimits.BeginFullQueue();
         var v=report.Results;
         var render=frames.Results;

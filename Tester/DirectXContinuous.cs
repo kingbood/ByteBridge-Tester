@@ -242,7 +242,7 @@ internal sealed unsafe partial class DirectXStress {
         bool clear=drain&&!carry;
         headroom=allowBatch&&!clear&&!resting;
         if(clear||resting)budget.Pause(now,pending>0);
-        else budget.Advance(now,pending>0,duty,report.Plan.DxOnly&&(headroom||report.Plan.Seconds==120&&allowPair));
+        else budget.Advance(now,pending>0,duty,report.Plan.DxOnly&&(headroom||report.Plan.FixedFlow&&allowPair));
         bool overlap=!clear&&!resting&&(headroom||allowPair)&&duty==1&&flow!.Milliseconds is >0 and <=200&&budget.Remaining==0;
         bool submitted=pending>0&&PollGraphics(now,overlap,96);
         PollComparison();
@@ -291,7 +291,7 @@ internal sealed unsafe partial class DirectXStress {
         bool resting=duty==0;
         headroom=overlap&&allowLoad&&!drain&&!resting;
         if(drain||resting)budget.Pause(now,pending>0);
-        else budget.Advance(now,pending>0,duty,report.Plan.DxOnly&&(headroom||report.Plan.Seconds==120&&overlap));
+        else budget.Advance(now,pending>0,duty,report.Plan.DxOnly&&(headroom||report.Plan.FixedFlow&&overlap));
         if(comparison!=null&&Stopwatch.GetElapsedTime(cpuSince).TotalSeconds>=1.5)
             throw new Stop("Direct3D 11 · Сверка кадров не отвечает. Нагрузка снята.",protection:true);
         bool submitted=pending>0&&PollGraphics(now,!drain&&overlap&&duty==1,iterations);

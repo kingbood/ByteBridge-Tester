@@ -74,9 +74,9 @@ public static class GpuLoadEvidence {
         }
     }
 
-    // Flow99 remains the wire identifier. Only the two-minute beta uses
+    // Flow99 remains the wire identifier. Only the fixed-queue beta uses
     // a 95% profile. Keep the independent 99% evidence for comparisons.
-    public static int SaturationTarget(Plan plan)=>plan.DxOnly&&plan.Seconds==120?95:99;
+    public static int SaturationTarget(Plan plan)=>plan.FixedFlow?95:99;
     public static void Summarize(Report report) => Measure(report);
     public static bool ProfileReached(Report report) => Measure(report);
     static bool Measure(Report report) {

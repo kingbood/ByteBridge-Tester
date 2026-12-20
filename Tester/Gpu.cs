@@ -301,12 +301,12 @@ internal sealed partial class Worker {
                     r.Results["dxFlow99"]=1;
                     if(target==95)r.Results["dxTargetMin"]=target;
                     r.Results["gpuEmergencyC"]=GpuThermals.EmergencyC;
-                    if(r.Plan.Seconds==120){
+                    if(r.Plan.FixedFlow){
                         r.Results["dxFullQueue"]=1;
-                        r.Field("Автоматическая нагрузка","Плавный старт за 3 с · после прогрева 120 с полной подачи. Загрузка измеряется датчиком.");
+                        r.Field("Автоматическая нагрузка", $"Плавный старт за 3 с · после прогрева {r.Plan.Seconds} с полной подачи. Загрузка измеряется датчиком.");
                         r.Field("Пауза охлаждения GPU","На этапе измерения достижение границы охлаждения завершает эксперимент. Порог указан в dxRestC.");
                     }else r.Field("Автоматическая нагрузка", $"Локальная диагностика · цель {target}–100% на {r.Plan.Seconds} с. При нагреве или ограничениях драйвера нагрузка снижается.");
-                    r.Field("Термозащита GPU",r.Plan.Seconds==120?
+                    r.Field("Термозащита GPU",r.Plan.FixedFlow?
                         $"Остановка на границе охлаждения до 90 °C с учётом датчиков и ограничений устройства. Аварийный предел ядра {limits.Core} °C.":
                         $"{r.Facts["Термозащита GPU"]} · остановка при {limits.Core} °C, аварийная отсечка {GpuThermals.EmergencyC} °C");
                 }
@@ -317,7 +317,7 @@ internal sealed partial class Worker {
                 r.Field("Режим",$"ByteBridge Tester Beta · {r.GraphicsApi} · {r.Plan.Seconds} с · без проверки VRAM и вычислений");
                 r.Results["dxOnly"]=1;
                 var frames=new Report(r.Plan){GraphicsApi=r.GraphicsApi};
-                using var live=r.Plan.Seconds==120?new GpuLiveFeed(r,(sample,counters,passes)=>
+                using var live=r.Plan.FixedFlow?new GpuLiveFeed(r,(sample,counters,passes)=>
                     Send(new{type="sample",sample,counters,passes})):null;
                 if(r.GraphicsApi=="OpenGL"){
                     using var gl=new GlContext(card,r);
@@ -334,14 +334,14 @@ internal sealed partial class Worker {
                     }finally{
                         if(fineTimer)DirectXStress.timeEndPeriod(1);
                     }
-                }else if(r.Plan.Seconds==120){
+                }else if(r.Plan.FixedFlow){
                     dx.UseRenderReport(frames);
                     Engine(limits,live).Sustained(frames,ReadSensors,dx.Pump,dx.Warmup,
                         temp=>Send(new{type="postCheck",temp}));
                 }else Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup);
                 // No late DX preview may cross nextApi. The parent still
                 // supervises the pipe while the final encoder finishes.
-                if(r.Plan.Seconds==120)FinishPreview();
+                if(r.Plan.FixedFlow)FinishPreview();
                 else encoding?.Wait(500);
                 return;
             }

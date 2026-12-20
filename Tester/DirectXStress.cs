@@ -163,7 +163,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         !r.Plan.DxProbe&&!r.Plan.Combined&&
         (r.Resume==null||r.Resume.Values.GetValueOrDefault("dxFlowVersion")==1||
          r.Resume.Values.GetValueOrDefault("dxFrames")==0&&r.Resume.Values.GetValueOrDefault("dxWarmupSec")==0);
-    bool Ring=>report.Plan.DxOnly&&report.Plan.Seconds==120;
+    bool Ring=>report.Plan.FixedFlow;
     void BindSurface(bool flow){
         ((delegate* unmanaged[Stdcall]<nint,nint,nint,uint,void>)Slot(ctx,11))(ctx,flow?flowVs:referenceVs,0,0);
         ((delegate* unmanaged[Stdcall]<nint,nint,nint,uint,void>)Slot(ctx,9))(ctx,flow?flowPs:referencePs,0,0);

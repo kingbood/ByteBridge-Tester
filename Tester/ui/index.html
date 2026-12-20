@@ -21,13 +21,13 @@
 <header><div class="brand"><b>ByteBridge</b><span>Tester Beta</span></div><div class="tools"><button id="update" disabled>Обновления</button><button id="theme" title="Сменить тему">☀</button></div></header>
 <main>
 <div class="line"><h1>DirectX 11 и OpenGL</h1><b id="build">BETA</b></div>
-<div class="deck"><section id="stage"><div id="sky"></div><canvas id="dxLive" hidden></canvas><div id="cover"><small>BYTEBRIDGE / FLOW · ЦЕЛЬ</small><h2>95–100%</h2><p id="runLength">Два замера по 2 минуты</p></div></section>
+<div class="deck"><section id="stage"><div id="sky"></div><canvas id="dxLive" hidden></canvas><div id="cover"><small>BYTEBRIDGE / FLOW · ЦЕЛЬ</small><h2>95–100%</h2><p id="runLength">Два замера по 10 минут</p></div></section>
 <section id="panel">
 <h2 id="model">Проверка видеокарты</h2>
 <p id="status" role="status">Проверяем обновления…</p>
-<div class="line"><strong id="sceneInfo">2 × 02:00 + прогрев</strong><strong id="percent"></strong></div>
-<progress id="meter" max="120" value="0"></progress>
-<div id="steps" hidden><div>01　DirectX 11 · 2 мин</div><div>02　OpenGL · 2 мин</div></div>
+<div class="line"><strong id="sceneInfo">2 × 10:00 + прогрев</strong><strong id="percent"></strong></div>
+<progress id="meter" max="600" value="0"></progress>
+<div id="steps" hidden><div>01　DirectX 11 · 10 мин</div><div>02　OpenGL · 10 мин</div></div>
 <div id="values"></div>
 <label>Графический тест <select id="apiChoice" disabled><option value="">Оба по очереди</option><option value="DirectX 11">Только DirectX 11</option><option value="OpenGL">Только OpenGL</option></select></label>
 <label>Разрешение <select id="size"><option value="1920">Full HD · 1920 × 1080</option><option value="2560">2K · 2560 × 1440</option><option value="3840">4K · 3840 × 2160</option></select></label>
@@ -35,10 +35,10 @@
 <button class="primary" id="start" disabled>Запустить оба теста</button>
 <button id="stop" hidden>Остановить</button><button id="save" hidden>Сохранить JSON</button>
 </section></div>
-<p id="note">Перед каждым замером — прогрев 10–15 с. Перед OpenGL — контроль охлаждения 5–60 с. Результаты сохраняются в один локальный JSON. Короткий тест не подтверждает 10 минут нагрузки и не выдаёт паспорт.</p>
+<p id="note">Перед каждым замером — прогрев 10–15 с. Перед OpenGL — контроль охлаждения 5–60 с. Результаты сохраняются в один локальный JSON. Каждый замер оценивается отдельно. Бета не выдаёт паспорт.</p>
 </main>
 <dialog id="consent"><h2>Высокая нагрузка на GPU</h2><p>Сохраните работу, закройте другие тесты и подключите питание. Проверьте охлаждение и оставайтесь рядом. При артефактах или проблемах с охлаждением нажмите «Остановить». Esc сворачивает сцену.</p>
-<p><strong>Эксперимент «Полная подача».</strong> В начале прогрева подача кадров плавно растёт за 3 секунды. После прогрева тестер 120 секунд поддерживает полную подачу. Фактическую загрузку измеряет датчик. В отчёте отдельно видно время при 95–100% и 99–100%. Эти значения не гарантированы.</p>
+<p><strong>Эксперимент «Полная подача».</strong> В начале прогрева подача кадров плавно растёт за 3 секунды. После прогрева тестер 600 секунд поддерживает полную подачу. Фактическую загрузку измеряет датчик. В отчёте отдельно видно время при 95–100% и 99–100%. Эти значения не гарантированы.</p>
 <p><strong>Как работает защита.</strong> Если температура не обновлялась 0,2 секунды, тестер ждёт новых показаний. Через 0,65 секунды без свежих данных или при срабатывании тепловой защиты эксперимент прекратится. Порог остановки ядра — до 90 °C. У вашей модели он может быть ниже.</p>
 <p>В локальный JSON попадут сведения об устройстве и показания датчиков.</p><button id="go" class="primary">Согласен, запустить эксперимент</button><button id="back">Отмена</button></dialog>
 </body></html>

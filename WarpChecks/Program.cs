@@ -91,7 +91,7 @@ flight.VerifyRefill(false);
 Require(flightReport.Results["dxFlightVersion"]==1&&flightReport.Results["dxFrames"]==1,"verified moving flight pair");
 Console.WriteLine("DX11 flight shader and moving CPU silhouette passed");
 
-var ringReport=new Report(new Plan("gpu",120){Level=1,GpuMode=2,Flow99=true,RenderWidth=640});
+var ringReport=new Report(new Plan("gpu",600){Level=1,GpuMode=2,Flow99=true,FlowTenMinutes=true,RenderWidth=640});
 using var ring=new DirectXStress(ringReport);
 ring.VerifyRefill(false);
 Require(ringReport.Results["dxFlightVersion"]==2&&ringReport.Results["dxFrames"]==1&&

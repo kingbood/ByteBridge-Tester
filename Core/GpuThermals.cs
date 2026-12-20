@@ -80,7 +80,7 @@ public sealed class GpuThermals {
            ||r.Resume!=null))throw new ArgumentException("Only a new standalone Basic diagnostic");
         Platform=platform;
         flight=localSaturation&&r.Plan.DxOnly;
-        ShortFlight=flight&&r.Plan.Seconds==120;
+        ShortFlight=flight&&r.Plan.FixedFlow;
         if(ShortFlight)fullQueueReport=r;
         bool compact=platform!=GpuPlatform.Desktop, dual=r.Plan.Combined;
         int cap=dual?(compact?70:72):(compact?75:80);
@@ -204,7 +204,7 @@ public sealed class GpuThermals {
         Tracked=eligible&&(!Resting||Tracked);
         int threshold=RestC!.Value;
         if(s.Temp is not double t||!double.IsFinite(t))throw new Stop("Потерян датчик GPU.",protection:true);
-        // A 120 s fixed pass cannot resume after hitting a limit.
+        // A fixed pass cannot resume after hitting a limit.
         // Never start from an unresolved warm-up protection hold.
         if(fixedSession&&s.Phase=="render"){
             FullQueueActive=true;

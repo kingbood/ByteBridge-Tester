@@ -25,7 +25,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
     public Sample Read() {
         var s=Poll();
         if(CrossCheck==null)return s;
-        if(Limits!=null&&report.Plan.DxOnly&&report.Plan.Seconds==120)return CrossCheck.Resolve(s,Limits,Poll);
+        if(Limits!=null&&report.Plan.FixedFlow)return CrossCheck.Resolve(s,Limits,Poll);
         var c=s.CoreSources!;
         CrossCheck.Observe(c.Lhm,c.Nvml,c.Wddm);
         return s;

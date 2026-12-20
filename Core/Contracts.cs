@@ -43,12 +43,18 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     [System.Text.Json.Serialization.JsonIgnore] public int SelectedMode=>GpuMode==0?1:GpuMode;
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Flow99 {get;init;}
+    // Unmarked 600 s reports predate the fixed queue and use Flight.
+    // Keep their rendering, thermal policy and evidence semantics distinct.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FlowTenMinutes {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public bool FixedFlow=>DxOnly&&(Seconds==120||FlowTenMinutes);
     // Omit on the original dual pass and all non-beta plans.
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SingleApi {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] public bool DxOnly=>Flow99&&Kind=="gpu"&&Level==1&&Seconds is 120 or 600;
     public bool Valid() {
-        if(SingleApi!=null&&(!DxOnly||Seconds!=120||SingleApi is not ("DirectX 11" or "OpenGL")))return false;
+        if(FlowTenMinutes&&(!DxOnly||Seconds!=600))return false;
+        if(SingleApi!=null&&(!FixedFlow||SingleApi is not ("DirectX 11" or "OpenGL")))return false;
         if(DxOnly)return !Combined&&!Write&&!Extended&&!Scenario&&!DxProbe&&!LocalSensors&&CpuProfile==null&&CpuThreads==0&&GpuMode is >=1 and <=3&&SelectableRenderWidths.Contains(RenderWidth);
         if(Flow99&&(Kind!="gpu"||Level!=1||Seconds!=1200))return false;
         if(Combined)return false;
