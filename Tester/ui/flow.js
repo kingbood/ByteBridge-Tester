@@ -170,10 +170,14 @@ window.FlowHUD=(()=>{
   el('flowMeter').firstElementChild.style.width=percent
   el('flowTime').textContent=p?'Этап GPU · '+el('nbElapsed').textContent:el('sceneInfo').textContent
  }
+ function fullMeasurement(s,v){
+  return s.phase==='render'&&v.dxGovernorVersion===18&&v.dxFullQueue===1
+ }
  // The dispatch grant describes the tester, not the utilization sensor.
  function dispatchStatus(s,v){
-  if(v.dxGovernorVersion!==17||s.phase!=='render')return ''
+  if(![17,18].includes(v.dxGovernorVersion)||s.phase!=='render')return ''
   const duty=s.dispatch?.duty??v.dxDutyNow
+  if(fullMeasurement(s,v))return s.gpuCooling||v.gpuResting||duty===0?'Защита остановила тест':'Непрерывная подача кадров'
   if(s.gpuCooling||duty===0)return 'Защитная пауза'
   if(duty>0&&duty<1)return 'Защита ограничила подачу кадров'
   return duty===1?'Непрерывная подача кадров':''
@@ -182,7 +186,7 @@ window.FlowHUD=(()=>{
   if(!active)return
   const {s,v,laptop,width,name}=last
   const n=Number.isFinite,unit=(x,u='')=>n(x)?display(x)+u:'—'
-  const warm=s.phase==='gpuWarmup'
+  const warm=s.phase==='gpuWarmup',full=fullMeasurement(s,v)
   const stat=(l,x)=>'<div class="flowRow"><span>'+l+'</span><b>'+x+'</b></div>'
   const temp=(x,limit)=>unit(x,' °C')+(n(x)&&n(limit)?' / '+display(limit):'')
   const fan=k=>[unit(v['fan'+k+'Pct'],'%'),unit(v['fan'+k+'Rpm']??(k===0?s.rpm:null),' об/мин')].filter(x=>x!=='—').join(' · ')||'—'
@@ -192,15 +196,16 @@ window.FlowHUD=(()=>{
   if(v.dxFlightVersion===1)depth()
   el('flowBrand').textContent=v.dxFlightVersion===1?'ByteBridge / Flight':v.dxFlowVersion===1?'ByteBridge / Flow':'ByteBridge / GPU'
   el('flowModel').textContent=name||'Видеокарта'
-  el('flowMode').textContent=(v.glEngine?'OpenGL':'DirectX 11')+' · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель '+(v.dxTargetMin===95?'95':'99')+'–100%':'')
+  el('flowMode').textContent=(v.glEngine?'OpenGL':'DirectX 11')+' · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель '+(v.dxTargetMin===95?'95':'99')+'–100%':'')+
+   (v.dxFullQueue===1?' · Полная подача (эксперимент)':'')
   chart()
   el('flowStats').innerHTML=
-   stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,v.stopC))+
+   stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,full?v.dxRestC:v.stopC))+
    (v.dxFlow99===1?stat('Сверка ядра',v.dxTrackedCore===1?'Согласовано':'Ожидание'):'')+
-   (v.dxFlow99===1&&n(v.gpuRestC)?stat('Пауза / возврат',display(v.gpuRestC)+' / '+display(v.gpuRestC-6)+' °C'):'')+
+   (!full&&v.dxFlow99===1&&n(v.gpuRestC)?stat('Пауза / возврат',display(v.gpuRestC)+' / '+display(v.gpuRestC-6)+' °C'):'')+
    (warm?'':stat('FPS',unit(v.sceneFps))+stat('Сверка',unit(s.rate,' пар/с')))+
    stat('Ядро',unit(s.mhz,' МГц'))+stat('Память',unit(s.memoryMhz,' МГц'))+
-   stat('Hotspot',temp(s.hotspot,v.hotspotStopC))+stat('VRAM',temp(s.memoryC,v.vramStopC))+
+   stat('Hotspot',temp(s.hotspot,full?v.dxHotspotGuardC:v.hotspotStopC))+stat('VRAM',temp(s.memoryC,full?v.dxMemoryGuardC:v.vramStopC))+
    stat('Занято',used)+stat('Питание',unit(s.watts,' Вт'))+
    stat('Вентилятор',fan(0))+(fan(1)!=='—'?stat('Вентилятор 2',fan(1)):'')+
    (warm?'':stat('Мин / ср / макс',[v.sceneMin,v.sceneAvg,v.sceneMax].map(x=>unit(x)).join(' / '))+
@@ -215,12 +220,12 @@ window.FlowHUD=(()=>{
    copy.querySelector('small')?.remove()
    return copy
   }))
-  const state=v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · проверяем охлаждение':v.dxValidating?'Повторный опрос датчиков · кадр на паузе':v.gpuReconciling?'Сверяем температуру · на экране последний проверенный кадр':v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):dispatchStatus(s,v)||(v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':'')
+  const state=full?dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · проверяем охлаждение':v.dxValidating?'Повторный опрос датчиков · кадр на паузе':v.gpuReconciling?'Сверяем температуру · на экране последний проверенный кадр':v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):dispatchStatus(s,v)||(v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':'')
   if(el('flowState').textContent!==state)el('flowState').textContent=state
   tick()
  }
  return {
-  tick,dispatchStatus,
+  tick,dispatchStatus,fullMeasurement,
   sample(target,s,v,width,name){
    if(s.phase!=='gpuWarmup'&&s.phase!=='render')return
    const laptop=target.id==='nbLive'

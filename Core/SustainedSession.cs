@@ -13,11 +13,14 @@ public sealed partial class Engine {
            report.Results.GetValueOrDefault("dxFlow99")!=1||frames.Plan!=report.Plan||
            ReferenceEquals(report,frames)||frames.Errors!=0||frames.Results.GetValueOrDefault("dxFrames")!=0)
             throw new Stop("Нужен новый двухминутный замер GPU.");
-        gpuLimits.BeginSustained();
+        gpuLimits.BeginFullQueue();
         var v=report.Results;
         var render=frames.Results;
         v["dxContinuous"]=v["dxIndependentMonitor"]=1;
-        v["dxGovernorVersion"]=17;
+        v["dxGovernorVersion"]=18;
+        v["dxFullQueue"]=1;
+        v["dxHotspotGuardC"]=gpuLimits.Hotspot-GpuThermals.Reserve;
+        v["dxMemoryGuardC"]=gpuLimits.Memory-GpuThermals.Reserve;
         v["dxUnpacedSec"]=v["dxSafetyLimitedSec"]=v["dxSafetyHeldSec"]=0;
         foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec","dxBudgetOvershootSec",
                 "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})render[key]=0;
@@ -92,14 +95,21 @@ public sealed partial class Engine {
             CheckPump();
             bool warm=s.Phase=="gpuWarmup";
             var expiry=Math.Min(at+.65,warm?GpuTiming.MaxWarmupSec:Deadline);
-            var duty=s.GpuCooling?0:Math.Min(governor!.Duty,GpuThermals.DutyCeiling(gpuLimits.Margin(s),true));
+            if(!warm){
+                if(!gpuLimits.FullQueueActive||s.GpuCooling||governor is not {Duty:1,Overlap:true})
+                    throw new Stop("Не удалось подтвердить безопасное состояние GPU при полной подаче.",protection:true);
+                // No timed budget or automatic restart. A missing fresh
+                // reading expires the permit instead of allowing more work.
+                expiry=Math.Min(expiry,at+.20);
+            }
+            var duty=!warm?1:s.GpuCooling?0:Math.Min(governor!.Duty,GpuThermals.DutyCeiling(gpuLimits.Margin(s),true));
             grantedAt=Active;
             cooling=governor!.Cooling;
             holdKey=!s.GpuCooling?null:s.Dispatch?.Reason switch{
                 "channels"=>"dxChannelHoldSec","spike"=>"dxSpikeHoldSec",_=>"dxOtherHoldSec"};
             // Stop submissions if a rapid recheck is late. The independent
             // sensor watchdog still owns the terminal timeout.
-            double? fastUntil=governor is UnpacedGovernor {FastPoll:true}
+            double? fastUntil=warm&&governor is UnpacedGovernor {FastPoll:true}
                 ? Math.Min(at+.20,expiry) : null;
             Volatile.Write(ref grant,new Permit(warm,duty,duty==1&&governor!.Overlap,
                 duty==1&&governor!.Extra,expiry,GpuTiming.Warmup(report),fastUntil));

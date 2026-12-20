@@ -61,7 +61,8 @@ public sealed partial class Engine {
         var v=report.Results;
         checkPower();
         var last=read();
-        gpuLimits.Check(last);
+        if(gpuLimits.FullQueueActive)gpuLimits.CheckFullQueue(last);
+        else gpuLimits.Check(last);
         gpuLimits.CheckRise(report.Samples[^1],last);
         try{ValidateDxWindow(report,measuring,gpuLimits);}
         catch(Stop e) when(!e.Protection&&!e.Fault&&rechecking!=null&&CanRecheck(report,gpuLimits)){

@@ -129,6 +129,14 @@ public sealed class GpuCoreReadings(Report report) {
             spread is >=2 and <=4&&c.Wddm==null&&c.Lhm==s.Temp&&c.Nvml<c.Lhm&&
             c.Nvml<last.CoreSources.Nvml&&s.Load is >=85 and <=100&&s.Mhz>=last.Mhz*.95&&
             !(s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16);
+        // In the full-queue experiment there is no intermediate grant
+        // to qualify with a second poll. Keep the high reading and let the
+        // independent supervisor reject any disagreement or lost channel.
+        if(limits.FullQueueActive){
+            if(spread>4)SuspendSubmissions?.Invoke();
+            Observe(c.Lhm,c.Nvml,c.Wddm);
+            return s;
+        }
         var review=edge?Review.AlignedFall:ReviewFor(s,limits,spread);
         if(review==Review.None&&Consistent&&!limits.Resting&&spread is >4 and <10&&limits.Margin(s)>=16&&
            s.Temp<limits.RestC-5&&s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000)

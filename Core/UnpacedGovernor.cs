@@ -42,6 +42,20 @@ public sealed class UnpacedGovernor(int mode):IRenderGovernor {
         if(!limits.Resting&&limits.CoreReadings is {Spread:>4})
             throw new Stop("Показания температуры GPU расходятся. Нагрузка снята.",protection:true);
         bool off=s.GpuCooling||limits.Resting;
+        if(limits.FullQueueActive&&s.Phase=="render"){
+            // Fixed demand. Entry requires a clean transition from warm-up.
+            // Neither duty nor queue depth tracks a load or clock target.
+            bool blockedStart=prior is {Phase:"gpuWarmup"}&&(prior.GpuCooling||Duty!=1||!Overlap||
+                s.Sec<inhibitUntil||prior.Load>=90&&s.Load>=90&&s.Mhz<prior.Mhz*.8);
+            if(off||limited||driverLimited||blockedStart)
+                throw new Stop("Не удалось подтвердить безопасное состояние GPU при полной подаче. Нагрузка снята.",protection:true);
+            measuring=true;
+            Duty=1;
+            Overlap=Extra=FastPoll=true;
+            Holding=ClockDrop=Watching=RiseCut=PredictedHeat=SafetyCut=false;
+            Reason="full";
+            return;
+        }
         // A hardware alert or an abrupt collapse under load remains a
         // veto across the warm-up boundary. Gradual clock changes are
         // recorded in Samples without comparing them to a boost peak.

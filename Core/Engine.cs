@@ -169,7 +169,9 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     report.Results["thermalBackoff"]=adaptive.Cooling?1:0;
                 }
                 if(continuous&&Graphics(phase)){
-                    bool driverLimited=powerLimited||report.Results.GetValueOrDefault("thermalFlags")!=0||
+                    // Log ordinary power capping separately. Hardware
+                    // slowdowns and thermal alarms remain terminal.
+                    bool driverLimited=(powerLimited&&gpuLimits?.FullQueueActive!=true)||report.Results.GetValueOrDefault("thermalFlags")!=0||
                         report.Results.GetValueOrDefault("slowdownFlags")!=0;
                     bool limited=current.GpuCooling||driverLimited;
                     governor!.Observe(current,gpuLimits!,limited,driverLimited);
@@ -315,7 +317,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     duty=governor!.Duty;
                     if(measuredPhase=="render"&&pulse!=null&&!governor.Cooling&&!governor.Ripple)
                         duty=Math.Max(duty,pulse.Budget(begin));
-                    renderDuty=last.GpuCooling?0:Math.Min(duty,GpuThermals.DutyCeiling(gpuLimits!.Margin(last),true));
+                    renderDuty=last.GpuCooling?0:gpuLimits!.FullQueueActive?duty:Math.Min(duty,GpuThermals.DutyCeiling(gpuLimits.Margin(last),true));
                     canOverlap=renderDuty>0&&governor.Overlap;
                     canDrawLoad=renderDuty>0&&governor.Extra;
                 }

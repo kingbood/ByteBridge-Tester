@@ -37,11 +37,14 @@ function cancel(){
  if(!busy)return
  send('cancel');text('status','Останавливаем…')
 }
-$('start').onclick=()=>$('consent').showModal()
+$('start').onclick=()=>{
+ $('consent').showModal()
+ $('back').focus()
+}
 $('back').onclick=()=>$('consent').close()
 $('go').onclick=()=>{
+ if(!initialized||busy||!$('consent').open)return
  $('consent').close()
- if(!initialized||busy)return
  singleApi=$('apiChoice').value;api=singleApi||'DirectX 11'
  $('steps').replaceChildren(...(singleApi?[api]:['DirectX 11','OpenGL']).map((item,index)=>{
   const row=document.createElement('div')
@@ -111,7 +114,7 @@ function receive(m){
   const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(120,Math.max(0,s.sec-(v.dxWarmupSec||0)))
   $('meter').value=elapsed;text('percent',Math.floor(elapsed*100/120)+'%')
   text('sceneInfo',passTitle()+' · '+(warm?'Прогрев '+time(s.sec):time(elapsed)+' / 02:00'))
-  text('status',v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':FlowHUD.dispatchStatus(s,v)||'Стресс-тест '+api)
+  text('status',FlowHUD.fullMeasurement(s,v)?FlowHUD.dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':FlowHUD.dispatchStatus(s,v)||'Стресс-тест '+api)
   text('values','GPU '+display(s.load)+'% · '+display(s.temp)+' °C · '+display(v.sceneFps)+' FPS')
   FlowHUD.sample(canvas,s,v,width,$('model').textContent);break
  }
@@ -122,6 +125,7 @@ function receive(m){
   $('meter').hidden=$('steps').hidden=true
   const summary=(name,r)=>{
    const x=r.results||{}
+   if(x.dxFullQueue===1)name+=' · Полная подача (эксперимент)'
    const target95=x.dxTargetMin===95||Number.isFinite(x.dx95Sec)||Number.isFinite(x.dx95LongestSec)
    const target=target95?'95–100%':'99–100%'
    const complete=r.severity!=='critical'&&r.state==='diagnostic'&&x.dxPairsVerified===1&&x.dxErrors===0&&(r.errors??0)===0&&(x.renderSec??x.renderWallSec)>=120
@@ -134,7 +138,7 @@ function receive(m){
    const paused=100*x.dxNoWorkSleepSec/x.renderWallSec
    // Permission durations and time spent waiting with no outstanding work
    // may overlap. Never add either to the measured load or to each other.
-   const continuous=x.dxGovernorVersion===17
+   const continuous=[17,18].includes(x.dxGovernorVersion)
    const grants=continuous
     ? '\nПодача без ограничений '+seconds(x.dxUnpacedSec)+
       '\nЗащита · снижение '+seconds(x.dxSafetyLimitedSec)+' · пауза '+seconds(x.dxSafetyHeldSec)
@@ -164,7 +168,7 @@ function receive(m){
    text('values',summary(name,first))
    break
   }
-  text('status',onHold(second)?'OpenGL · время истекло во время защитной паузы':second?.state==='diagnostic'?(first.state==='diagnostic'?'Оба замера завершены':'DirectX завершился на паузе · OpenGL завершён'):second?'OpenGL не завершён':'Второй замер не выполнен')
+  text('status',onHold(second)?'OpenGL · время истекло во время защитной паузы':second?.state==='diagnostic'?(first.state==='diagnostic'?'Оба замера завершены':'DirectX завершился на паузе · OpenGL завершён'):second?'OpenGL не завершён':first.state!=='diagnostic'?'DirectX 11 · замер не завершён':'Второй замер не выполнен')
   text('values',summary('DirectX 11',first)+'\n\n'+(second?summary('OpenGL',second):m.secondError||'OpenGL не запущен.'))
   break
  }

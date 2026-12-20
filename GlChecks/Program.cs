@@ -23,87 +23,49 @@ unsafe class Program {
         var limits=new GpuThermals(report,GpuPlatform.Mobile,localSaturation:true);
         var channels=limits.CoreReadings=new GpuCoreReadings(report);
         var scene=new GlFlight(frames,eglGetProcAddress,_=>{},320);
-        int reads=0,polling=0,overlap=0,retries=0,plateauPairs=0;
-        bool skew=false,fall=false,paused=false,resumed=false;
+        int reads=0,polling=0,overlap=0,trip=0;
         Sample Observe(){
             Volatile.Write(ref polling,1);
             Thread.Sleep(28);
             double elapsed=v.GetValueOrDefault("renderWallSec");
             int temp=55+(reads++%2),load=61,mhz=936;
-            if(edge){
-                temp=Math.Min(87,55+reads);
-                // Simulate gradual clock changes before and during a long
-                // thermal ceiling. These are readings, not a GPU benchmark.
-                if(elapsed>=6)mhz=900;
-                if(elapsed>=8)mhz=888;
-                if(elapsed is >=8 and <15)temp=88;
-                if(elapsed is >=15 and <16)temp=89;
-                if(elapsed is >=20 and <21)temp=90;
-                else if(elapsed is >=21 and <29)temp=84;
-                if(elapsed<12)load=elapsed is >=7 and <9?95:100;
+            if(edge&&elapsed>0){
+                temp=Math.Min(88,56+(int)(elapsed*3));
+                load=elapsed<26?100:61;
+                if(elapsed>=25)mhz=888;
+                if(elapsed>=31&&trip<4)
+                    temp=++trip switch{1=>88,2=>87,3=>75,_=>88};
+                if(elapsed is >=40 and <45)temp=89;
             }
-            int second=temp;
-            bool falling=edge&&elapsed>=10&&!fall;
-            if(falling){fall=true;second=85;}
-            if(edge&&elapsed>=40&&!skew){skew=true;temp=83;second=78;}
+            int second=trip==1?86:temp;
             var sample=new Sample(0,"",temp,Mhz:mhz,Load:load){CoreSources=new(temp,second,null)};
-            var resolved=channels.Resolve(sample,limits,()=>{
-                if(frames.CanSubmitGraphics?.Invoke()==true)
-                    throw new Exception("Work allowed during the extra temperature read");
-                Thread.Sleep(9);
-                retries++;
-                if(falling)return sample with{Temp=85,CoreSources=new(85,85,null)};
-                if(temp==83&&second==78)return sample with{CoreSources=new(83,83,null)};
-                throw new Exception("Unexpected sensor retry");
-            });
+            channels.CheckBeforeTelemetry(limits,temp,null,null);
+            var resolved=channels.Resolve(sample,limits,()=>throw new Exception("Unexpected sensor retry"));
             Volatile.Write(ref polling,0);
             return resolved;
-
         }
         RenderTick Tick(double duty,bool parallel,int n,bool drain,bool extra){
             if(!drain&&Volatile.Read(ref polling)!=0)overlap++;
-            if(frames.SingleDraw||duty<1&&(extra||parallel))throw new Exception("Invalid queue");
-            double sent=frames.Results.GetValueOrDefault("dxPacedDrawsSent");
-            var tick=scene.Pump(duty,parallel,n,drain,extra);
-            if(!drain&&duty==0){
-                paused=true;
-                if(sent!=frames.Results.GetValueOrDefault("dxPacedDrawsSent"))
-                    throw new Exception("Work during pause");
-            }
-            if(tick.Verified&&duty==.95)plateauPairs++;
-            if(paused&&duty==1&&tick.Verified)resumed=true;
-            return tick;
+            if(!drain&&(frames.SingleDraw||duty!=1||!parallel||!extra))
+                throw new Exception("Paced render in fixed session");
+            return scene.Pump(duty,parallel,n,drain,extra);
         }
         new Engine(report,_=>{},()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
         report.Finish("diagnostic","Mesa test with simulated telemetry");
-        double permits=v["dxUnpacedSec"]+v["dxSafetyLimitedSec"]+v["dxSafetyHeldSec"];
-        if(v["dxGovernorVersion"]!=17||permits is <117 or >120.001||v["dx99RequestedSec"]!=v["dxUnpacedSec"])
-            throw new Exception($"Invalid grant accounting {permits}");
+        if(v["dxGovernorVersion"]!=18||v["dxFullQueue"]!=1||v["dxUnpacedSec"] is <118 or >120||
+           v["dx99RequestedSec"]!=v["dxUnpacedSec"]||v["dxSafetyHeldSec"]!=0||v["dxSafetyLimitedSec"]!=0||
+           v["dxNoWorkSleepSec"]!=0||v["dxBudgetSleepSec"]!=0||v["dxDutyAvg"]!=1||
+           report.Samples.Any(x=>x.Phase=="render"&&x.Dispatch is not {Duty:1,Overlap:true,Reason:"full"}))
+            throw new Exception("Unexpected pacing on fixed demand");
         if(edge){
-            var reviewed=report.Samples.Where(x=>x.CoreSources?.BeforeRetry!=null).ToArray();
-            if(retries!=2||v.GetValueOrDefault("dxReviewReadSec")<=0||reviewed.Length!=2||
-                reviewed[0] is not {Temp:88,CoreSources:{Lhm:85},Dispatch:{Duty:.95,Overlap:false}}||
-                reviewed[1] is not {Temp:83,CoreSources:{Nvml:83}})
-                throw new Exception("Extra temperature read or retained peak missing");
-            var measurement=report.Samples.Where(x=>x.Phase=="render").ToArray();
-            if(plateauPairs<2||!measurement.Any(x=>x is {Temp:89,Dispatch:{Duty:<=.25}})||
-               !measurement.Any(x=>x is {Temp:90,Dispatch:{Duty:0}})||
-               !measurement.Any(x=>x is {Temp:84,Dispatch:{Duty:1}})||
-               !paused||!resumed||v["dxProtectSleepSec"]<=0||v["dxRestEvents"]<1||
-               v["dxSafetyLimitedSec"]<6||v["dxSafetyHeldSec"]<.5)
-                throw new Exception($"Missing protection, verification or restart. Plateau pairs {plateauPairs}");
-            if(v["dx95LongestSec"] is <11 or >13||v["dx99LongestSec"] is <6 or >8||
-               v["dx99Sec"]<=v["dx99LongestSec"]||v["dx99Sec"]>=11)
-                throw new Exception("Command mistaken for actual load");
-            Console.WriteLine($"Checked {plateauPairs} pairs under the ceiling, {v["dxSafetyHeldSec"]} s on hold, {retries} sensor retries");
-        }else if(v["dxUnpacedSec"] is <119 or >120||v["dx95Sec"]!=0||v["dx99LongestSec"]!=0||
-                 v["dxSafetyHeldSec"]!=0||v["dxSafetyLimitedSec"]!=0||v["dxNoWorkSleepSec"]!=0)
-            throw new Exception("Unexpected pacing on steady readings");
-        // The simulated 90 °C hold must break the continuous evidence
-        // window. Neither the pause nor its boundary intervals earn time.
+            if(v.GetValueOrDefault("dxConfirmedReturns")!=1||v["dx95LongestSec"] is <25 or >27||
+               v["dx99LongestSec"]!=v["dx95LongestSec"]||!report.Samples.Any(x=>x.Temp==89))
+                throw new Exception("Unverified rebound or false utilization credit");
+        }else if(v["dx95Sec"]!=0||v["dx99LongestSec"]!=0)
+            throw new Exception("Demand counted as GPU utilization");
         double observed=v["dxObservedSec"];
-        if(edge ? observed is <117 or >=119.5 : observed!=120)
-            throw new Exception($"Invalid load evidence duration {observed}");
+        if(observed!=120)throw new Exception($"Invalid load evidence duration {observed}");
+        Console.WriteLine($"100% dispatch for all {v["dxDutySamples"]} polls, {v.GetValueOrDefault("dxConfirmedReturns")} confirmed returns");
         if(v["dxErrors"]!=0||v["dxFrames"]<60||v["dxQueueDepth"]>2||
            v["dxPixels"]!=v["dxFrames"]*1920*1080||v["sceneFrames"]!=v["dxFrames"]*2||overlap==0)
             throw new Exception("Sensor, queue or timing evidence mismatch");

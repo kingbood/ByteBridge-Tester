@@ -17,6 +17,27 @@ public sealed class GpuThermals {
     readonly bool flight;
     public bool ShortFlight {get;}
     bool sustained;
+    readonly Report? fullQueueReport;
+    public bool FullQueueActive {get;private set;}
+    bool fixedSession,reboundUsed;
+    public void BeginFullQueue(){
+        BeginSustained();
+        fixedSession=true;
+    }
+    // Same supervisor on the last poll after draining. Any protective
+    // trip ends the experiment, including the hand-off to a second API.
+    public void CheckFullQueue(Sample sample){
+        Check(sample);
+        if(!FullQueueActive||Resting)
+            throw new Stop("Не удалось подтвердить безопасное состояние GPU после прогрева.",protection:true);
+        if(sample.Temp>=RestC)
+            throw new Stop($"Достигнут температурный предел полной подачи GPU · {sample.Temp:0.#} °C при пороге {RestC} °C. Нагрузка снята.",protection:true);
+        if(sample.Hotspot>=Hotspot-Reserve||sample.MemoryC>=Memory-Reserve)
+            throw new Stop("Достигнут температурный предел полной подачи Hotspot или VRAM. Нагрузка снята.",protection:true);
+        if(CoreReadings is not {Channels:>0,Spread:<=4}||Tracked&&!CoreReadings.Consistent||
+           sample.Mhz is not (>0 and <=30000)||sample.Load is not (>=0 and <=100))
+            throw new Stop("Не удалось подтвердить показания GPU при полной подаче.",protection:true);
+    }
     public void BeginSustained(){
         if(!ShortFlight||Resting)throw new InvalidOperationException();
         sustained=true;
@@ -60,6 +81,7 @@ public sealed class GpuThermals {
         Platform=platform;
         flight=localSaturation&&r.Plan.DxOnly;
         ShortFlight=flight&&r.Plan.Seconds==120;
+        if(ShortFlight)fullQueueReport=r;
         bool compact=platform!=GpuPlatform.Desktop, dual=r.Plan.Combined;
         int cap=dual?(compact?70:72):(compact?75:80);
         Hotspot=dual?(compact?82:85):(compact?86:92);
@@ -182,6 +204,15 @@ public sealed class GpuThermals {
         Tracked=eligible&&(!Resting||Tracked);
         int threshold=RestC!.Value;
         if(s.Temp is not double t||!double.IsFinite(t))throw new Stop("Потерян датчик GPU.",protection:true);
+        // A 120 s fixed pass cannot resume after hitting a limit.
+        // Never start from an unresolved warm-up protection hold.
+        if(fixedSession&&s.Phase=="render"){
+            FullQueueActive=true;
+            CheckFullQueue(s);
+            if(previouslyTracked&&!Tracked)
+                throw new Stop("Не удалось подтвердить показания GPU при полной подаче.",protection:true);
+            return;
+        }
         if(Reconciling){
             if(prior?.Temp==null||CoreReadings==null)throw new Stop("Потерян канал температуры GPU.",protection:true);
             Reconcile(s,prior,t,CoreReadings);
@@ -293,13 +324,46 @@ public sealed class GpuThermals {
         if(margin<=12)return .85+(margin-11)*.10;
         return Math.Min(1,.95+(margin-12)*.05);
     }
+    // Distinguish an isolated low poll between matching readings from
+    // a new, unbounded increase. This never changes the reported peak,
+    // thresholds or cadence. Never infer a rebound from a lone channel.
+    bool KnownReturn(Sample before,Sample now){
+        if(!FullQueueActive||reboundUsed||!Tracked||Resting||fullQueueReport==null||
+           now.Phase!="render"||before.Phase!="render"||now.Sec-before.Sec is <=0 or >.35||
+           now.Temp-before.Temp is not (>=12 and <=15)||now.Temp>RestC-2||Margin(now)<12||
+           now.Hotspot>before.Hotspot||now.MemoryC>before.MemoryC)return false;
+        var rows=fullQueueReport.Samples;
+        if(rows.Count<4||rows[^1]!=before)return false;
+        // The same two (or three) sources must agree at the low and at
+        // the return. Require two preceding hot polls, including one at
+        // least as high as the return, all within a short, controlled span.
+        bool Confirmed(Sample x,int spread){
+            if(x.Phase!="render"||x.GpuCooling||x.CoreSources is not {BeforeRetry:null} c||
+               x.Load is not (>=0 and <=100)||x.Mhz is not (>0 and <=30000))return false;
+            var mask=(c.Lhm.HasValue?1:0)|(c.Nvml.HasValue?2:0)|(c.Wddm.HasValue?4:0);
+            if(CoreReadings is not {Channels:>=2} live||live.Mask!=mask)return false;
+            var peak=Math.Max(c.Lhm??0,Math.Max(c.Nvml??0,c.Wddm??0));
+            return peak==x.Temp&&!(peak-c.Lhm>spread||peak-c.Nvml>spread||peak-c.Wddm>spread);
+        }
+        var a=rows[^3];var b=rows[^2];
+        return a.Dispatch is {Duty:1}&&b.Dispatch is {Duty:1}&&before.Dispatch is {Duty:1}&&
+            now.Sec-a.Sec<=.65&&b.Sec-a.Sec is >0 and <=.25&&before.Sec-b.Sec is >0 and <=.25&&
+            a.Temp>=now.Temp-1&&b.Temp>=now.Temp-1&&(a.Temp>=now.Temp||b.Temp>=now.Temp)&&
+            Confirmed(a,2)&&Confirmed(b,2)&&Confirmed(before,1)&&Confirmed(now,1);
+    }
     public void CheckRise(Sample before,Sample now) {
         if(Margin(now)>12&&RestC==null)return;
         void Verify(string name,double? from,double? to){
             if(to-from>=12)
                 throw new Stop($"Резкий скачок температуры {name} с {from:0.#} до {to:0.#} °C. Нагрузка снята.",protection:true);
         }
-        if(!VerifyingRise&&!Reconciling)Verify("ядра GPU",before.Temp,now.Temp);
+        if(!VerifyingRise&&!Reconciling){
+            if(now.Temp-before.Temp>=12&&KnownReturn(before,now)){
+                reboundUsed=true;
+                var values=fullQueueReport!.Results;
+                values["dxConfirmedReturns"]=values.GetValueOrDefault("dxConfirmedReturns")+1;
+            }else Verify("ядра GPU",before.Temp,now.Temp);
+        }
         Verify("Hotspot",before.Hotspot,now.Hotspot);
         Verify("видеопамяти",before.MemoryC,now.MemoryC);
     }
