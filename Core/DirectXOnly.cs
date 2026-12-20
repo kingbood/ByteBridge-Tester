@@ -3,13 +3,13 @@ namespace ByteBridge;
 
 public sealed partial class Engine {
     public void DirectXOnly(Func<Sample> read,Func<double,bool,int,bool,bool,RenderTick> pump,
-                            Func<double,bool,bool,bool,bool> warmup) {
+                            Func<double,bool,bool,bool,bool> warmup,Action<double>? rechecking=null) {
         var v=report.Results;
         if(!report.Plan.DxOnly||!report.Plan.Valid()||report.Resume!=null||gpuLimits==null||
             report.Plan.SelectedMode<2||v.GetValueOrDefault("dxFlow99")!=1)
             throw new Stop("Нужна новая локальная проверка DirectX 11.");
         v["dxContinuous"]=1;
-        v["dxGovernorVersion"]=4;
+        v["dxGovernorVersion"]=report.Plan.Seconds==120?5:4;
         foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec",
                 "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})v[key]=0;
         v["dxWarmupSec"]=0;
@@ -58,7 +58,41 @@ public sealed partial class Engine {
         var last=read();
         gpuLimits.Check(last);
         gpuLimits.CheckRise(report.Samples[^1],last);
-        ValidateDxWindow(report,measuring,gpuLimits);
+        try{ValidateDxWindow(report,measuring,gpuLimits);}
+        catch(Stop e) when(!e.Protection&&!e.Fault&&rechecking!=null&&CanRecheck(report,gpuLimits)){
+            // Queue already drained. No draws, no extra samples or load credit.
+            var prior=report.Samples[^1];
+            var timerStart=Active;
+            while(gpuLimits.Resting){
+                Thread.Sleep(150);
+                checkPower();
+                double now=Active;
+                var current=read() with{Sec=now,Phase="render",GpuCooling=true};
+                if(Active-timerStart>=15||Active-prior.Sec>1.5||current.Temp==null||
+                    current.Mhz is not (>0 and <=30000)||current.Load is not (>=0 and <=100)||
+                    v.GetValueOrDefault("thermalFlags")>0||v.GetValueOrDefault("slowdownFlags")>0)
+                    throw new Stop("После замера не удалось подтвердить безопасное состояние GPU.",protection:true);
+                gpuLimits.Check(current);
+                gpuLimits.ObserveRest(current,prior);
+                gpuLimits.CheckRise(prior,current);
+                rechecking(current.Temp.Value);
+                prior=current;
+            }
+            v["dxPostCheckSec"]=Math.Round(Active-timerStart,3);
+            v["dxHoldCleared"]=1;
+        }
+    }
+    public static bool CanRecheck(Report r,GpuThermals guard)=>
+        r.Plan.DxOnly&&r.Plan.Seconds==120&&r.GraphicsApi=="DirectX 11"&&guard.Reconciling&&guard.Resting&&
+        r.Results.GetValueOrDefault("dxFinishedOnHold")==1&&r.Results.GetValueOrDefault("dxPairsVerified")==1&&
+        r.Results.GetValueOrDefault("dxErrors",-1)==0&&r.Errors==0&&GpuTiming.Complete(r);
+    public static bool AllowOpenGl(Report r){
+        if(!r.Plan.DxOnly||r.Plan.Seconds!=120||r.GraphicsApi!="DirectX 11"||r.Errors!=0||
+           r.Results.GetValueOrDefault("dxPairsVerified")!=1||r.Results.GetValueOrDefault("dxErrors",-1)!=0||
+           !GpuTiming.Complete(r))return false;
+        return r.Results.GetValueOrDefault("dxFinishedOnHold")==1
+            ? r.Results.GetValueOrDefault("dxHoldCleared")==1&&r.State=="incomplete"&&r.Severity=="incomplete"
+            : r.State=="diagnostic"&&r.Severity=="ok";
     }
     public static void ValidateDxWindow(Report report,bool measuring,GpuThermals gpuLimits){
         var v=report.Results;

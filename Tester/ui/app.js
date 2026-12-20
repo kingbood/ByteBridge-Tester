@@ -81,6 +81,8 @@ function receive(m){
   FlowHUD.clear(canvas);canvas.hidden=true;$('cover').hidden=false
   $('meter').value=0;text('sceneInfo','2/2 · OpenGL · 02:00');text('percent','')
   text('status','DirectX 11 завершён. Подготовка OpenGL…');text('values','');break
+ case 'postCheck':
+  text('status','Сверяем температуру после DirectX · '+display(m.temp)+' °C. Нагрузка снята.');break
  case 'cooldown':
   text('status','Охлаждение перед OpenGL · '+display(m.temp)+' °C')
   text('values','Прошло '+time(m.sec)+' · ожидание до 1 минуты');break
@@ -113,7 +115,7 @@ function receive(m){
     '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors)+
     (Number.isFinite(paused)?'\nПаузы '+paused.toFixed(2).replace('.',',')+'% · регулятор '+display(x.dxBudgetSleepSec)+' с · защита '+display(x.dxProtectSleepSec)+' с':'')
   }
-  text('status',second?.state==='diagnostic'?'Оба замера завершены':second?'OpenGL не завершён':'Второй замер не выполнен')
+  text('status',second?.state==='diagnostic'?(first.state==='diagnostic'?'Оба замера завершены':'DirectX завершился на паузе · OpenGL завершён'):second?'OpenGL не завершён':'Второй замер не выполнен')
   text('values',summary('DirectX 11',first)+'\n\n'+(second?summary('OpenGL',second):m.secondError||'OpenGL не запущен.'))
   break
  }

@@ -79,6 +79,15 @@ public sealed class FlightGovernor(int mode):IRenderGovernor {
             prior!=null&&delta is >=3 and <8&&delta==s.Temp-prior.Temp&&
             !(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC)&&
             window.Any(p=>now-p.Sec>=1&&p.Temp>=s.Temp);
+        // A return to a recent peak can be an oscillation. Only keep feeding
+        // work if the preferred channel corroborates it and no limit is close.
+        bool stableCore=limits.Tracked&&!off&&!Holding&&!PredictedHeat&&margin>=18&&
+            limits.RestC-s.Temp>=8&&limits.CoreReadings is {Spread:<=2}&&
+            s.CoreSources?.PrimaryC is double primary&&Math.Abs(s.Temp!.Value-primary)<=2&&
+            prior?.CoreSources?.PrimaryC is double old&&primary-old<8&&
+            !(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
+        if(stableCore&&delta is >=3 and <8&&window.Count>=3&&
+            window.Any(p=>p.Temp>=s.Temp&&now-p.Sec>=.5))Ripple=true;
         if(Ripple)Watching=false;
         if(!off)window.Enqueue(s);
         Cooling=off||Holding||Watching||PredictedHeat||margin<=10;
@@ -96,7 +105,9 @@ public sealed class FlightGovernor(int mode):IRenderGovernor {
             // Never restore a pre-pause target after a thermal/driver veto.
             if(clear&&limits.ChannelRecovered&&margin>=16)Duty=Math.Min(.75,beforeMismatch);
             double rate=clear ? .52 : limits.Tracked&&margin>=13 ? .12 : .04;
-            Duty=Math.Min(1,Math.Max(.18,Duty)+Math.Min(.22,rate*dt));
+            bool steady=stableCore&&(delta<=1||Ripple)&&!limits.ChannelRecovered;
+            if(steady)rate=1;
+            Duty=Math.Min(1,Math.Max(.18,Duty)+Math.Min(steady?.30:.22,rate*dt));
         }
         if(!off)beforeMismatch=0;
         Duty=Math.Min(cap,Duty);

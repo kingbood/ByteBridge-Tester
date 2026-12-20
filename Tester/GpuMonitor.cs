@@ -13,7 +13,16 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
     public GpuCoreReadings? CrossCheck {get;init;}
     public bool Dedicated {get;init;}
 
+    public GpuThermals? Limits {get;init;}
     public Sample Read() {
+        var s=Poll();
+        if(CrossCheck==null)return s;
+        if(Limits!=null&&report.Plan.DxOnly&&report.Plan.Seconds==120)return CrossCheck.Resolve(s,Limits,Poll);
+        var c=s.CoreSources!;
+        CrossCheck.Observe(c.Lhm,c.Nvml,c.Wddm);
+        return s;
+    }
+    Sample Poll() {
         watch.Begin();
         long start=Stopwatch.GetTimestamp();
         gpu?.Update();
@@ -36,7 +45,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         double? wddm=watch.Track("WDDM · GPU",windows.Temp);
         memory=ThermalWatch.Maximum(memory,watch.Track("NVML · VRAM",ml.MemoryTemperature()));
         watch.Complete();
-        CrossCheck?.Observe(core,nvC,wddm);
+
         var names=new List<string>();
         if(core.HasValue)names.Add("LibreHardwareMonitor");
         if(nvC.HasValue)names.Add("NVML");

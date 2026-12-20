@@ -5,6 +5,59 @@ namespace ByteBridge;
 // per-source loss watchdog remains responsible for channels disappearing.
 public sealed class GpuCoreReadings(Report report) {
     int disagreements,agreeing;
+    string? primary;
+    double? Select(CoreChannels c){
+        if(primary==null){
+            primary=report.Vendor=="NVIDIA"&&c.Nvml.HasValue?"NVML":
+                c.Lhm.HasValue?"LibreHardwareMonitor":c.Wddm.HasValue?"Windows WDDM":"NVML";
+            report.Field("Основной канал GPU",primary);
+        }
+        return primary switch{"NVML"=>c.Nvml,"Windows WDDM"=>c.Wddm,_=>c.Lhm};
+    }
+    // A single asynchronous mismatch is eligible for one immediate, no-submit
+    // resample. Keep every upper bound and never count both polls as agreement.
+    public Sample Resolve(Sample first,GpuThermals limits,Func<Sample> reread){
+        var c=first.CoreSources!;
+        var chosen=Select(c)??throw new Stop("Потерян основной канал температуры GPU.",protection:true);
+        c=c with{PrimaryC=chosen};
+        var s=first with{CoreSources=c};
+        static double Range(CoreChannels x){
+            var values=new[]{x.Nvml,x.Lhm,x.Wddm}.OfType<double>().ToArray();
+            if(values.Length==0||values.Any(t=>!double.IsFinite(t)||t<5||t>145))
+                throw new Stop("Некорректная температура GPU.",protection:true);
+            return values.Max()-values.Min();
+        }
+        static double? Peak(double? a,double? b)=>a.HasValue&&b.HasValue?Math.Max(a.Value,b.Value):a??b;
+        double spread=Range(c);
+        if(Consistent&&!limits.Resting&&spread is >4 and <10&&limits.Margin(s)>=16&&
+           s.Temp<limits.RestC-5&&s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000){
+            limits.Check(s);
+            var v=report.Results;
+            v["gpuCoreSpreadC"]=Math.Max(v.GetValueOrDefault("gpuCoreSpreadC"),spread);
+            v["dxSensorRetries"]=v.GetValueOrDefault("dxSensorRetries")+1;
+            var start=System.Diagnostics.Stopwatch.GetTimestamp();
+            var next=reread();
+            var ms=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            limits.Check(next);
+            var n=next.CoreSources!;
+            if(c.Lhm.HasValue!=n.Lhm.HasValue||c.Nvml.HasValue!=n.Nvml.HasValue||c.Wddm.HasValue!=n.Wddm.HasValue||
+                next.Mhz is not (>0 and <=30000)||next.Load is not (>=0 and <=100)||Range(n)>=10||ms>=500)
+                throw new Stop("Не удалось подтвердить показания GPU при повторном опросе.",protection:true);
+            double current=Select(n)!.Value;
+            // The preferred path may be the lagging one. Accept catch-up to
+            // the already observed high only with fresh agreement, no new peak.
+            bool caughtUp=current>chosen&&current>=first.Temp-1&&next.Temp<=first.Temp;
+            bool matched=ms<=150&&Range(n)<=2&&(Math.Abs(current-chosen)<=4||caughtUp)&&
+                Math.Abs(next.Temp!.Value-first.Temp!.Value)<=4&&limits.Margin(next)>=16;
+            if(matched)v["dxSensorAligned"]=v.GetValueOrDefault("dxSensorAligned")+1;
+            var evidence=matched?n:c;
+            Observe(evidence.Lhm,evidence.Nvml,evidence.Wddm);
+            return next with{Temp=Peak(first.Temp,next.Temp),Hotspot=Peak(first.Hotspot,next.Hotspot),
+                MemoryC=Peak(first.MemoryC,next.MemoryC),CoreSources=n with{PrimaryC=current,BeforeRetry=c,RetryMs=Math.Round(ms,3)}};
+        }
+        Observe(c.Lhm,c.Nvml,c.Wddm);
+        return s;
+    }
     readonly double?[] baseline=new double?[3];
     int changed;
     public double Spread {get;private set;}

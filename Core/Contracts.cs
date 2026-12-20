@@ -96,6 +96,9 @@ public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspo
 }
 public record GpuDispatch(double Duty,bool Overlap,string Reason);
 public record CoreChannels(double? Lhm,double? Nvml,double? Wddm){
+    public double? PrimaryC {get;init;}
+    public CoreChannels? BeforeRetry {get;init;}
+    public double? RetryMs {get;init;}
     // End-to-end API timings, not the age of the driver's internal reading.
     public double? LhmMs {get;init;}
     public double? NvmlMs {get;init;}

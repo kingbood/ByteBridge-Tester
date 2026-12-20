@@ -452,7 +452,7 @@ sealed partial class MainForm : Form {
                     Send(new{type="nextApi"});
                     continue;
                 }
-                if(type=="cooldown"&&firstPass.HasValue){
+                if(type=="postCheck"||type=="cooldown"&&firstPass.HasValue){
                     GpuThermals.CheckSupervisor(message.GetProperty("temp").GetDouble());
                     Send(message);continue;
                 }

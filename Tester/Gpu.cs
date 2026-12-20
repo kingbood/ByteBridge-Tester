@@ -139,7 +139,7 @@ internal sealed partial class Worker {
             if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
             Identify();
             var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
-                CrossCheck=limits.CoreReadings,
+                CrossCheck=limits.CoreReadings,Limits=limits,
                 Dedicated=!shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
             };
             double? Free() {
@@ -291,7 +291,7 @@ internal sealed partial class Worker {
                     var glSample=Read();
                     RenderControl.CheckStart(r.Plan.SelectedMode,glSample,limits.Core,limits);
                     Engine(limits).DirectXOnly(Read,engine.Pump,engine.Warmup);
-                }else Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup);
+                }else Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup,temp=>Send(new{type="postCheck",temp}));
                 encoding?.Wait(500);
                 return;
             }

@@ -46,6 +46,8 @@ const assert=require('node:assert/strict')
  }
  await p.keyboard.press('Escape')
  const first={graphicsApi:'DirectX 11',state:'diagnostic',results:{dx99LongestSec:118,dxObservedSec:120,dxErrors:0,dxPairsVerified:1,renderWallSec:120,dxNoWorkSleepSec:6,dxBudgetSleepSec:4,dxProtectSleepSec:2,dxVerifierSleepSec:0}}
+ await msg({type:'postCheck',temp:57})
+ assert.match(await p.innerText('#status'),/Сверяем температуру после DirectX/)
  await msg({type:'nextApi',report:first})
  await msg({type:'cooldown',temp:65,sec:3})
  assert.match(await p.innerText('#status'),/Охлаждение/)
