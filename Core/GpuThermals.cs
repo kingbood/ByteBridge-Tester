@@ -100,7 +100,7 @@ public sealed class GpuThermals {
             // Back off before this point and stop dispatching work here.
             normalRest=conservativeControl-6;
             r.Results["gpuRestC"]=normalRest.Value;
-            r.Field("Пауза охлаждения GPU","Применяем фактические границы этапа. После снижения на 6 °C нагрузка возвращается постепенно.");
+            r.Field("Пауза охлаждения GPU","Применяем фактические границы этапа. После снижения на 6 °C тестер проверяет возможность возврата нагрузки.");
         }
         var profile=platform switch {GpuPlatform.Mobile=>"Ноутбук",GpuPlatform.Desktop=>"Стационарный ПК",_=>"Тип ПК неизвестен · щадящие пороги"};
         r.Field("Термозащита GPU",profile+" · "+Source);

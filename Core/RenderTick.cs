@@ -10,13 +10,14 @@ public enum RenderJob { Wait, Draw, Pair }
 // the number of GPU commands, CPU comparisons or polls. This is a conservative
 // scheduler budget, not evidence of GPU utilization. Never bank idle credit.
 public sealed class RenderBudget {
-    double last,owed,previousDuty=1;
+    double last,owed,mandatoryIdle,previousDuty=1;
     bool started,paused;
     double pausedIdle;
     void Account(double now,bool pending) {
         if(!double.IsFinite(now)||now<last)throw new ArgumentOutOfRangeException(nameof(now));
         double dt=now-last;
         owed=pending ? owed+dt*(1/previousDuty-1) : Math.Max(0,owed-dt);
+        if(!pending)mandatoryIdle=Math.Max(0,mandatoryIdle-dt);
         if(paused&&!pending)pausedIdle+=dt;
         last=now;
     }
@@ -31,17 +32,22 @@ public sealed class RenderBudget {
         Account(now,pending);
         // A sharp thermal/power cut must take effect before issuing another
         // full pair, even when the previous budget allowed continuous work.
-        if(started&&previousDuty-duty>=.15)owed=Math.Max(owed,.12-pausedIdle);
+        if(started&&previousDuty-duty>=.15){
+            mandatoryIdle=Math.Max(mandatoryIdle,.12-pausedIdle);
+            owed=Math.Max(owed,mandatoryIdle);
+        }
         // A fresh full clearance supersedes pacing from a previous ramp.
         // Pausing/draining never grants clearance.
-        if(continuousClearance&&duty==1)owed=0;
+        // Full clearance can cancel ordinary pacing but never the minimum
+        // empty-queue interval required after a sharp safety cut.
+        if(continuousClearance&&duty==1)owed=mandatoryIdle;
         started=true;
         previousDuty=duty;
         paused=false;
         pausedIdle=0;
     }
     public bool CanSubmit(int pending,bool overlap) =>
-        !paused&&(pending==0 ? owed<=0 : pending==1&&overlap&&owed<.018);
+        !paused&&mandatoryIdle<=0&&(pending==0 ? owed<=0 : pending==1&&overlap&&owed<.018);
     // A lower duty restricts the GPU queue to one command, not the
     // CPU worker. A draw needs neither staging buffer nor CPU pixel array.
     // Always give a due verification priority once those buffers are free.

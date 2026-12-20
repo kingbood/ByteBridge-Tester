@@ -223,8 +223,8 @@ internal sealed unsafe partial class GlFlight {
             if(next!=RenderJob.Wait)Issue(next==RenderJob.Pair);
         }
         // On a slow driver poll with fresh clearance, return to the
-        // supervisor immediately. Never sleep on an empty full-duty queue.
-        if(!full&&!submitted&&!verified&&jobs.Count==0&&(!drain||!Empty)){
+        // supervisor immediately. Only a mandatory thermal wait can outlive a new full grant.
+        if((!full||budget.Remaining>0)&&!submitted&&!verified&&jobs.Count==0&&(!drain||!Empty)){
             long before=Stopwatch.GetTimestamp();
             if(paced&&budget.ShortWait(duty))Thread.Yield();
             else Thread.Sleep(1);

@@ -111,7 +111,7 @@ function receive(m){
   const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(120,Math.max(0,s.sec-(v.dxWarmupSec||0)))
   $('meter').value=elapsed;text('percent',Math.floor(elapsed*100/120)+'%')
   text('sceneInfo',passTitle()+' · '+(warm?'Прогрев '+time(s.sec):time(elapsed)+' / 02:00'))
-  text('status',v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':'Стресс-тест '+api)
+  text('status',v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':FlowHUD.dispatchStatus(s,v)||'Стресс-тест '+api)
   text('values','GPU '+display(s.load)+'% · '+display(s.temp)+' °C · '+display(v.sceneFps)+' FPS')
   FlowHUD.sample(canvas,s,v,width,$('model').textContent);break
  }
@@ -132,12 +132,22 @@ function receive(m){
    if(!x.renderWallSec)return name+' · '+status
    const seconds=value=>Number.isFinite(value)?value.toLocaleString('ru-RU',{maximumFractionDigits:2})+' с':'—'
    const paused=100*x.dxNoWorkSleepSec/x.renderWallSec
+   // Permission durations and time spent waiting with no outstanding work
+   // may overlap. Never add either to the measured load or to each other.
+   const continuous=x.dxGovernorVersion===17
+   const grants=continuous
+    ? '\nПодача без ограничений '+seconds(x.dxUnpacedSec)+
+      '\nЗащита · снижение '+seconds(x.dxSafetyLimitedSec)+' · пауза '+seconds(x.dxSafetyHeldSec)
+    : ''
+   const waits=!Number.isFinite(paused)?'':continuous
+    ? '\nОжидание с пустой очередью '+seconds(x.dxNoWorkSleepSec)+' ('+paused.toFixed(2).replace('.',',')+'%)'
+    : '\nПаузы тестера '+paused.toFixed(2).replace('.',',')+'% · ограничение '+seconds(x.dxBudgetSleepSec)+' · защита '+seconds(x.dxProtectSleepSec)+(x.dxVerifierSleepSec>0?' · сверка '+seconds(x.dxVerifierSleepSec):'')
    const band=(low,longest,total)=>'\n'+low+'–100% подряд '+seconds(longest)+' · всего '+seconds(total)
    return name+' · '+status+'\nСредняя '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%'+
     (target95?band(95,x.dx95LongestSec,x.dx95Sec):'')+band(99,x.dx99LongestSec,x.dx99Sec)+
     (target95&&x.dxObservedSec!==120?'\nС данными о загрузке '+seconds(x.dxObservedSec)+' из 120 с':'')+
     '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors)+
-    (Number.isFinite(paused)?'\nПаузы тестера '+paused.toFixed(2).replace('.',',')+'% · ограничение '+seconds(x.dxBudgetSleepSec)+' · защита '+seconds(x.dxProtectSleepSec)+(x.dxVerifierSleepSec>0?' · сверка '+seconds(x.dxVerifierSleepSec):''):'')+
+    grants+waits+
     (Number.isFinite(x.cooldownIdleDeltaC)?'\nДо прогрева · DirectX '+display(x.cooldownReferenceC)+' °C · OpenGL '+display(x.idleC)+' °C'+
       (x.cooldownMismatch?' · условия старта различались':''):'')
   }

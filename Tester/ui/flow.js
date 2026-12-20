@@ -170,6 +170,14 @@ window.FlowHUD=(()=>{
   el('flowMeter').firstElementChild.style.width=percent
   el('flowTime').textContent=p?'Этап GPU · '+el('nbElapsed').textContent:el('sceneInfo').textContent
  }
+ // The dispatch grant describes the tester, not the utilization sensor.
+ function dispatchStatus(s,v){
+  if(v.dxGovernorVersion!==17||s.phase!=='render')return ''
+  const duty=s.dispatch?.duty??v.dxDutyNow
+  if(s.gpuCooling||duty===0)return 'Защитная пауза'
+  if(duty>0&&duty<1)return 'Защита ограничила подачу кадров'
+  return duty===1?'Непрерывная подача кадров':''
+ }
  function refresh(){
   if(!active)return
   const {s,v,laptop,width,name}=last
@@ -207,12 +215,12 @@ window.FlowHUD=(()=>{
    copy.querySelector('small')?.remove()
    return copy
   }))
-  const state=v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · проверяем охлаждение':v.dxValidating?'Повторный опрос датчиков · кадр на паузе':v.gpuReconciling?'Сверяем температуру · на экране последний проверенный кадр':v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
+  const state=v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · проверяем охлаждение':v.dxValidating?'Повторный опрос датчиков · кадр на паузе':v.gpuReconciling?'Сверяем температуру · на экране последний проверенный кадр':v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):dispatchStatus(s,v)||(v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':'')
   if(el('flowState').textContent!==state)el('flowState').textContent=state
   tick()
  }
  return {
-  tick,
+  tick,dispatchStatus,
   sample(target,s,v,width,name){
    if(s.phase!=='gpuWarmup'&&s.phase!=='render')return
    const laptop=target.id==='nbLive'

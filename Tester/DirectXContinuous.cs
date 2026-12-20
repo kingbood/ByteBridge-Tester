@@ -316,13 +316,10 @@ internal sealed unsafe partial class DirectXStress {
         }
         // After a slow driver call return to the sensor loop first.
         if(submitted||elapsed3D.Elapsed.TotalSeconds-now>.05)return new(false,StreamEmpty);
-        // With only 11–13 C of stable reserve, submit at most one
-        // render instead of a second (heavier) readback pair. No batch
-        // growth and no bypass of the wall-time budget or thermal cap.
+        // A protective ceiling restricts queue depth and batch size.
+        // Leave verification eligible even during a prolonged limit.
         drawCount=headroom?flow!.Batch:1;
         if(headroom)iterations=Math.Max(iterations,flow!.Iterations);
-        // During the bounded taper, retire prior evidence but don't issue
-        // a fresh double render or grow the batch between sensor reads.
         bool paced=report.CanSubmitGraphics!=null&&!overlap&&duty is >0 and <1;
         if(!drain&&report.CanSubmitGraphics!=null&&(resting||report.SingleDraw))
             nextSample=Math.Max(nextSample,now+.20);

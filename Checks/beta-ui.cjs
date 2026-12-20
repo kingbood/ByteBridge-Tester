@@ -20,7 +20,7 @@ const assert=require('node:assert/strict')
  await p.screenshot({path:'../beta.png'})
  assert.equal(await p.innerText('#cover h2'),'95–100%')
  await p.click('#start')
- assert.match(await p.innerText('#consent'),/95–100%.*2 минуты/)
+ assert.match(await p.innerText('#consent'),/95–100%.*2 минуты.*непрерывно подаёт кадры.*Защита.*90 °C/)
  await p.click('#go')
  const run=await p.evaluate(()=>window.actions.at(-1))
  assert(run.plan.flow99&&run.plan.seconds===120&&run.flowConsent&&!('singleApi' in run.plan))
@@ -79,6 +79,16 @@ const assert=require('node:assert/strict')
  assert.match(comparison,/DirectX 11 · 95–100% все 2 минуты[\s\S]*95–100% подряд 120 с · всего 120 с[\s\S]*99–100% подряд 39,69 с · всего 94,39 с/)
  assert.match(comparison,/OpenGL · 2 минуты при 95–100% не подтверждены[\s\S]*95–100% подряд 5,72 с · всего 8 с[\s\S]*99–100% подряд 5,14 с · всего 6,25 с/)
  assert.match(comparison,/116,84 с из 120 с[\s\S]*ограничение 52,84 с · защита 2,21 с/)
+ const continuous={...measured,dxGovernorVersion:17,dxUnpacedSec:120,dxSafetyLimitedSec:0,dxSafetyHeldSec:0,
+  dxLoad:61,dx95Sec:0,dx95LongestSec:0,dx99Sec:0,dx99LongestSec:0}
+ await msg({type:'done',report:{...first,results:continuous,openGl:{...first,graphicsApi:'OpenGL',results:{
+  ...continuous,dxUnpacedSec:90,dxSafetyLimitedSec:24,dxSafetyHeldSec:6,dxObservedSec:113.5,
+  dxNoWorkSleepSec:9,dxBudgetSleepSec:4,dxProtectSleepSec:5}}}})
+ const grants=await p.innerText('#values')
+ assert.match(grants,/DirectX 11 · 2 минуты при 95–100% не подтверждены[\s\S]*Средняя 61%[\s\S]*95–100% подряд 0 с[\s\S]*Подача без ограничений 120 с/)
+ assert.match(grants,/OpenGL[\s\S]*Подача без ограничений 90 с[\s\S]*Защита · снижение 24 с · пауза 6 с[\s\S]*Ожидание с пустой очередью 9 с \(7,50%\)/)
+ assert.doesNotMatch(grants,/Паузы тестера|все 2 минуты/)
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'results exceed viewport')
  for(const missing of [{dx95LongestSec:119.99},{dxObservedSec:119.99},{dxPairsVerified:0},{dxFinishedOnHold:1},{dxErrors:1},
     {dx95LongestSec:undefined,dx95Sec:undefined,dx99LongestSec:120,dx99RequestedSec:120}]){
   await msg({type:'done',report:{...first,results:{...measured,...missing}}})
@@ -123,6 +133,16 @@ const assert=require('node:assert/strict')
   assert.equal(await p.innerText('#flowTime'),singleApi+' · 00:15 / 02:00')
   assert.equal(await p.textContent('#flowKind'),singleApi)
   assert.equal(await p.innerText('#flowSteps'),singleApi+' · 2 мин')
+  for(const [duty,expected,extra] of [
+   [1,'Непрерывная подача кадров'],[.95,'Защита ограничила подачу кадров'],[0,'Защитная пауза'],
+   [0,'Пауза охлаждения',{gpuResting:1,gpuRestC:90}]
+  ]){
+   await msg({type:'sample',sample:{phase:'render',sec:30,temp:71,load:61,dispatch:{duty}},counters:{
+    dxGovernorVersion:17,dxFlightVersion:1,dxFlow99:1,dxTargetMin:95,dxWarmupSec:15,glEngine:singleApi==='OpenGL'?1:0,...extra}})
+   assert.equal(await p.textContent('#status'),expected)
+   assert((await p.textContent('#flowState')).startsWith(expected))
+   assert.match(await p.innerText('#flowStats'),/61%/)
+  }
   await msg({type:'done',report:{...first,graphicsApi:singleApi}})
   assert.equal(await p.innerText('#status'),singleApi+' · замер завершён')
   const values=await p.innerText('#values')

@@ -66,7 +66,7 @@ public sealed class GpuCoreReadings(Report report) {
             bool lag=p.Temp-c.Lhm>1||p.Temp-c.Nvml>1||p.Temp-c.Wddm>1;
             if(band){
                 if(gap<0||gap>3||lag)break;
-                if(gap==0&&p.Dispatch.Reason=="taper")return count>=2&&p.Dispatch.Duty>=.90?Review.Band:Review.None;
+                if(gap==0&&p.Dispatch.Reason is ("taper" or "thermal"))return count>=2&&p.Dispatch.Duty>=.90?Review.Band:Review.None;
                 if(p.Load>=99&&p.Dispatch.Overlap&&gap<=1)near++;
             }else{
                 if(p.Load<99||!p.Dispatch.Overlap||p.Dispatch.Duty!=1||gap<=0||gap>3||lastTime-p.Sec>.30)break;
@@ -124,7 +124,7 @@ public sealed class GpuCoreReadings(Report report) {
         // apply this path to an actual (>4 degree) channel dispute.
         var last=report.Samples.LastOrDefault();
         bool edge=limits.ShortFlight&&limits.Tracked&&Consistent&&!limits.Resting&&
-            last is {Phase:"render",Dispatch:{Reason:"taper",Duty:>.94 and <.96},CoreSources:{BeforeRetry:null}}&&
+            last is {Phase:"render",Dispatch:{Reason:"taper" or "thermal",Duty:>.94 and <.96},CoreSources:{BeforeRetry:null}}&&
             last.Temp==s.Temp&&s.Temp==limits.RestC-2&&limits.Margin(s)>=12&&
             spread is >=2 and <=4&&c.Wddm==null&&c.Lhm==s.Temp&&c.Nvml<c.Lhm&&
             c.Nvml<last.CoreSources.Nvml&&s.Load is >=85 and <=100&&s.Mhz>=last.Mhz*.95&&
