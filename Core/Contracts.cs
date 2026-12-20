@@ -102,6 +102,10 @@ public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspo
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CoreChannels? CoreSources {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FanSample? Fans {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ThrottleFlags? Flags {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public GpuDispatch? Dispatch {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GpuTelemetryGap {get;init;}
@@ -125,6 +129,8 @@ public class Report(Plan plan) {
     public const string CurrentVersion="0.8.0";
     public string Version {get;}=CurrentVersion;
     public Plan Plan {get;private set;}=plan;
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GpuTrace? GpuTelemetry {get;private set;}
     public Report? OpenGl {get;set;}
     public string? GraphicsApi {get;set;}
     public void SelectGpuLoad(int mode) {
@@ -220,6 +226,7 @@ public class Report(Plan plan) {
             if(UnitHash!=null) DeviceId=Wire.Hash(key+"|"+UnitHash);
             Configuration=Wire.Hash(key+"|"+Wire.Json(Facts.Where(x=>!BoardSensorReport.IsReading(x.Key)&&!GraphicsInfo.IsSource(x.Key)).OrderBy(x=>x.Key,StringComparer.Ordinal)));
         }
+        if(Plan.FlowTenMinutes&&Plan.Valid())GpuTelemetry=GpuTrace.Build(this);
         Snapshot=Wire.Hash(Wire.Json(new{State,Started,Finished,Samples,Results,Errors,Passes}));
     }
 }

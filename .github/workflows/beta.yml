@@ -93,9 +93,9 @@ jobs:
       - name: Check startup and signed beta upgrade on Windows
         shell: pwsh
         run: |
-          # Exercise the actual shipped 1.0.22 client, including its original trust policy.
-          Invoke-WebRequest "https://github.com/kingbood/ByteBridge-Tester/releases/download/beta-dx11-v1.0.22/ByteBridge-Beta-win-x64.zip" -OutFile old.zip
-          if ((Get-FileHash old.zip -Algorithm SHA256).Hash -ne "ad388d633e0f5c5463bd7b0424acb0e405a7c2ba9aa49a150dbbf74925ba64db") {throw 'Unexpected beta archive'}
+          # Exercise the actual shipped 1.0.23 client, including its original trust policy.
+          Invoke-WebRequest "https://github.com/kingbood/ByteBridge-Tester/releases/download/beta-dx11-v1.0.23/ByteBridge-Beta-win-x64.zip" -OutFile old.zip
+          if ((Get-FileHash old.zip -Algorithm SHA256).Hash -ne "795dec040f1d53ff210a8304cff5f40b8575dd2c08a1915d4ee30729a9a6ac74") {throw 'Unexpected beta archive'}
           Expand-Archive -Path old.zip -DestinationPath out
           Rename-Item out/ByteBridge-Beta old
           $expected = ([xml](Get-Content Tester/Tester.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText

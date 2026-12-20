@@ -89,14 +89,15 @@ internal sealed partial class Worker(Report r) {
             else report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
         } catch(MissingCpuTemperature e) when(preflight){
             Send(new{type="cpuUnavailable",reason=e.Message,sensor=e.Sensor,pawn=new Worker(report).PawnStatus(),firmware=BoardSensors.FirmwareTemperatures()});return;
-        } catch(Stop e) {report.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
-        catch(DllNotFoundException) {report.Finish("incomplete","Нет необходимой библиотеки драйвера. Для GPU требуется OpenCL.");}
-        catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}
-        catch(Exception e) {report.Finish("incomplete","Проверка прервана · "+e.GetType().Name+" · "+e.HResult.ToString("X8"));}
+        } catch(Stop e) {SystemIncidents.AfterFailure(report);report.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
+        catch(DllNotFoundException) {SystemIncidents.AfterFailure(report);report.Finish("incomplete","Нет необходимой библиотеки драйвера. Для GPU требуется OpenCL.");}
+        catch(UnauthorizedAccessException) {SystemIncidents.AfterFailure(report);report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}
+        catch(Exception e) {SystemIncidents.AfterFailure(report);report.Finish("incomplete","Проверка прервана · "+e.GetType().Name+" · "+e.HResult.ToString("X8"));}
         if(probe){Send(new{type="problem",reason=report.Reason});return;}
         if(scope!=null&&(!resume||report.Resume!=null)&&((!cycle&&!online&&report.State=="completed")||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
             ProgressStore.Clear(scope);
         if(plan.SingleApi==null&&selected!=null&&ByteBridge.Engine.AllowOpenGl(report)){
+            long switchAt=Stopwatch.GetTimestamp();
             Send(new{type="nextApi",report});
             var second=new Report(plan){GraphicsApi="OpenGL"};
             report.OpenGl=second;
@@ -112,12 +113,11 @@ internal sealed partial class Worker(Report r) {
                 }
                 second.Results["handoffAfterMiB"]=SystemMemory.Read().AvailableMiB;
                 var glWorker=new Worker(second);
-                glWorker.Gpu(false,selected,false,false,true,false,firstIdleC:report.Results.GetValueOrDefault("idleC"));
+                glWorker.Gpu(false,selected,false,false,true,false,priorPass:report.Samples.Last(x=>x.Phase=="render"),switchAt:switchAt);
                 SystemIncidents.Review(second);
                 second.Finish("diagnostic","Замер OpenGL завершён. Тест без оценки.");
-            }catch(Stop e){second.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
-            catch(Exception e){second.Finish("incomplete","Ошибка OpenGL · "+e.GetType().Name);}
-            GpuCooldown.RecordComparison(second);
+            }catch(Stop e){SystemIncidents.AfterFailure(second);second.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
+            catch(Exception e){SystemIncidents.AfterFailure(second);second.Finish("incomplete","Ошибка OpenGL · "+e.GetType().Name);}
         }
         Send(new{type="done",report});
     }

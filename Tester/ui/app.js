@@ -7,10 +7,10 @@ const text=(id,value)=>{$(id).textContent=value}
 const canvas=$('dxLive')
 const duration=$('meter').max
 let api='DirectX 11',singleApi=''
-const passTitle=()=>singleApi||((api==='OpenGL'?'2/2 · ':'1/2 · ')+api)
+const passTitle=()=>singleApi||((api==='OpenGL'?'Этап 4/7 — ':'Этап 3/7 — ')+api)
 function configure(){
  const selected=$('apiChoice').value
- text('start',selected?'Запустить '+selected:'Запустить оба теста')
+ text('start',selected?'Запустить '+selected:'Начать проверку')
  text('runLength',selected?selected+' · 10 минут':'Два замера по 10 минут')
  if($('save').hidden)text('sceneInfo',selected?'10:00 + прогрев':'2 × 10:00 + прогрев')
 }
@@ -49,7 +49,7 @@ $('go').onclick=()=>{
  singleApi=$('apiChoice').value;api=singleApi||'DirectX 11'
  $('steps').replaceChildren(...(singleApi?[api]:['DirectX 11','OpenGL']).map((item,index)=>{
   const row=document.createElement('div')
-  row.textContent=(singleApi?'':'0'+(index+1)+'　')+item+' · 10 мин'
+  row.textContent=(singleApi?'':'0'+(index+3)+'　')+item+' · 10 мин'
   return row
  }))
  width=+$('size').value;generation++;busy=true;lock(true)
@@ -96,33 +96,34 @@ function receive(m){
  case 'identified':text('model',m.model);break
  case 'nextApi':
   api='OpenGL';phase='';generation++
-  FlowHUD.clear(canvas);canvas.hidden=true;$('cover').hidden=false
-  $('meter').value=0;text('sceneInfo','2/2 · OpenGL · 10:00');text('percent','')
-  text('status','DirectX 11 завершён. Подготовка OpenGL…');text('values','');break
+  $('meter').value=0;text('sceneInfo',passTitle()+' · 10:00');text('percent','')
+  text('status','DirectX 11 завершён. Подготовка OpenGL…');text('values','')
+  FlowHUD.handoff($('status').textContent);break
  case 'memoryWait':
   text('status','Перед запуском OpenGL ждём освобождения памяти…')
   text('values','Свободно ОЗУ '+display(m.ram)+' МиБ · запас Windows '+display(m.commit)+
    ' МиБ · нужно '+display(m.required)+' МиБ · '+time(m.sec)+' / '+time(m.limit))
+  FlowHUD.handoff($('status').textContent+' '+$('values').textContent)
   break
  case 'postCheck':
   text('status','Сверяем температуру после DirectX · '+display(m.temp)+' °C. Нагрузка снята.');break
- case 'cooldown':
-  text('status','Охлаждение перед OpenGL · '+display(m.temp)+' °C · GPU '+display(m.load)+'%')
-  text('values',(Number.isFinite(m.reference)&&m.preferred<m.target&&m.sec<55
-   ?'До прогрева DirectX было '+display(m.reference)+' °C. Ждём до '+display(m.preferred)+' °C'
-   :'Ждём стабильную температуру до '+display(m.target)+' °C')+' и загрузку до 25% · '+time(m.sec)+' / 01:00');break
+ case 'handoffWait':
+  text('status',m.reason==='load'?'Ждём завершения других нагрузок':'Ждём безопасной температуры для запуска OpenGL')
+  text('values',display(m.temp)+' °C · GPU '+display(m.load)+'% · '+time(m.sec))
+  FlowHUD.handoff($('status').textContent+' · '+$('values').textContent);break
  case 'preview':return preview(m.png)
  case 'flowClose':FlowHUD.nativeExit();break
  case 'sample':{
   const s=m.sample,v=m.counters||{}
   if(!busy||!['render','gpuWarmup'].includes(s.phase))break
   phase=s.phase
+  const live=api==='OpenGL'?{...v,glEngine:1}:v
   const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(duration,Math.max(0,s.sec-(v.dxWarmupSec||0)))
   $('meter').value=elapsed;text('percent',Math.floor(elapsed*100/duration)+'%')
   text('sceneInfo',passTitle()+' · '+(warm?'Прогрев '+time(s.sec):time(elapsed)+' / 10:00'))
   text('status',FlowHUD.fullMeasurement(s,v)?FlowHUD.dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?(v.dxGovernorVersion===20?'Прогрев GPU':'Подбор нагрузки'):FlowHUD.dispatchStatus(s,v)||'Стресс-тест '+api)
   text('values','GPU '+display(s.load)+'% · '+display(s.temp)+' °C · '+display(v.sceneFps)+' FPS')
-  FlowHUD.sample(canvas,s,v,width,$('model').textContent);break
+  FlowHUD.sample(canvas,s,live,width,$('model').textContent);break
  }
  case 'done':{
   reset();$('save').hidden=false
@@ -158,9 +159,10 @@ function receive(m){
    return name+' · '+status+'\nСредняя '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%'+
     (target95?band(95,x.dx95LongestSec,x.dx95Sec):'')+band(99,x.dx99LongestSec,x.dx99Sec)+
     (target95&&x.dxObservedSec!==total?'\nС данными о загрузке '+seconds(x.dxObservedSec)+' из '+total+' с':'')+
-    '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors)+
+    '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxFrames>0||x.dxErrors>0?x.dxErrors:null)+
     grants+waits+
     (x.dxSensorWaits>0?'\nОжидание свежих данных GPU · '+Math.ceil(x.dxSensorWaitSec*1000)+' мс. Непрерывная серия прервана.':'')+
+    (Number.isFinite(x.handoffSec)?'\nПереход к OpenGL '+seconds(x.handoffSec)+' · до прогрева '+display(x.handoffStartC)+' °C · ожидание защиты '+seconds(x.handoffWaitSec):'')+
     (Number.isFinite(x.cooldownIdleDeltaC)?'\nДо прогрева · DirectX '+display(x.cooldownReferenceC)+' °C · OpenGL '+display(x.idleC)+' °C'+
       (x.cooldownMismatch?' · условия старта различались':''):'')
   }

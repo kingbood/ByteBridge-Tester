@@ -68,8 +68,8 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         else report.Miss("Термодатчик выбранной видеокарты");
         var temp=ThermalWatch.Maximum(core,ThermalWatch.Maximum(nvC,wddm));
         if(Limits!=null)CrossCheck?.CheckBeforeTelemetry(Limits,temp,hot,memory);
-        if(ml.Ready)throttle.Observe("NVIDIA NVML",ml.Reasons());
-        else throttle.Observe(driver.Source,driver.Read());
+        var flags=ml.Ready?ml.Reasons():driver.Read();
+        throttle.Observe(ml.Ready?"NVIDIA NVML":driver.Source,flags);
 
         double? Measure(SensorType type,string name,double max)=>ThermalWatch.Metric(sensors,type,n=>n==name,max);
         void Update(string key,double? value){
@@ -88,6 +88,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         // availability check still run for every measurement.
         // Stagger the three display-only groups. Defer them altogether
         // when this poll has already spent its normal scheduling interval.
+        FanSample? fans=null;
         if(!streaming||((lastDisplayPoll==0||Stopwatch.GetElapsedTime(lastDisplayPoll).TotalSeconds>=.33)
                 &&Stopwatch.GetElapsedTime(start).TotalSeconds<GpuSensorWindow.PollPeriod)){
             long displayStart=Stopwatch.GetTimestamp();
@@ -98,6 +99,9 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
                     Update($"fan{i}Pct",ml.FanPct(i));
                     Update($"fan{i}Rpm",ThermalWatch.Metric(sensors.Where(x=>x.Index==i),SensorType.Fan,_=>true,30000));
                 }
+                double? Fan(string key)=>report.Results.TryGetValue(key,out var n)?n:null;
+                if(report.Plan.FlowTenMinutes)
+                    fans=new(Fan("fan0Rpm"),Fan("fan1Rpm"),Fan("fan0Pct"),Fan("fan1Pct"));
             }
             if(streaming){
                 PeakMs("dxDisplayPollMaxMs",displayStart);
@@ -133,7 +137,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
             ml.Watts()??Measure(SensorType.Power,"GPU Total",3000)??Measure(SensorType.Power,"GPU Package",3000)
                 ??Measure(SensorType.Power,"GPU Power",3000)??Measure(SensorType.Power,"GPU PPT",3000)??Measure(SensorType.Power,"GPU Core",3000),
             ThermalWatch.Metric(sensors,SensorType.Fan,_=>true,30000)??windows.Rpm,
-            load){CoreSources=sources};
+            load){CoreSources=sources,Fans=fans,Flags=report.Plan.FlowTenMinutes?flags:null};
         if(streaming)PeakMs("dxTelemetryMaxMs",telemetry);
         return sample;
     }

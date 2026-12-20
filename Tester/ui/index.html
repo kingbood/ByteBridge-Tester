@@ -27,15 +27,15 @@
 <p id="status" role="status">Проверяем обновления…</p>
 <div class="line"><strong id="sceneInfo">2 × 10:00 + прогрев</strong><strong id="percent"></strong></div>
 <progress id="meter" max="600" value="0"></progress>
-<div id="steps" hidden><div>01　DirectX 11 · 10 мин</div><div>02　OpenGL · 10 мин</div></div>
+<div id="steps" hidden><div>03　DirectX 11 · 10 мин</div><div>04　OpenGL · 10 мин</div></div>
 <div id="values"></div>
 <label>Графический тест <select id="apiChoice" disabled><option value="">Оба по очереди</option><option value="DirectX 11">Только DirectX 11</option><option value="OpenGL">Только OpenGL</option></select></label>
 <label>Разрешение <select id="size"><option value="1920">Full HD · 1920 × 1080</option><option value="2560">2K · 2560 × 1440</option><option value="3840">4K · 3840 × 2160</option></select></label>
 <div id="choices"></div>
-<button class="primary" id="start" disabled>Запустить оба теста</button>
+<button class="primary" id="start" disabled>Начать проверку</button>
 <button id="stop" hidden>Остановить</button><button id="save" hidden>Сохранить JSON</button>
 </section></div>
-<p id="note">Перед каждым замером — прогрев 10–15 с. Перед OpenGL — контроль охлаждения 5–60 с. Результаты сохраняются в один локальный JSON. Каждый замер оценивается отдельно. Бета не выдаёт паспорт.</p>
+<p id="note">В бете доступны этапы 3 и 4 из 7. DirectX 11 и OpenGL проверяют разные пути отрисовки одной сцены. Перед каждым замером — прогрев 10–15 с. Движки переключаются автоматически, когда это безопасно. Один JSON, без оценки и паспорта.</p>
 </main>
 <dialog id="consent"><h2>Высокая нагрузка на GPU</h2><p>Сохраните работу, закройте другие тесты и подключите питание. Проверьте охлаждение и оставайтесь рядом. При артефактах или проблемах с охлаждением нажмите «Остановить». Esc сворачивает сцену.</p>
 <p><strong>Эксперимент «Полная подача».</strong> В начале прогрева подача кадров плавно растёт за 3 секунды. После прогрева тестер 600 секунд поддерживает полную подачу. Фактическую загрузку измеряет датчик. В отчёте отдельно видно время при 95–100% и 99–100%. Эти значения не гарантированы.</p>

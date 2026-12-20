@@ -302,6 +302,7 @@ public sealed class GpuThermals {
     public double Margin(Sample s)=>Math.Min(RegulationC-(s.Temp??double.PositiveInfinity),
         Math.Min(Hotspot-(s.Hotspot??0),Memory-(s.MemoryC??0)));
 
+    public bool HasStartMargin(Sample s)=>Margin(s)>8&&s.Temp<startLimit-8;
     public void Check(Sample s,bool idle=false) {
         void Verify(string name,double? value,int limit) {
             if(value>=limit)
@@ -311,7 +312,7 @@ public sealed class GpuThermals {
         Verify("Hotspot",s.Hotspot,Hotspot);
         Verify("VRAM",s.MemoryC,Memory);
         Guard.Check(s,Core,idle);
-        if(idle&&(Margin(s)<=8||s.Temp>=startLimit-8))throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
+        if(idle&&!HasStartMargin(s))throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }
 
     // Hard stops and preflight margins apply independently. Only a stable

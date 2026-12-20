@@ -8,14 +8,14 @@ namespace ByteBridge;
 // arguments, browser keys, serial numbers, raw system events or report objects.
 public sealed class RunJournal : IDisposable {
     static readonly JsonSerializerOptions Opt=new(JsonSerializerDefaults.Web){Encoder=JavaScriptEncoder.UnsafeRelaxedJsonEscaping};
-    readonly Report recovery;
+    Report recovery;
     StreamWriter? writer;
     string phase="start";
     Sample? last;
     double next;
-    bool closed;
+    bool closed,cancelled;
     public RunJournal(string folder,Plan plan) {
-        recovery=new Report(plan);
+        recovery=new Report(plan){GraphicsApi=plan.FlowTenMinutes?plan.SingleApi??"DirectX 11":null};
         try {
             Directory.CreateDirectory(folder);
             var file=Path.Combine(folder,$"run-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.jsonl");
@@ -34,6 +34,13 @@ public sealed class RunJournal : IDisposable {
     }
     public void Observe(JsonElement packet) {
         switch(packet.GetProperty("type").GetString()) {
+            case "nextApi" when recovery.Plan.FlowTenMinutes:
+                Write("handoff",new{api="OpenGL"});
+                recovery=new Report(recovery.Plan){GraphicsApi="OpenGL"};
+                last=null;
+                next=0;
+                phase="start";
+                break;
             case "gpuSelected" when recovery.Plan.Kind=="gpu"&&recovery.Samples.Count==0:
                 if(packet.TryGetProperty("mode",out var selected)&&selected.TryGetInt32(out int mode)&&mode is >=1 and <=3)
                     recovery.SelectGpuLoad(mode);
@@ -73,13 +80,14 @@ public sealed class RunJournal : IDisposable {
     // Use only telemetry already received by the parent. Never infer that a stage
     // finished from its scheduled duration or issue a grade on a recovered run.
     public Report? Recover(string reason,int? exitCode) {
-        if(last is null||closed||recovery.Model=="")return null;
+        if(last is null||closed&&!cancelled||recovery.Model=="")return null;
         recovery.Miss("Итоговые счётчики после последней записи");
         string code=exitCode.HasValue?$" Код Windows 0x{exitCode.Value:X8}.":"";
         recovery.Finish("incomplete",reason+code+" Сохранены последние замеры. Проверьте журнал.");
         return recovery;
     }
     public void Interrupt(string reason,int? exitCode=null) {
+        cancelled=reason=="cancelled"&&recovery.Plan.FlowTenMinutes;
         Write("interrupted",new{reason,exitCode,last,counters=recovery.Results});
         closed=true;
     }

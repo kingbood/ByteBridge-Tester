@@ -369,7 +369,7 @@ sealed partial class MainForm : Form {
             static Dictionary<string,object> Summary(JsonElement pass){
                 var data=new Dictionary<string,object>();
                 foreach(var field in pass.EnumerateObject()){
-                    if(field.NameEquals("samples"))continue;
+                    if(field.NameEquals("samples")||field.NameEquals("gpuTelemetry"))continue;
                     data[field.Name]=field.NameEquals("openGl")&&field.Value.ValueKind==JsonValueKind.Object
                         ?Summary(field.Value):field.Value;
                 }
@@ -380,7 +380,9 @@ sealed partial class MainForm : Form {
         }
         void SaveFirst(JsonElement first,string message){
             var data=first.Deserialize<Dictionary<string,JsonElement>>(Wire.Opt)!;
-            data["openGl"]=JsonSerializer.SerializeToElement(new{graphicsApi="OpenGL",state="incomplete",reason=message},Wire.Opt);
+            var trace=journal.Recover(message,null);
+            data["openGl"]=trace!=null?JsonSerializer.SerializeToElement(trace,Wire.Opt):
+                JsonSerializer.SerializeToElement(new{graphicsApi="OpenGL",state="incomplete",reason=message},Wire.Opt);
             saved=JsonSerializer.SerializeToElement(data,Wire.Opt);
             SendDone();
         }
@@ -462,6 +464,7 @@ sealed partial class MainForm : Form {
                     continue;
                 }
                 if(type=="nextApi"&&plan.SingleApi==null&&plan.FixedFlow){
+                    journal.Observe(message);
                     firstPass=message.GetProperty("report").Clone();
                     loading=false;
                     Send(new{type="nextApi"});
@@ -470,7 +473,7 @@ sealed partial class MainForm : Form {
                 if(type=="memoryWait"&&(firstPass.HasValue||plan.SingleApi=="OpenGL")){
                     Send(message);continue;
                 }
-                if(type=="postCheck"||type=="cooldown"&&(firstPass.HasValue||plan.SingleApi=="OpenGL")){
+                if(type=="postCheck"||type=="handoffWait"&&firstPass.HasValue){
                     GpuThermals.CheckSupervisor(message.GetProperty("temp").GetDouble());
                     Send(message);continue;
                 }
@@ -517,8 +520,8 @@ sealed partial class MainForm : Form {
             StopWorker();
             string reason=error is Stop?error.Message:"Сбой процесса диагностики.";
             if(firstPass.HasValue){
-                journal.Interrupt(reason,code);
                 SaveFirst(firstPass.Value,reason);
+                journal.Interrupt(reason,code);
                 return;
             }
             var partial=interrupted?journal.Recover(reason,code):null;

@@ -21,7 +21,7 @@ window.FlowHUD=(()=>{
   <div class="flowKicker"><span id="flowKind"></span><b id="flowPercent"></b></div>
   <h2 id="flowPhase"></h2>
   <div id="flowMeter"><div></div></div>
-  <div id="flowTime"></div>
+  <div id="flowTime"></div><b id="flowRemaining"></b>
   <div id="flowSteps"></div>
   <div id="flowState" role="status"></div>
  </section>
@@ -52,7 +52,7 @@ window.FlowHUD=(()=>{
  // Draw only at telemetry cadence. A repeated UI render is not a new
  // sample. Keep history on Esc, but never join separate stages or tests.
  const history=[]
- let zero=0
+ let zero=0,transition=null
  function record(s,laptop,warmup){
   if(!Number.isFinite(s.sec))return
   const prior=history.at(-1)
@@ -246,8 +246,25 @@ window.FlowHUD=(()=>{
   if(duty>0&&duty<1)return 'Защита ограничила подачу кадров'
   return duty===1?'Непрерывная подача кадров':''
  }
+ function handoff(message){
+  if(!canvas)return
+  transition=message
+  history.length=0
+  el('flowKind').textContent='Этап 4/7 — OpenGL'
+  el('flowPhase').textContent='Смена движка'
+  el('flowMode').textContent='DirectX 11 завершён'
+  el('flowStats').textContent=''
+  el('flowRemaining').textContent=''
+  el('flowTime').textContent='OpenGL · 10:00'
+  el('flowPercent').textContent=''
+  el('flowMeter').firstElementChild.style.width='0%'
+  el('flowState').textContent=message
+  for(const id of ['flowTempLine','flowUsageLine'])el(id).setAttribute('d','')
+  for(const id of ['flowCelsius','flowUsage'])el(id).textContent='—'
+ }
  function refresh(){
   if(!active)return
+  if(transition)return handoff(transition)
   const {s,v,laptop,width,name}=last
   const n=Number.isFinite,unit=(x,u='')=>n(x)?display(x)+u:'—'
   const warm=s.phase==='gpuWarmup',full=fullMeasurement(s,v)
@@ -268,16 +285,17 @@ window.FlowHUD=(()=>{
    stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,full?v.dxRestC:v.stopC))+
    (v.dxFlow99===1?stat('Сверка ядра',v.dxTrackedCore===1?'Согласовано':'Ожидание'):'')+
    (!full&&v.dxFlow99===1&&n(v.gpuRestC)?stat('Пауза / возврат',display(v.gpuRestC)+' / '+display(v.gpuRestC-6)+' °C'):'')+
-   (warm?'':stat('FPS',unit(v.sceneFps))+stat('Сверка',unit(s.rate,' пар/с')))+
+   (warm?'':stat('FPS',unit(v.sceneFps))+stat('Ошибки сверки',unit(v.dxFrames>0||v.dxErrors>0?v.dxErrors:null))+stat('Сверка',unit(s.rate,' пар/с')))+
    stat('Ядро',unit(s.mhz,' МГц'))+stat('Память',unit(s.memoryMhz,' МГц'))+
    stat('Hotspot',temp(s.hotspot,full?v.dxHotspotGuardC:v.hotspotStopC))+stat('VRAM',temp(s.memoryC,full?v.dxMemoryGuardC:v.vramStopC))+
-   stat('Занято',used)+stat('Питание',unit(s.watts,' Вт'))+
-   stat('Вентилятор',fan(0))+(fan(1)!=='—'?stat('Вентилятор 2',fan(1)):'')+
+   stat('Занято',used)+stat('Потребление',unit(s.watts,' Вт'))+
+   stat('Вентилятор',fan(0)==='—'?unit(s.rpm,' об/мин'):fan(0))+(fan(1)!=='—'?stat('Вентилятор 2',fan(1)):'')+
    (warm?'':stat('Мин / ср / макс',[v.sceneMin,v.sceneAvg,v.sceneMax].map(x=>unit(x)).join(' / '))+
    stat('Кадры / пары',unit(v.sceneFrames)+' / '+unit(v.dxFrames))+stat('Время кадра',unit(v.sceneMs,' мс')))+
    '<small>°C / порог остановки · — нет данных'+(warm?'':'<br>FPS с учётом сверки и пауз')+'</small>'
   el('flowKind').textContent=laptop?'Проверка ноутбука':el('steps').childElementCount===1?
-   (v.glEngine?'OpenGL':'DirectX 11'):(v.glEngine?'02 / OpenGL':'01 / DirectX 11')
+   (v.glEngine?'OpenGL':'DirectX 11'):(v.glEngine?'Этап 4/7 — OpenGL':'Этап 3/7 — DirectX 11')
+  el('flowRemaining').textContent=warm||laptop?'':'Осталось '+time(Math.ceil(Math.max(0,el('meter').max-el('meter').value)))
   el('flowPhase').textContent=warm?(v.dxGovernorVersion===20?'Прогрев GPU':'Подбор нагрузки'):'Стресс-тест 3D'
   const steps=el(laptop?'nbSteps':'steps')
   el('flowSteps').replaceChildren(...Array.from(steps.children,node=>{
@@ -290,10 +308,11 @@ window.FlowHUD=(()=>{
   tick()
  }
  return {
-  tick,dispatchStatus,fullMeasurement,
+  tick,dispatchStatus,fullMeasurement,handoff,
   sample(target,s,v,width,name){
    if(s.phase!=='gpuWarmup'&&s.phase!=='render')return
    const laptop=target.id==='nbLive'
+   transition=null
    record(s,laptop,v?.dxWarmupSec)
    last={s,v:v||{},laptop,width,name}
    refresh()
@@ -309,6 +328,7 @@ window.FlowHUD=(()=>{
    open()
   },
   clear(target){
+   transition=null
    if(last&&last.laptop===(target.id==='nbLive')){last=null;history.length=0}
    if(!canvas||canvas!==target)return
    exit()

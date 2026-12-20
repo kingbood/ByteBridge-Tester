@@ -7,7 +7,7 @@ using LibreHardwareMonitor.Hardware.Gpu;
 namespace ByteBridge;
 internal sealed partial class Worker {
     string? adapterKey;
-    void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle,double? firstIdleC=null) {
+    void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle,Sample? priorPass=null,long switchAt=0) {
         if(r.GraphicsApi=="OpenGL"){
             // DXGI is used for adapter binding and telemetry only in this pass.
             r.Field("Версия тестера",typeof(Worker).Assembly.GetName().Version?.ToString(3));
@@ -250,45 +250,45 @@ internal sealed partial class Worker {
                     blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
                 return;
             }
-            GpuCooldown? gate=null;
-            if(r.GraphicsApi=="OpenGL"){
-                var cooling=System.Diagnostics.Stopwatch.StartNew();
-                gate=new GpuCooldown(limits,firstIdleC);
-                var stats=r.Results;
-                stats["cooldownTargetC"]=gate.Target;
-                if(gate.ReferenceC is double reference){
-                    stats["cooldownReferenceC"]=reference;
-                    stats["cooldownPreferredC"]=gate.Preferred;
-                }
-                while(true){
+            // The release worker passes a prior reading only for the same
+            // pinned adapter and a verified, finished DX11 session.
+            var handoff=priorPass!=null&&pin!=null&&r.GraphicsApi=="OpenGL"&&r.Plan.FlowTenMinutes&&r.Plan.SingleApi==null
+                ?new GpuHandoff(limits,priorPass):null;
+            if(r.GraphicsApi=="OpenGL"&&r.Plan.SingleApi==null&&handoff==null)
+                throw new Stop("Не удалось подтвердить переход с DirectX 11.",protection:true);
+            var samples=new List<Sample>();
+            if(handoff!=null){
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                double? waitStart=null;
+                r.Results["handoffWaitSec"]=0;
+                while(samples.Count<3){
                     DuringAllocation();
-                    var rest=Read() with{Sec=cooling.Elapsed.TotalSeconds};
-                    stats["cooldownSec"]=rest.Sec;
-                    if(rest.Temp is not double temp||!double.IsFinite(temp))
-                        throw new Stop("Потерян датчик GPU при охлаждении.",protection:true);
-                    stats["cooldownLastC"]=temp;
-                    stats["cooldownMinC"]=Math.Min(stats.GetValueOrDefault("cooldownMinC",temp),temp);
-                    if(rest.Load is double load)stats["cooldownLastLoad"]=load;
-                    else stats.Remove("cooldownLastLoad");
-                    Send(new{type="cooldown",rest.Temp,rest.Load,sec=rest.Sec,target=gate.Target,
-                        preferred=gate.Preferred,reference=gate.ReferenceC});
-                    if(rest.Sec>=60)throw new Stop($"За минуту не подтверждено стабильное охлаждение до {gate.Target} °C при низкой загрузке. Последний замер {rest.Temp:0.#} °C. OpenGL не запускался.",protection:true);
-                    if(gate.Ready(rest)){
-                        if(gate.ReferenceC!=null)stats["cooldownFallback"]=gate.Fallback?1:0;
-                        break;
-                    }
-                    Thread.Sleep(500);
+                    var s=Read();
+                    bool ready=handoff.Ready(s);
+                    double elapsed=clock.Elapsed.TotalSeconds;
+                    r.Results["handoffLastC"]=s.Temp!.Value;
+                    if(!ready){
+                        samples.Clear();
+                        waitStart??=elapsed;
+                        Send(new{type="handoffWait",s.Temp,s.Load,sec=elapsed,reason=handoff.WaitingFor});
+                    }else samples.Add(s);
+                    if(waitStart!=null)r.Results["handoffWaitSec"]=Math.Round(elapsed-waitStart.Value,3);
+                    if(elapsed>=GpuHandoff.Timeout)
+                        throw new Stop("Нет безопасных условий для перехода к OpenGL. Проверьте охлаждение и закройте другие нагрузки.",protection:true);
+                    if(samples.Count<3)Thread.Sleep(ready?100:250);
                 }
-            }
-            var idle=Read();
-            limits.Check(idle,true);
-            if(automatic){
-                var samples=new List<Sample>{idle};
-                for(int i=0;i<2;i++){
+            }else{
+                var first=Read();
+                limits.Check(first,true);
+                samples.Add(first);
+                if(automatic)for(int i=0;i<2;i++){
                     Thread.Sleep(500);
                     Power();
                     samples.Add(Read());
                 }
+            }
+            var idle=samples[0];
+            if(automatic){
                 int mode=RenderControl.Automatic(samples,limits);
                 r.SelectGpuLoad(mode);
                 if(mode<3)r.Field("Автоматическая нагрузка",mode==1?
@@ -324,7 +324,12 @@ internal sealed partial class Worker {
                     var engine=new GlFlight(frames,gl.Get,Preview,dx.PreviewSize);
                     var glSample=Read();
                     RenderControl.CheckStart(r.Plan.SelectedMode,glSample,limits.Core,limits);
-                    if(gate?.ReferenceC!=null)gate.ConfirmStart(glSample);
+                    if(handoff!=null){
+                        if(!handoff.Ready(glSample))
+                            throw new Stop("Небезопасный переход к OpenGL. Нагрузка снята.",protection:true);
+                        r.Results["handoffSec"]=Math.Round(System.Diagnostics.Stopwatch.GetElapsedTime(switchAt).TotalSeconds,3);
+                        r.Results["handoffStartC"]=glSample.Temp!.Value;
+                    }
                     // This pass never opens the DirectX stream. Request the
                     // same timer precision for short waits, even in GL-only runs.
                     bool fineTimer=OperatingSystem.IsWindows()&&DirectXStress.timeBeginPeriod(1)==0;

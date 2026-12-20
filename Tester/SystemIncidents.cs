@@ -6,6 +6,14 @@ namespace ByteBridge;
 // Query the system log only after the load ends. Never export event text, device
 // paths or identity data. This time correlation cannot attribute a fault.
 internal static class SystemIncidents {
+    // A render exception must not suppress the Windows reset record or
+    // have its original failure reason replaced by the event log query.
+    internal static void AfterFailure(Report r) {
+        if(!r.Plan.FlowTenMinutes||r.Results.ContainsKey("displayResets")||
+            r.Missing.Contains("События Windows за время проверки"))return;
+        try{Review(r);}catch(Stop){} // Review already recorded any events.
+        catch(Exception){r.Miss("События Windows за время проверки");}
+    }
     internal static void Review(Report r) {
         if(r.Plan.Kind=="mb"||r.Elapsed<=0)return;
         var end=DateTimeOffset.UtcNow;
