@@ -21,7 +21,7 @@
 <header><div class="brand"><b>ByteBridge</b><span>Tester Beta</span></div><div class="tools"><button id="update" disabled>Обновления</button><button id="theme" title="Сменить тему">☀</button></div></header>
 <main>
 <div class="line"><h1>DirectX 11 и OpenGL</h1><b id="build">BETA</b></div>
-<div class="deck"><section id="stage"><div id="sky"></div><canvas id="dxLive" hidden></canvas><div id="cover"><small>BYTEBRIDGE / FLOW</small><h2>99–100%</h2><p id="runLength">Два замера по 2 минуты</p></div></section>
+<div class="deck"><section id="stage"><div id="sky"></div><canvas id="dxLive" hidden></canvas><div id="cover"><small>BYTEBRIDGE / FLOW · ЦЕЛЬ</small><h2>95–100%</h2><p id="runLength">Два замера по 2 минуты</p></div></section>
 <section id="panel">
 <h2 id="model">Проверка видеокарты</h2>
 <p id="status" role="status">Проверяем обновления…</p>
@@ -37,5 +37,5 @@
 </section></div>
 <p id="note">Перед каждым замером — прогрев 10–15 с. Перед OpenGL — контроль охлаждения 5–60 с. Результаты сохраняются в один локальный JSON. Короткий тест не подтверждает 10 минут нагрузки и не выдаёт паспорт.</p>
 </main>
-<dialog id="consent"><h2>Высокая нагрузка на GPU</h2><p>Сохраните работу, закройте другие тесты и подключите питание. Проверьте охлаждение и оставайтесь рядом. При артефактах или проблемах с охлаждением нажмите «Остановить». Esc сворачивает сцену.</p><p>Цель — 99–100%. При нагреве возможны паузы и остановка. Пауза наступит не позднее 90 °C. У вашей модели допустимый предел может быть ниже.</p><p>В локальный JSON попадут сведения об устройстве и показания датчиков.</p><button id="go" class="primary">Согласен, запустить</button><button id="back">Отмена</button></dialog>
+<dialog id="consent"><h2>Высокая нагрузка на GPU</h2><p>Сохраните работу, закройте другие тесты и подключите питание. Проверьте охлаждение и оставайтесь рядом. При артефактах или проблемах с охлаждением нажмите «Остановить». Esc сворачивает сцену.</p><p>Цель — 95–100% загрузки все 2 минуты. При нагреве возможны паузы и остановка. При показании 90 °C тестер приостанавливает нагрузку. У вашей модели порог может быть ниже.</p><p>В локальный JSON попадут сведения об устройстве и показания датчиков.</p><button id="go" class="primary">Согласен, запустить</button><button id="back">Отмена</button></dialog>
 </body></html>

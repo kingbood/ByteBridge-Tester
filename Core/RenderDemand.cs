@@ -5,7 +5,7 @@ namespace ByteBridge;
 internal enum DemandMode { Stopped, Limited, Trim, Balance, Confirm, Recover, Continuous }
 internal readonly record struct RenderFeedback(
     bool Off,bool Veto,bool EmergencyTrend,bool Watch,bool Mild,
-    bool Trim,bool Balance,bool Confirm,bool Release,bool Heating,
+    bool Trim,bool Balance,bool Confirm,bool Release,bool Clear,bool Heating,
     double Margin,double ToRest,double Rise,double Interval);
 
 internal sealed class RenderDemand {
@@ -46,6 +46,14 @@ internal sealed class RenderDemand {
             double paced=input.Confirm?Math.Min(.95,previous):Math.Max(.85,Math.Round(previous-.05,6));
             cap=Math.Min(cap,paced);
             stableSeconds=0;
+        }else if(cap==1&&(previous==1||input.Clear&&previous>=.90&&settling==0)){
+            // Continuous mode never accumulates a time budget. Preserve
+            // the start/restart ramp and the deep-cut interlock. A change
+            // to any thermal ceiling takes effect on the very next poll.
+            FastReturn=previous<1;
+            settling=stableSeconds=0;
+            Mode=DemandMode.Continuous;
+            request=1;
         }else{
             // After a deep cut, the board may still be heating as utilization
             // catches up. Wait for a level/falling reading in the warm band.

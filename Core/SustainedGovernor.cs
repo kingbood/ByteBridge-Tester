@@ -1,12 +1,13 @@
 namespace ByteBridge;
 
-// Flight 1.0.15. Evidence, thermal qualification and submission rate
+// Flight 1.0.16. Evidence, thermal qualification and submission rate
 // are separate. Only measured telemetry can contribute to the load verdict.
 // A previously observed cool trough is not a forecast of the next peak.
 public sealed class SustainedGovernor(int mode):IRenderGovernor {
     readonly ThermalHistory history=new();
     readonly RenderDemand demand=new();
     Sample? last,penultimate;
+    double bandSince=double.NaN,warmSince=double.NaN;
     double lastReturn=double.NegativeInfinity;
     double inhibitUntil,fullSince=double.NaN;
     double taperStart;
@@ -16,6 +17,8 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
     // earned by a verified plateau and survives our own 95/90/85% grants.
     Sample? plateau;
     double confirmedAt;
+    public bool SupportedEdge {get;private set;}
+    public bool SupportedReturn {get;private set;}
     public bool ThermalReturn {get;private set;}
     public bool ReviewedStep {get;private set;}
     public bool Rebound {get;private set;}
@@ -90,6 +93,17 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         // hot reading must still meet the original, bounded taper deadline.
         if(plateau!=null&&s.Temp==plateau.Temp&&s.Temp-prior.Temp is >0 and <=2){
             ThermalReturn=true;
+            return true;
+        }
+        // A 1-degree advance from a confirmed crest can appear to be a
+        // 2-degree jump after one cooler poll. Keep the 95% single-draw
+        // limit and rapid recheck. Never accept a real 2-degree new high,
+        // a stopped/slow queue or a stale plateau as clearance.
+        if(Duty==1&&s.Sec-bandSince>=1.25&&s.Load>=95&&
+           s.Temp-prior.Temp is 1 or 2&&s.CoreSources is {BeforeRetry:null}&&
+           (s.Temp-prior.Temp==2||!(s.Sec-fullSince>=1.25))&&
+           history.Supports(s,edge:true)){
+            SupportedEdge=true;
             return true;
         }
         double steady=s.Sec-fullSince;
@@ -185,7 +199,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         RiseCut=aux>=5||rise>=8&&(!room||!verified||!baseline||s.Temp>older+2);
         Watching=aux>=3||rise>=3&&(!verified||!room||s.Temp>older+2&&baseline);
         Ripple=!Watching&&!RiseCut&&rise>=3&&!off;
-        ThermalReturn=false;
+        SupportedEdge=ThermalReturn=false;
         bool blocked=off||limited||Holding||Watching||RiseCut||PredictedHeat||aux>=2;
         if(!RetainPlateau(s,prior,limits,blocked))plateau=null;
         // A stepped descent may span several shallow dips. Once at the
@@ -247,7 +261,15 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         // Below the thermal band a corroborated, unchanged peak is not
         // new heating. Keep the queue running, forbid batch growth and
         // require the next temperature promptly. All hard vetoes run first.
-        ContinuousReview=!Rebound&&!taper&&clean&&SingleDip(s,prior,limits,rise);
+        // Away from all limits, a normal 3–4 C step at cruising speed
+        // does not need a sleep. Keep the two-slot stream, disable batch
+        // growth and require a prompt follow-up. Never repeat on a trend.
+        bool cruise=Watching&&rise is >=3 and <=4&&!RiseCut&&aux==0&&
+            margin>=20&&toPause>=12&&Duty==1&&now-bandSince>=1.25&&
+            now-lastReturn>=3&&limits.CoreReadings is {Spread:<=1}&&
+            prior is {Phase:"render",CoreSources:{BeforeRetry:null}}&&
+            now-prior.Sec<=.30&&s.Mhz>=prior.Mhz*.95&&s.Load>=95;
+        ContinuousReview=!Rebound&&!taper&&clean&&(cruise||SingleDip(s,prior,limits,rise));
         if(ContinuousReview){Watching=false;Ripple=true;}
         if(Rebound||ContinuousReview)lastReturn=now;
         // Repeated small returns below a recent high should step down,
@@ -256,6 +278,12 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         // Utilization can lag a previous reduction by several samples.
         // On a confirmed return, a low load alone must not compound that
         // reduction. Never raise a grant during a rising reading.
+        // A brief return to a previously sampled high may straddle our
+        // trend windows. Preserve the guarded single step instead of a
+        // 35% cut. Heat, source, clock and driver vetoes still win.
+        SupportedReturn=reliable&&Watching&&!Rebound&&!RiseCut&&rise is >=3 and <=4&&
+            s.Load>=95&&Duty==1&&now-bandSince>=1&&toPause>=3&&margin>=13&&
+            limits.CoreReadings!.Spread<=1&&s.Temp>older&&history.Supports(s,edge:false);
         bool ordinary=reliable&&Watching&&!Rebound&&!RiseCut&&rise is >=3 and <=6&&
             prior is {Phase:"render",GpuCooling:false,Load:>0,CoreSources:{BeforeRetry:null}}&&
             now-prior.Sec<=.35&&s.Load>0&&Duty>=.85&&toPause>=3&&margin>=13&&
@@ -276,7 +304,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
             prior!=null&&now-prior.Sec<=.30&&s.Mhz>=prior.Mhz*.95&&
             toPause==4&&margin>=14&&s.Temp<=older+1&&
             !(s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16);
-        GentleWatch=!balanceVeto&&(reviewedRise||ordinary||mild&&Watching&&Duty>=.85&&!Holding&&!limited&&!off);
+        GentleWatch=!balanceVeto&&(reviewedRise||ordinary||SupportedReturn||mild&&Watching&&Duty>=.85&&!Holding&&!limited&&!off);
         ReviewedStep=reviewedRise||taper&&limits.CoreReadings is {ConfirmedReview:true} or {ConfirmedBand:true};
         bool coolingRetry=limits.CoreReadings?.ConfirmedCooling==true;
         bool confirm=coolingRetry&&!blocked&&s.Phase=="render"&&verified&&
@@ -288,19 +316,37 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
             plateau!=null&&rise<0&&toPause>=3&&margin>=13&&s.Load>=99&&
             limits.CoreReadings!.Spread<=1&&s.Mhz>=prior!.Mhz*.95&&
             now-prior.Sec>=.08&&prior.CoreSources is {BeforeRetry:null};
+        // With spare thermal capacity the steady-state request is always
+        // maximum throughput, irrespective of measured load. A previous
+        // protective step can clear once two fresh, stable readings agree.
+        bool clear=clean&&!blocked&&!Rebound&&!Balanced&&!balanceVeto&&room&&
+            limits.CoreReadings!.Spread<=1&&prior is {Phase:"render",GpuCooling:false,CoreSources:{BeforeRetry:null} prev}&&
+            !(prior.Temp-prev.Lhm>1||prior.Temp-prev.Nvml>1||prior.Temp-prev.Wddm>1)&&
+            now-prior.Sec is >=.08 and <=.35&&rise is >=-2 and <=0&&
+            s.Mhz>=prior.Mhz*.95&&!(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
         double previous=Duty;
         bool veto=Holding||limited||balanceVeto||margin<=10||coolingRetry&&!confirm||
             toPause<=2&&!Tapering&&!Balanced;
         demand.Advance(new(off,veto,!Rebound&&(RiseCut||PredictedHeat),
             Watching&&!GentleWatch&&!Rebound,mild,Tapering||GentleWatch,Balanced,
-            confirm,release,baseline&&recent>older,margin,toPause,rise,prior==null?0:now-prior.Sec));
+            confirm,release,clear,baseline&&recent>older,margin,toPause,rise,prior==null?0:now-prior.Sec));
         SafetyCut=previous>=.85&&Duty<.85;
         if(Duty<.85)plateau=null;
         Overlap=demand.Mode==DemandMode.Continuous&&Duty==1;
         Extra=Overlap&&!ContinuousReview&&previous==1&&verified&&margin>=14&&toPause>=4;
         Recovering=!off&&Duty<1&&!Cooling;
+        // This is a qualification clock only, never utilization credit.
+        // Include bounded trims but reset on any loss of credible evidence.
+        if(!reliable||RiseCut||Duty<.95||s.Load<95||prior==null||now-prior.Sec>.35)
+            bandSince=double.NaN;
+        else if(double.IsNaN(bandSince))bandSince=now;
         if(!Overlap||s.Load<99)fullSince=double.NaN;
         else if(double.IsNaN(fullSince))fullSince=now;
-        Ready=now-fullSince>=3;
+        // Reaching the new target during warm-up need not add five more
+        // seconds of preheating. No warm-up time enters the measured run.
+        if(s.Phase!="gpuWarmup"||!Overlap||!verified||s.Load<95||prior==null||now-prior.Sec>.35)
+            warmSince=double.NaN;
+        else if(double.IsNaN(warmSince))warmSince=now;
+        Ready=now-fullSince>=3||now-warmSince>=3;
     }
 }

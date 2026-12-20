@@ -70,7 +70,8 @@ static class Beta115Tests {
                     Poll(i*.25,temp,temp,falling&&i==240?98:100);
                     Require(g.Duty==1&&g.Overlap&&!g.Cooling,"avoidable break");
                 }
-                Require(GpuLoadEvidence.ProfileReached(r)==!falling,"invented or lost 120 s evidence");
+                Require(GpuLoadEvidence.ProfileReached(r)&&v["dx95LongestSec"]==120&&
+                    (v["dx99LongestSec"]==120)==!falling,"invented or lost 120 s evidence");
                 continue;
             }
             if(test=="drift"){

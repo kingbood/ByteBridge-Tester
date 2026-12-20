@@ -293,11 +293,13 @@ internal sealed partial class Worker {
                     "Загрузка GPU доступна не на всех замерах. Ограничиваем нагрузку.":
                     "Для полной нагрузки недостаточно данных о нагреве или температурного запаса.");
                 if(saturation){
+                    int target=GpuLoadEvidence.SaturationTarget(r.Plan);
                     if(shared||mode<2||samples.Any(s=>s.Mhz is not (>0 and <=30000)))
-                        throw new Stop("Для проверки 99–100% нужны выделенная видеокарта, частота, температура и загрузка GPU.",protection:true);
+                        throw new Stop($"Для проверки {target}–100% нужны выделенная видеокарта, частота, температура и загрузка GPU.",protection:true);
                     r.Results["dxFlow99"]=1;
+                    if(target==95)r.Results["dxTargetMin"]=target;
                     r.Results["gpuEmergencyC"]=GpuThermals.EmergencyC;
-                    r.Field("Автоматическая нагрузка", $"Локальная диагностика · цель 99–100% на {r.Plan.Seconds} с. При нагреве или ограничениях драйвера нагрузка снижается.");
+                    r.Field("Автоматическая нагрузка", $"Локальная диагностика · цель {target}–100% на {r.Plan.Seconds} с. При нагреве или ограничениях драйвера нагрузка снижается.");
                     r.Field("Термозащита GPU",$"{r.Facts["Термозащита GPU"]} · остановка при {limits.Core} °C, аварийная отсечка {GpuThermals.EmergencyC} °C");
                 }
                 Send(new{type="gpuSelected",mode,flow99=saturation});

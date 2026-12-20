@@ -112,7 +112,7 @@ public sealed partial class Engine {
         if(gpuLimits.Resting){
             v["dxFinishedOnHold"]=1;
             var cause=gpuLimits.Reconciling?"сверки датчиков":gpuLimits.VerifyingRise?"перепроверки скачка температуры":"охлаждения";
-            throw new Stop($"{report.Plan.Seconds} с истекли во время {cause}. Сверено пар кадров без ошибок — {frames:0}. Непрерывная нагрузка 99–100% не подтверждена.");
+            throw new Stop($"{report.Plan.Seconds} с истекли во время {cause}. Сверено пар кадров без ошибок — {frames:0}. Непрерывная нагрузка {GpuLoadEvidence.SaturationTarget(report.Plan)}–100% не подтверждена.");
         }
     }
 }

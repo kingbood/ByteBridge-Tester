@@ -196,6 +196,8 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                                 Count("dxBalanceSamples",sustained.Balanced);
                                 Count("dxThermalReturns",sustained.ThermalReturn);
                                 Count("dxReviewedSteps",sustained.ReviewedStep);
+                                Count("dxSupportedEdges",sustained.SupportedEdge);
+                                Count("dxSupportedReturns",sustained.SupportedReturn);
                                 Count("dxFastReturns",sustained.FastReturn);
                                 Count("dxRecoveryHolds",sustained.Damped);
                                 Count("dxConfirmedCooling",sustained.Confirming);

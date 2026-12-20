@@ -18,14 +18,18 @@ const assert=require('node:assert/strict')
  assert.equal(await p.evaluate(()=>window.actions[0].action),'ready')
  await msg({type:'init',build:'1.0.0'})
  await p.screenshot({path:'../beta.png'})
- await p.click('#start');await p.click('#go')
+ assert.equal(await p.innerText('#cover h2'),'95–100%')
+ await p.click('#start')
+ assert.match(await p.innerText('#consent'),/95–100%.*2 минуты/)
+ await p.click('#go')
  const run=await p.evaluate(()=>window.actions.at(-1))
  assert(run.plan.flow99&&run.plan.seconds===120&&run.flowConsent&&!('singleApi' in run.plan))
  await msg({type:'identified',model:'GT 720M'})
  await msg({type:'sample',sample:{phase:'gpuWarmup',sec:5,temp:64,load:65},counters:{dxFlow99:1}})
  await msg({type:'preview',png:await p.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1])})
  await p.waitForSelector('#flowScene:visible')
- await msg({type:'sample',sample:{phase:'render',sec:75,temp:71,load:98},counters:{dxFlightVersion:1,dxFlow99:1,dxWarmupSec:15}})
+ await msg({type:'sample',sample:{phase:'render',sec:75,temp:71,load:98},counters:{dxFlightVersion:1,dxFlow99:1,dxTargetMin:95,dxWarmupSec:15}})
+ assert.match(await p.innerText('#flowMode'),/DirectX 11 .*цель 95–100%/)
  assert.equal(await p.innerText('#flowTime'),'1/2 · DirectX 11 · 01:00 / 02:00')
  assert.equal(await p.locator('#flightDepth canvas').count(),3)
  // The transparent pixels of a second image must erase the first ring.
@@ -57,13 +61,29 @@ const assert=require('node:assert/strict')
  assert.match(await p.innerText('#values'),/DirectX было 44 °C.*до 49 °C/)
  await msg({...between,sec:55})
  assert.match(await p.innerText('#values'),/до 60 °C/)
- await msg({type:'sample',sample:{phase:'render',sec:30,temp:71,load:98},counters:{dxFlightVersion:1,dxFlow99:1,dxWarmupSec:15}})
+ await msg({type:'sample',sample:{phase:'render',sec:30,temp:71,load:98},counters:{dxFlightVersion:1,dxFlow99:1,dxTargetMin:95,glEngine:1,dxWarmupSec:15}})
  await marker(15)
+ assert.match(await p.innerText('#flowMode'),/OpenGL .*цель 95–100%/)
  assert.equal(await p.innerText('#flowTime'),'2/2 · OpenGL · 00:15 / 02:00')
  await msg({type:'done',report:{...first,openGl:{...first,graphicsApi:'OpenGL',results:{...first.results,dx99LongestSec:120}}}})
  assert.match(await p.innerText('#values'),/DirectX 11 .*не подтверждены[\s\S]*OpenGL .*все 2 минуты/)
  assert.match(await p.innerText("#values"),/5,00%/)
  assert.doesNotMatch(await p.innerText('#values'),/До прогрева/)
+ assert.doesNotMatch(await p.innerText('#values'),/95–100%/)
+ const measured={...first.results,dxTargetMin:95,dx95Sec:120,dx95LongestSec:120,dx99Sec:94.39,dx99LongestSec:39.69,
+  dxNoWorkSleepSec:0,dxBudgetSleepSec:0,dxProtectSleepSec:0}
+ await msg({type:'done',report:{...first,results:measured,openGl:{...first,graphicsApi:'OpenGL',results:{
+  ...measured,dx95Sec:8,dx95LongestSec:5.72,dx99Sec:6.25,dx99LongestSec:5.14,dxObservedSec:116.84,
+  dxNoWorkSleepSec:55.05,dxBudgetSleepSec:52.84,dxProtectSleepSec:2.21}}}})
+ const comparison=await p.innerText('#values')
+ assert.match(comparison,/DirectX 11 · 95–100% все 2 минуты[\s\S]*95–100% подряд 120 с · всего 120 с[\s\S]*99–100% подряд 39,69 с · всего 94,39 с/)
+ assert.match(comparison,/OpenGL · 2 минуты при 95–100% не подтверждены[\s\S]*95–100% подряд 5,72 с · всего 8 с[\s\S]*99–100% подряд 5,14 с · всего 6,25 с/)
+ assert.match(comparison,/116,84 с из 120 с[\s\S]*ограничение 52,84 с · защита 2,21 с/)
+ for(const missing of [{dx95LongestSec:119.99},{dxObservedSec:119.99},{dxPairsVerified:0},{dxFinishedOnHold:1},{dxErrors:1},
+    {dx95LongestSec:undefined,dx95Sec:undefined,dx99LongestSec:120,dx99RequestedSec:120}]){
+  await msg({type:'done',report:{...first,results:{...measured,...missing}}})
+  assert.match(await p.innerText('#values'),/2 минуты при 95–100% не подтверждены/)
+ }
  for(const [idleC,cooldownMismatch] of [[48,0],[59,1]]){
   await msg({type:'done',report:{...first,openGl:{...first,graphicsApi:'OpenGL',results:{
    ...first.results,idleC,cooldownReferenceC:44,cooldownIdleDeltaC:idleC-44,cooldownMismatch}}}})

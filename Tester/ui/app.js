@@ -122,16 +122,22 @@ function receive(m){
   $('meter').hidden=$('steps').hidden=true
   const summary=(name,r)=>{
    const x=r.results||{}
-   const complete=r.severity!=='critical'&&r.state==='diagnostic'&&x.dxPairsVerified===1&&x.dxErrors===0&&(x.renderSec??x.renderWallSec)>=120
-   const goal=complete&&x.dx99LongestSec===120&&x.dxObservedSec===120&&!x.gpuResting
-   const status=goal?'99–100% все 2 минуты':complete?'2 минуты при 99–100% не подтверждены':r.severity==='critical'&&r.state==='diagnostic'?'Зафиксировано системное событие. Проверьте отчёт.':r.reason||'Не завершено'
+   const target95=x.dxTargetMin===95||Number.isFinite(x.dx95Sec)||Number.isFinite(x.dx95LongestSec)
+   const target=target95?'95–100%':'99–100%'
+   const complete=r.severity!=='critical'&&r.state==='diagnostic'&&x.dxPairsVerified===1&&x.dxErrors===0&&(r.errors??0)===0&&(x.renderSec??x.renderWallSec)>=120
+   const sustained=target95?x.dx95LongestSec===120&&x.dx95Sec===120:x.dx99LongestSec===120
+   const goal=complete&&sustained&&x.dxObservedSec===120&&!x.gpuResting&&!x.dxFinishedOnHold
+   const status=goal?target+' все 2 минуты':r.severity==='critical'&&r.state==='diagnostic'?'Зафиксировано системное событие. Проверьте отчёт.':r.state==='diagnostic'?'2 минуты при '+target+' не подтверждены':r.reason||'Не завершено'
    if(!x.renderWallSec&&x.dxWarmupSec>0)return name+' · прогрев остановлен через '+display(x.dxWarmupSec)+' с. Двухминутный замер не начался.\n'+status
    if(!x.renderWallSec)return name+' · '+status
    const seconds=value=>Number.isFinite(value)?value.toLocaleString('ru-RU',{maximumFractionDigits:2})+' с':'—'
    const paused=100*x.dxNoWorkSleepSec/x.renderWallSec
-   return name+' · '+status+'\nСредняя '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%\n99–100% подряд '+seconds(x.dx99LongestSec)+' · всего '+seconds(x.dx99Sec)+
+   const band=(low,longest,total)=>'\n'+low+'–100% подряд '+seconds(longest)+' · всего '+seconds(total)
+   return name+' · '+status+'\nСредняя '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%'+
+    (target95?band(95,x.dx95LongestSec,x.dx95Sec):'')+band(99,x.dx99LongestSec,x.dx99Sec)+
+    (target95&&x.dxObservedSec!==120?'\nС данными о загрузке '+seconds(x.dxObservedSec)+' из 120 с':'')+
     '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors)+
-    (Number.isFinite(paused)?'\nПаузы '+paused.toFixed(2).replace('.',',')+'% · регулятор '+display(x.dxBudgetSleepSec)+' с · защита '+display(x.dxProtectSleepSec)+' с':'')+
+    (Number.isFinite(paused)?'\nПаузы тестера '+paused.toFixed(2).replace('.',',')+'% · ограничение '+seconds(x.dxBudgetSleepSec)+' · защита '+seconds(x.dxProtectSleepSec)+(x.dxVerifierSleepSec>0?' · сверка '+seconds(x.dxVerifierSleepSec):''):'')+
     (Number.isFinite(x.cooldownIdleDeltaC)?'\nДо прогрева · DirectX '+display(x.cooldownReferenceC)+' °C · OpenGL '+display(x.idleC)+' °C'+
       (x.cooldownMismatch?' · условия старта различались':''):'')
   }

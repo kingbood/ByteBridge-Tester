@@ -184,7 +184,7 @@ window.FlowHUD=(()=>{
   if(v.dxFlightVersion===1)depth()
   el('flowBrand').textContent=v.dxFlightVersion===1?'ByteBridge / Flight':v.dxFlowVersion===1?'ByteBridge / Flow':'ByteBridge / GPU'
   el('flowModel').textContent=name||'Видеокарта'
-  el('flowMode').textContent=(v.glEngine?'OpenGL':'DirectX 11')+' · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель 99–100%':'')
+  el('flowMode').textContent=(v.glEngine?'OpenGL':'DirectX 11')+' · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель '+(v.dxTargetMin===95?'95':'99')+'–100%':'')
   chart()
   el('flowStats').innerHTML=
    stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,v.stopC))+
