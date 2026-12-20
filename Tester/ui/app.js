@@ -99,7 +99,9 @@ function receive(m){
   text('status','Сверяем температуру после DirectX · '+display(m.temp)+' °C. Нагрузка снята.');break
  case 'cooldown':
   text('status','Охлаждение перед OpenGL · '+display(m.temp)+' °C · GPU '+display(m.load)+'%')
-  text('values','Ждём стабильную температуру до '+display(m.target)+' °C и загрузку до 25% · '+time(m.sec)+' / 01:00');break
+  text('values',(Number.isFinite(m.reference)&&m.preferred<m.target&&m.sec<55
+   ?'До прогрева DirectX было '+display(m.reference)+' °C. Ждём до '+display(m.preferred)+' °C'
+   :'Ждём стабильную температуру до '+display(m.target)+' °C')+' и загрузку до 25% · '+time(m.sec)+' / 01:00');break
  case 'preview':return preview(m.png)
  case 'flowClose':FlowHUD.nativeExit();break
  case 'sample':{
@@ -129,7 +131,9 @@ function receive(m){
    const paused=100*x.dxNoWorkSleepSec/x.renderWallSec
    return name+' · '+status+'\nСредняя '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%\n99–100% подряд '+seconds(x.dx99LongestSec)+' · всего '+seconds(x.dx99Sec)+
     '\nСверено пар '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors)+
-    (Number.isFinite(paused)?'\nПаузы '+paused.toFixed(2).replace('.',',')+'% · регулятор '+display(x.dxBudgetSleepSec)+' с · защита '+display(x.dxProtectSleepSec)+' с':'')
+    (Number.isFinite(paused)?'\nПаузы '+paused.toFixed(2).replace('.',',')+'% · регулятор '+display(x.dxBudgetSleepSec)+' с · защита '+display(x.dxProtectSleepSec)+' с':'')+
+    (Number.isFinite(x.cooldownIdleDeltaC)?'\nДо прогрева · DirectX '+display(x.cooldownReferenceC)+' °C · OpenGL '+display(x.idleC)+' °C'+
+      (x.cooldownMismatch?' · условия старта различались':''):'')
   }
   if(!second&&first.results?.dxWarmupSec>0&&!first.results?.renderWallSec&&first.state!=='diagnostic'){
    const name=first.graphicsApi||singleApi||'DirectX 11'

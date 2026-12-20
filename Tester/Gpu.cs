@@ -7,7 +7,7 @@ using LibreHardwareMonitor.Hardware.Gpu;
 namespace ByteBridge;
 internal sealed partial class Worker {
     string? adapterKey;
-    void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle) {
+    void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle,double? firstIdleC=null) {
         if(r.GraphicsApi=="OpenGL"){
             // DXGI is used for adapter binding and telemetry only in this pass.
             r.Field("Версия тестера",typeof(Worker).Assembly.GetName().Version?.ToString(3));
@@ -248,11 +248,16 @@ internal sealed partial class Worker {
                     blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
                 return;
             }
+            GpuCooldown? gate=null;
             if(r.GraphicsApi=="OpenGL"){
                 var cooling=System.Diagnostics.Stopwatch.StartNew();
-                var gate=new GpuCooldown(limits);
+                gate=new GpuCooldown(limits,firstIdleC);
                 var stats=r.Results;
                 stats["cooldownTargetC"]=gate.Target;
+                if(gate.ReferenceC is double reference){
+                    stats["cooldownReferenceC"]=reference;
+                    stats["cooldownPreferredC"]=gate.Preferred;
+                }
                 while(true){
                     DuringAllocation();
                     var rest=Read() with{Sec=cooling.Elapsed.TotalSeconds};
@@ -263,9 +268,13 @@ internal sealed partial class Worker {
                     stats["cooldownMinC"]=Math.Min(stats.GetValueOrDefault("cooldownMinC",temp),temp);
                     if(rest.Load is double load)stats["cooldownLastLoad"]=load;
                     else stats.Remove("cooldownLastLoad");
-                    Send(new{type="cooldown",rest.Temp,rest.Load,sec=rest.Sec,target=gate.Target});
+                    Send(new{type="cooldown",rest.Temp,rest.Load,sec=rest.Sec,target=gate.Target,
+                        preferred=gate.Preferred,reference=gate.ReferenceC});
                     if(rest.Sec>=60)throw new Stop($"За минуту не подтверждено стабильное охлаждение до {gate.Target} °C при низкой загрузке. Последний замер {rest.Temp:0.#} °C. OpenGL не запускался.",protection:true);
-                    if(gate.Ready(rest))break;
+                    if(gate.Ready(rest)){
+                        if(gate.ReferenceC!=null)stats["cooldownFallback"]=gate.Fallback?1:0;
+                        break;
+                    }
                     Thread.Sleep(500);
                 }
             }
@@ -303,6 +312,7 @@ internal sealed partial class Worker {
                     var engine=new GlFlight(frames,gl.Get,Preview,dx.PreviewSize);
                     var glSample=Read();
                     RenderControl.CheckStart(r.Plan.SelectedMode,glSample,limits.Core,limits);
+                    if(gate?.ReferenceC!=null)gate.ConfirmStart(glSample);
                     // This pass never opens the DirectX stream. Request the
                     // same timer precision for short waits, even in GL-only runs.
                     bool fineTimer=OperatingSystem.IsWindows()&&DirectXStress.timeBeginPeriod(1)==0;

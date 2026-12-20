@@ -52,12 +52,25 @@ const assert=require('node:assert/strict')
  await msg({type:'cooldown',temp:65,sec:3,target:60})
  assert.match(await p.innerText('#values'),/60 °C/)
  assert.match(await p.innerText('#status'),/Охлаждение/)
+ const between={type:'cooldown',temp:59,load:0,sec:27,target:60,reference:44,preferred:49}
+ await msg(between)
+ assert.match(await p.innerText('#values'),/DirectX было 44 °C.*до 49 °C/)
+ await msg({...between,sec:55})
+ assert.match(await p.innerText('#values'),/до 60 °C/)
  await msg({type:'sample',sample:{phase:'render',sec:30,temp:71,load:98},counters:{dxFlightVersion:1,dxFlow99:1,dxWarmupSec:15}})
  await marker(15)
  assert.equal(await p.innerText('#flowTime'),'2/2 · OpenGL · 00:15 / 02:00')
  await msg({type:'done',report:{...first,openGl:{...first,graphicsApi:'OpenGL',results:{...first.results,dx99LongestSec:120}}}})
  assert.match(await p.innerText('#values'),/DirectX 11 .*не подтверждены[\s\S]*OpenGL .*все 2 минуты/)
  assert.match(await p.innerText("#values"),/5,00%/)
+ assert.doesNotMatch(await p.innerText('#values'),/До прогрева/)
+ for(const [idleC,cooldownMismatch] of [[48,0],[59,1]]){
+  await msg({type:'done',report:{...first,openGl:{...first,graphicsApi:'OpenGL',results:{
+   ...first.results,idleC,cooldownReferenceC:44,cooldownIdleDeltaC:idleC-44,cooldownMismatch}}}})
+  const values=await p.innerText('#values')
+  assert(values.includes('DirectX 44 °C · OpenGL '+idleC+' °C'))
+  assert.equal(values.includes('условия старта различались'),!!cooldownMismatch)
+ }
  await msg({type:'done',report:{...first,openGl:{state:'incomplete',reason:'Отмена'}}})
  assert.match(await p.innerText('#values'),/DirectX 11[\s\S]*Отмена/)
  await msg({type:'done',report:{...first,results:{...first.results,dx99Sec:52.12,dx99LongestSec:38.71},openGl:{

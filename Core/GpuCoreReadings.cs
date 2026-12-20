@@ -8,6 +8,43 @@ public sealed class GpuCoreReadings(Report report) {
     // Set only by a real, synchronous second poll. A repeated high,
     // a changed channel or a slow read may not qualify.
     internal bool ConfirmedEdgeFall {get;private set;}
+    internal bool ConfirmedReview {get;private set;}
+    // A single, older channel lag at the beginning of a short plateau
+    // or a new one-degree high after one shallow dip. A review only
+    // requests another physical poll. The governor still checks timing,
+    // driver vetoes, the retained peak and the actual measured load.
+    bool NeedsReview(Sample s,GpuThermals limits,double spread){
+        if(!limits.ShortFlight||!limits.Tracked||!Consistent||limits.Resting||
+           report.Samples.Count<6||s.Load is not (>=99 and <=100)||s.Mhz is not (>0 and <=30000)||
+           s.Temp==null||s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16||
+           s.CoreSources is not {BeforeRetry:null} source||Mask!=SourceMask(source)||Channels<2)return false;
+        var samples=report.Samples;
+        var last=samples[^1];
+        bool edge=limits.RestC-s.Temp==2&&spread==0&&limits.Margin(s)>=12&&s.Temp-last.Temp==1;
+        bool drift=limits.RestC-s.Temp==4&&spread<=1&&limits.Margin(s)>=14&&s.Temp-last.Temp==3&&
+            samples[^2].Temp==s.Temp-1;
+        if(!edge&&!drift)return false;
+        // The short run begins exactly five readings back. Do not retry
+        // an already-qualified long plateau or a series of low readings.
+        if(edge&&samples[^6] is not {Phase:"render",Load:>=95 and <99,GpuCooling:false,
+                Dispatch:{Duty:1,Overlap:true}})return false;
+        int near=0;
+        for(int i=1;i<=5;i++){
+            var p=samples[^i];
+            if(p is not {Phase:"render",Temp:not null,GpuCooling:false,Load:>=99 and <=100,
+                Mhz:>0,Dispatch:{Duty:1,Overlap:true},CoreSources:{BeforeRetry:null} c}||
+               SourceMask(c)!=Mask||p.Temp>=s.Temp||s.Temp-p.Temp>3||s.Mhz<p.Mhz*.95||
+               s.Hotspot>p.Hotspot||s.MemoryC>p.MemoryC||
+               i>1&&samples[^(i-1)].Sec-p.Sec is <=0 or >.30)return false;
+            bool lag=p.Temp-c.Lhm>1||p.Temp-c.Nvml>1||p.Temp-c.Wddm>1;
+            if(edge&&i==5){
+                if(!lag||p.Temp-c.Lhm>3||p.Temp-c.Nvml>3||p.Temp-c.Wddm>3)return false;
+            }else if(lag||edge&&s.Temp-p.Temp>2)return false;
+            if(s.Temp-p.Temp==1)near++;
+        }
+        return near>=2;
+    }
+    static int SourceMask(CoreChannels c)=>(c.Lhm.HasValue?1:0)|(c.Nvml.HasValue?2:0)|(c.Wddm.HasValue?4:0);
     // A fan speed or PCIe query must not postpone a known thermal interlock.
     public void CheckBeforeTelemetry(GpuThermals limits,double? core,double? hot,double? memory){
         if(SuspendSubmissions==null)return;
@@ -52,8 +89,9 @@ public sealed class GpuCoreReadings(Report report) {
             spread is >=2 and <=4&&c.Wddm==null&&c.Lhm==s.Temp&&c.Nvml<c.Lhm&&
             c.Nvml<last.CoreSources.Nvml&&s.Load is >=85 and <=100&&s.Mhz>=last.Mhz*.95&&
             !(s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16);
-        if(spread>4||edge)SuspendSubmissions?.Invoke();
-        if(edge||Consistent&&!limits.Resting&&spread is >4 and <10&&limits.Margin(s)>=16&&
+        bool review=NeedsReview(s,limits,spread);
+        if(spread>4||edge||review)SuspendSubmissions?.Invoke();
+        if(edge||review||Consistent&&!limits.Resting&&spread is >4 and <10&&limits.Margin(s)>=16&&
            s.Temp<limits.RestC-5&&s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000){
             limits.Check(s);
             var v=report.Results;
@@ -68,6 +106,22 @@ public sealed class GpuCoreReadings(Report report) {
                 next.Mhz is not (>0 and <=30000)||next.Load is not (>=0 and <=100)||Range(n)>=10||ms>=500)
                 throw new Stop("Не удалось подтвердить показания GPU при повторном опросе.",protection:true);
             double current=Select(n)!.Value;
+            if(review){
+                // Never combine two reads into extra time at the target.
+                // Freeze the queue, retain the hotter readings and weaker
+                // load, and reject a late, rising or inconsistent second poll.
+                if(first.Hotspot.HasValue&&!next.Hotspot.HasValue||first.MemoryC.HasValue&&!next.MemoryC.HasValue)
+                    throw new Stop("Потерян датчик GPU при повторном опросе.",protection:true);
+                Observe(n.Lhm,n.Nvml,n.Wddm);
+                ConfirmedReview=ms<=90&&Spread<=1&&first.Temp-next.Temp is >=0 and <=1&&
+                    next.Load>=99&&next.Mhz>=first.Mhz*.95&&
+                    !(next.Hotspot>first.Hotspot||next.MemoryC>first.MemoryC);
+                v["dxEarlyRetries"]=v.GetValueOrDefault("dxEarlyRetries")+1;
+                if(ConfirmedReview)v["dxEarlyConfirmed"]=v.GetValueOrDefault("dxEarlyConfirmed")+1;
+                return next with{Temp=Peak(first.Temp,next.Temp),Hotspot=Peak(first.Hotspot,next.Hotspot),
+                    MemoryC=Peak(first.MemoryC,next.MemoryC),Load=Math.Min(first.Load!.Value,next.Load!.Value),
+                    CoreSources=n with{PrimaryC=current,BeforeRetry=c,RetryMs=Math.Round(ms,3)}};
+            }
             // The preferred path may be the lagging one. Accept catch-up to
             // the already observed high only with fresh agreement, no new peak.
             bool caughtUp=current>chosen&&current>=first.Temp-1&&next.Temp<=first.Temp;
@@ -111,7 +165,7 @@ public sealed class GpuCoreReadings(Report report) {
     // Agreement is a consistency check, never a source of a thermal rating.
     public bool Consistent=>agreeing>=3&&System.Numerics.BitOperations.PopCount((uint)changed)>=2;
     public void Observe(double? lhm,double? nvml,double? windows) {
-        ConfirmedEdgeFall=false;
+        ConfirmedEdgeFall=ConfirmedReview=false;
         double min=double.PositiveInfinity,max=double.NegativeInfinity;
         int count=0;
         void Include(double? reading){

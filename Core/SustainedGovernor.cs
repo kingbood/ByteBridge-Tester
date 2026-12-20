@@ -1,6 +1,6 @@
 namespace ByteBridge;
 
-// Flight 1.0.13. The pump follows one of three commands: stop, guarded ramp,
+// Flight 1.0.14. The pump follows one of three commands: stop, guarded ramp,
 // or continuous. Only measured telemetry can contribute to the load verdict.
 // A previously observed cool trough is not a forecast of the next peak.
 public sealed class SustainedGovernor(int mode):IRenderGovernor {
@@ -16,6 +16,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
     Sample? plateau;
     double confirmedAt;
     public bool ThermalReturn {get;private set;}
+    public bool ReviewedStep {get;private set;}
     public bool Rebound {get;private set;}
     public bool ContinuousReview {get;private set;}
     public bool GentleWatch {get;private set;}
@@ -62,11 +63,18 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
     bool StableEdge(Sample s,Sample? prior,GpuThermals limits){
         bool confirmed=taperPolls==1&&limits.CoreReadings?.ConfirmedEdgeFall==true&&
             s.CoreSources?.BeforeRetry!=null&&s.Sec-taperStart<=.20;
+        bool reviewed=taperPolls==0&&limits.CoreReadings?.ConfirmedReview==true&&
+            s.CoreSources?.BeforeRetry!=null&&s.Load>=99;
+        // Only a successful first step may precede the next step. A second
+        // retry must never extend the same short grant.
+        bool follow=taperPolls==1&&edge==prior&&prior?.CoreSources?.BeforeRetry!=null&&
+            s.CoreSources is {BeforeRetry:null}&&s.Sec-taperStart<.20;
         // The last reading may already reflect our own reduced grant.
         // Do not turn a measured 95% into a second, deeper cut.
         if(!limits.ShortFlight||!limits.Tracked||s.Phase!="render"||s.Load is not (>=85 and <=100)||
-           prior is not {Phase:"render",Temp:not null,CoreSources:{BeforeRetry:null}}||
-           (!confirmed&&s.CoreSources is not {BeforeRetry:null})||limits.CoreReadings is not {Channels:>=2,Spread:<=1}||
+           prior is not {Phase:"render",Temp:not null,CoreSources:not null}||
+           (!follow&&prior.CoreSources.BeforeRetry!=null)||
+           (!confirmed&&!reviewed&&s.CoreSources is not {BeforeRetry:null})||limits.CoreReadings is not {Channels:>=2,Spread:<=1}||
            limits.RestC-s.Temp!=2||limits.Margin(s)<12||s.Sec-prior.Sec>.35||
            s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16||
            s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC||s.Mhz<prior.Mhz*.95)return false;
@@ -83,6 +91,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         // A shorter plateau needs tighter agreement at *every* reading.
         // Never skip the most recent five polls after a cut or a retry.
         bool shortRun=steady<2;
+        if(reviewed&&(!shortRun||s.Sec-prior.Sec>.30||s.Temp-prior.Temp!=1))return false;
         int count=0,late=0;
         double previous=double.NaN;
         foreach(var p in history){
@@ -93,13 +102,15 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
                s.Mhz<p.Mhz*.95)return false;
             // Allow one historical interval up to 1.5 nominal polls. Never relax freshness of the current pair.
             double gap=p.Sec-previous;
-            if(shortRun&&(gap>.30||p.Temp<s.Temp-2||p.Temp-p.CoreSources.Lhm>1||
+            // Only the oldest historical reading can be corroborated
+            // this way. Keep its absolute bounds and every following poll.
+            if(shortRun&&!(reviewed&&count==0)&&(gap>.30||p.Temp<s.Temp-2||p.Temp-p.CoreSources.Lhm>1||
                p.Temp-p.CoreSources.Nvml>1||p.Temp-p.CoreSources.Wddm>1))return false;
             if(gap>.375||gap>.35&&++late>1)return false;
             previous=p.Sec;
             count++;
         }
-        return count>=(shortRun?5:7);
+        return reviewed?count==5:count>=(shortRun?5:7);
     }
 
     // A single short dip can exaggerate a gradual one-degree increase.
@@ -258,7 +269,16 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         // step well below all limits should not trip the deep cut interlock.
         bool mild=verified&&limits.CoreReadings!.Spread<=2&&margin>=20&&toPause>=12&&
             rise is >=3 and <=4&&aux<2&&!PredictedHeat&&!RiseCut;
-        GentleWatch=!balanceVeto&&(ordinary||mild&&Watching&&Duty>=.85&&!Holding&&!limited&&!off);
+        // A 3-degree return just one degree above the recent plateau
+        // still reduces duty. Keep the 90 ms follow-up and disable overlap.
+        bool reviewedRise=limits.CoreReadings?.ConfirmedReview==true&&s.CoreSources?.BeforeRetry!=null&&
+            verified&&!off&&!limited&&!Holding&&!PredictedHeat&&!RiseCut&&Watching&&aux<2&&
+            s.Phase=="render"&&s.Load>=99&&Duty==1&&now-fullSince>=2&&rise==3&&
+            prior!=null&&now-prior.Sec<=.30&&s.Mhz>=prior.Mhz*.95&&
+            toPause==4&&margin>=14&&s.Temp<=older+1&&
+            !(s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16);
+        GentleWatch=!balanceVeto&&(reviewedRise||ordinary||mild&&Watching&&Duty>=.85&&!Holding&&!limited&&!off);
+        ReviewedStep=reviewedRise||taper&&limits.CoreReadings?.ConfirmedReview==true;
         double cap=GpuThermals.DutyCeiling(margin,true);
         // Preserve the manufacturer's ceiling at every step. A rising,
         // persistent or uncertain reading returns to the original hard cut.

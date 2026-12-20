@@ -194,6 +194,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                                 Count("dxSafetyCutsBelow85",sustained.SafetyCut);
                                 Count("dxBalanceSamples",sustained.Balanced);
                                 Count("dxThermalReturns",sustained.ThermalReturn);
+                                Count("dxReviewedSteps",sustained.ReviewedStep);
                             }
                         }
                         report.Results["dxRecovering"]=governor.Recovering?1:0;

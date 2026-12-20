@@ -99,11 +99,12 @@ internal sealed partial class Worker(Report r) {
             report.OpenGl=second;
             try{
                 var glWorker=new Worker(second);
-                glWorker.Gpu(false,selected,false,false,true,false);
+                glWorker.Gpu(false,selected,false,false,true,false,firstIdleC:report.Results.GetValueOrDefault("idleC"));
                 SystemIncidents.Review(second);
                 second.Finish("diagnostic","Замер OpenGL завершён. Короткий тест без оценки.");
             }catch(Stop e){second.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
             catch(Exception e){second.Finish("incomplete","Ошибка OpenGL · "+e.GetType().Name);}
+            GpuCooldown.RecordComparison(second);
         }
         Send(new{type="done",report});
     }
