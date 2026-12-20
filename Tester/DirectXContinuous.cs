@@ -68,7 +68,7 @@ internal sealed unsafe partial class DirectXStress {
         pixelsA=pixelsB=null;
     }
 
-    void Dispatch(int iterations,bool sample) {
+    void Dispatch(int iterations,bool sample,bool paced=false) {
         if(report.CanSubmitGraphics?.Invoke()==false)return;
         int slot=(head+pending)%2;
         uint scene=sample&&!preheating?checked(frame+(comparison==null?1u:2u)):unchecked(0x40000000u+(++drawScene));
@@ -91,6 +91,10 @@ internal sealed unsafe partial class DirectXStress {
         pending++;
         if(preheating)return;
         var v=report.Results;
+        if(paced){
+            if(sample)nextSample=Math.Max(nextSample,elapsed3D.Elapsed.TotalSeconds+.25);
+            else v["dxPacedDrawsSent"]=v.GetValueOrDefault("dxPacedDrawsSent")+1;
+        }
         v["dxQueueDepth"]=Math.Max(pending,v.GetValueOrDefault("dxQueueDepth"));
         v["dxMaxIterations"]=Math.Max(iterations,v.GetValueOrDefault("dxMaxIterations"));
         if(comparison is {IsCompleted:false})
@@ -319,12 +323,15 @@ internal sealed unsafe partial class DirectXStress {
         if(headroom)iterations=Math.Max(iterations,flow!.Iterations);
         // During the bounded taper, retire prior evidence but don't issue
         // a fresh double render or grow the batch between sensor reads.
-        bool canSample=!report.SingleDraw&&!sampling&&comparison==null&&(!overlap||now>=nextSample);
-        bool workOnly=(overlap||report.SingleDraw)&&!canSample;
-        if(report.SingleDraw){drawCount=1;iterations=96;}
-        if(!drain && !resting && (canSample||workOnly) && budget.CanSubmit(pending,overlap)){
+        bool paced=report.CanSubmitGraphics!=null&&!overlap&&duty is >0 and <1;
+        if(!drain&&report.CanSubmitGraphics!=null&&(resting||report.SingleDraw))
+            nextSample=Math.Max(nextSample,now+.20);
+        var job=budget.Choose(pending,overlap,paced,sampling||comparison!=null,now>=nextSample,report.SingleDraw);
+        if(!drain&&!resting&&job!=RenderJob.Wait){
             budgetPause=false;
-            Dispatch(iterations,canSample);
+            bool pair=job==RenderJob.Pair;
+            if(report.SingleDraw||paced&&!pair){drawCount=1;iterations=96;}
+            Dispatch(iterations,pair,paced);
         }else{
             bool idle=StreamEmpty;
             if(idle&&!drain&&!budgetPause&&budget.Remaining>0){
@@ -334,7 +341,8 @@ internal sealed unsafe partial class DirectXStress {
             long sleepStart=Stopwatch.GetTimestamp();
             // Only poll again after yielding. Never delay a safety poll for
             // a complete GPU batch, nor wait synchronously for CPU pixels.
-            Thread.Sleep(idle?Math.Clamp((int)(budget.Remaining*1000),1,8):1);
+            if(paced&&pending==0&&budget.ShortWait(duty))Thread.Yield();
+            else Thread.Sleep(idle?Math.Clamp((int)(budget.Remaining*1000),1,8):1);
             if(!drain){
                 var elapsed=Stopwatch.GetElapsedTime(sleepStart).TotalSeconds;
                 // Separate waits with GPU work pending from sleeps with no

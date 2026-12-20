@@ -1,6 +1,6 @@
 namespace ByteBridge;
 
-// Flight 1.0.10. The pump follows one of three commands: stop, guarded ramp,
+// Flight 1.0.11. The pump follows one of three commands: stop, guarded ramp,
 // or continuous. Only measured telemetry can contribute to the load verdict.
 // A previously observed cool trough is not a forecast of the next peak.
 public sealed class SustainedGovernor(int mode):IRenderGovernor {
@@ -9,7 +9,9 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
     double inhibitUntil,fullSince=double.NaN;
     double taperStart;
     int taperPolls;
-    public bool Tapering=>taperPolls>0;
+    Sample? edge;
+    public bool Rebound {get;private set;}
+    public bool Tapering=>taperPolls>0||Rebound;
     public double TaperDeadline=>taperStart+.36;
     public double Duty {get;private set;}
     public bool Cooling {get;private set;}
@@ -36,15 +38,18 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
            limits.RestC-s.Temp!=2||limits.Margin(s)<12||s.Sec-prior.Sec>.35||
            s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16||
            s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC||s.Mhz<prior.Mhz*.95)return false;
-        if(Tapering)return taperPolls<3&&s.Sec<TaperDeadline&&s.Temp==prior.Temp;
+        if(taperPolls>0)return taperPolls<3&&s.Sec<TaperDeadline&&s.Temp==prior.Temp;
         if(!(s.Sec-fullSince>=2)||Duty!=1||s.Temp-prior.Temp is <0 or >1)return false;
-        int count=0;
+        int count=0,late=0;
         double previous=double.NaN;
         foreach(var p in history){
             if(s.Sec-p.Sec>2.1)continue;
             if(p.Phase!="render"||p.GpuCooling||p.Load is not (>=99 and <=100)||
                p.CoreSources is not {BeforeRetry:null}||p.Temp>s.Temp||p.Temp<s.Temp-3||
-               p.Sec-previous>.35||s.Mhz<p.Mhz*.95)return false;
+               s.Mhz<p.Mhz*.95)return false;
+            // Allow one historical interval up to 1.5 nominal polls. Never relax freshness of the current pair.
+            double gap=p.Sec-previous;
+            if(gap>.375||gap>.35&&++late>1)return false;
             previous=p.Sec;
             count++;
         }
@@ -88,10 +93,34 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         Ripple=!Watching&&!RiseCut&&rise>=3&&!off;
         bool taper=!off&&!limited&&!Holding&&!Watching&&!RiseCut&&!PredictedHeat&&aux<2&&
             StableEdge(s,prior,limits);
+        // A brief drop after a verified plateau can look like new heat.
+        // Permit ONE short, single-draw recheck below that peak. Any new
+        // high, uncertain channel, longer gap or driver veto cancels it.
+        bool clean=verified&&!off&&!limited&&!Holding&&!PredictedHeat&&aux<2&&
+            s.CoreSources is {BeforeRetry:null}&&
+            s.Phase=="render"&&s.Load>=80&&!(s.Hotspot>=limits.Hotspot-16);
+        Rebound=false;
         if(taper){
-            if(!Tapering)taperStart=now;
+            if(taperPolls==0){taperStart=now;edge=s;}
+            else edge=null;
             taperPolls++;
-        }else taperPolls=0;
+        }else{
+            taperPolls=0;
+            if(edge is {} peak){
+                if(!clean||now-peak.Sec>.60||prior==null||now-prior.Sec>.35||
+                   s.Mhz<peak.Mhz*.95||s.Temp>=peak.Temp||margin<13||toPause<3||
+                   s.MemoryC>=limits.Memory-16||s.Hotspot>peak.Hotspot||s.MemoryC>peak.MemoryC)
+                    edge=null;
+                else if(rise>=3){
+                    Rebound=rise<10&&s.Temp>=peak.Temp-2&&s.Temp<=older+1&&n>=2&&
+                        limits.CoreReadings!.Spread<=1&&Duty==1&&
+                        prior.CoreSources is {BeforeRetry:null} low&&
+                        !(s.Temp-low.Lhm>=12||s.Temp-low.Nvml>=12||s.Temp-low.Wddm>=12);
+                    if(Rebound)taperStart=now;
+                    edge=null;
+                }
+            }
+        }
         history.Enqueue(s);
         // Warnings only tighten the ceiling. In particular "watch" must
         // never increase a small startup grant. A moderate, corroborated
@@ -101,10 +130,13 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         double cap=GpuThermals.DutyCeiling(margin,true);
         // Preserve the manufacturer's ceiling at every step. A rising,
         // persistent or uncertain reading returns to the original hard cut.
-        if(Tapering)cap=Math.Min(cap,1.05-.10*taperPolls);
+        if(Rebound)cap=Math.Min(cap,.88);
+        else if(Tapering)cap=Math.Min(cap,1.05-.10*taperPolls);
         else if(Holding||toPause<=2||margin<=10)cap=Math.Min(cap,.25);
-        if(RiseCut||PredictedHeat)cap=Math.Min(cap,.4);
-        if(Watching)cap=Math.Min(cap,mild?.92:.65);
+        if(!Rebound){
+            if(RiseCut||PredictedHeat)cap=Math.Min(cap,.4);
+            if(Watching)cap=Math.Min(cap,mild?.92:.65);
+        }
         Cooling=off||Holding||margin<=10||toPause<=2||PredictedHeat||RiseCut||Watching;
         // Apply limits immediately on the way down. On the way up use
         // consecutive observations, never wall time spent under an interlock.

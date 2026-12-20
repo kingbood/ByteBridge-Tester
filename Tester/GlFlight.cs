@@ -130,6 +130,9 @@ internal sealed unsafe partial class GlFlight {
         bool off=drain||duty<=0;
         bool full=!off&&overlap&&duty==1;
         bool headroom=full&&extra;
+        bool paced=!warm&&report.CanSubmitGraphics!=null&&!overlap&&duty is >0 and <1;
+        if(!warm&&!drain&&report.CanSubmitGraphics!=null&&(off||report.SingleDraw))
+            nextPair=Math.Max(nextPair,now+.20);
         if(off)budget.Pause(now,jobs.Count>0);
         else budget.Advance(now,jobs.Count>0,duty,full);
         bool verified=false,submitted=false;
@@ -137,10 +140,14 @@ internal sealed unsafe partial class GlFlight {
             // A warm-up preview must not double the first job after a hold.
             if(carry||warm&&!full||report.SingleDraw)pair=false;
             if(report.CanSubmitGraphics?.Invoke()==false)return;
-            int work=report.SingleDraw?96:headroom?Math.Max(iterations,flow.Iterations):iterations;
+            int work=report.SingleDraw||paced&&!pair?96:headroom?Math.Max(iterations,flow.Iterations):iterations;
             Submit(clock.Elapsed.TotalSeconds,pair,work);
             submitted=true;
             if(warm)return;
+            if(paced){
+                if(pair)nextPair=Math.Max(nextPair,now+.25);
+                else v["dxPacedDrawsSent"]=v.GetValueOrDefault("dxPacedDrawsSent")+1;
+            }
             v["dxQueueDepth"]=Math.Max(v.GetValueOrDefault("dxQueueDepth"),jobs.Count);
             v["dxMaxIterations"]=Math.Max(v.GetValueOrDefault("dxMaxIterations"),work);
             if(check is {IsCompleted:false})v["dxParallelBatches"]=v.GetValueOrDefault("dxParallelBatches")+1;
@@ -165,7 +172,7 @@ internal sealed unsafe partial class GlFlight {
                     if(pairLatency>=1.5)throw new Stop("Чтение OpenGL не отвечает.",protection:true);
                     // Bound expensive readbacks on slow GPUs, never dropping
                     // verification in favour of unverified FPS.
-                    if(full)nextPair=job.Start+Math.Clamp(pairLatency*5,warm?.25:.10,.75);
+                    if(full||paced)nextPair=Math.Max(nextPair,job.Start+Math.Clamp(pairLatency*5,warm||paced?.25:.10,.75));
                     checkStart=clock.Elapsed.TotalSeconds;
                     check=Task.Run(()=>Inspect(job));
                 }else{
@@ -211,15 +218,16 @@ internal sealed unsafe partial class GlFlight {
                 }
             }
         }
-        if(!submitted&&!off&&budget.CanSubmit(jobs.Count,full)&&clock.Elapsed.TotalSeconds-now<.05){
-            bool pair=!sampling&&(!overlap||clock.Elapsed.TotalSeconds>=nextPair);
-            if(pair||overlap)Issue(pair);
+        if(!submitted&&!off&&clock.Elapsed.TotalSeconds-now<.05){
+            var next=budget.Choose(jobs.Count,full,paced,sampling,clock.Elapsed.TotalSeconds>=nextPair,report.SingleDraw);
+            if(next!=RenderJob.Wait)Issue(next==RenderJob.Pair);
         }
         // On a slow driver poll with fresh clearance, return to the
         // supervisor immediately. Never sleep on an empty full-duty queue.
         if(!full&&!submitted&&!verified&&jobs.Count==0&&(!drain||!Empty)){
             long before=Stopwatch.GetTimestamp();
-            Thread.Sleep(1);
+            if(paced&&budget.ShortWait(duty))Thread.Yield();
+            else Thread.Sleep(1);
             if(!warm&&!drain){
                 double dt=Stopwatch.GetElapsedTime(before).TotalSeconds;
                 v["dxNoWorkSleepSec"]+=dt;

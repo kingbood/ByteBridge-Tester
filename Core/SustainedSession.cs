@@ -17,7 +17,7 @@ public sealed partial class Engine {
         var v=report.Results;
         var render=frames.Results;
         v["dxContinuous"]=v["dxIndependentMonitor"]=1;
-        v["dxGovernorVersion"]=9;
+        v["dxGovernorVersion"]=10;
         foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec",
                 "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})render[key]=0;
         v["dxWarmupSec"]=0;

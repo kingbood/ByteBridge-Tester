@@ -24,6 +24,7 @@ unsafe class Program {
         var channels=limits.CoreReadings=new GpuCoreReadings(report);
         var scene=new GlFlight(frames,eglGetProcAddress,_=>{},320);
         int reads=0,polling=0,overlap=0,edgeReads=0;
+        double? beforeRestart=null;
         // Only the optional edge run simulates a short high-load plateau.
         // Observe runs on the sensor thread and uses actual render time.
         Sample Observe(){
@@ -34,6 +35,10 @@ unsafe class Program {
             if(edge){
                 temp=Math.Min(87,55+reads);
                 if(elapsed>=8&&edgeReads++<2)temp=88;
+                // Exercise a mandatory pause then a long guarded return
+                // with real GPU fences and a synthetic sensor trace.
+                if(elapsed is >=20 and <21)temp=90;
+                else if(elapsed is >=21 and <29)temp=84;
             }
             channels.Observe(temp,temp,null);
             Volatile.Write(ref polling,0);
@@ -44,6 +49,13 @@ unsafe class Program {
         RenderTick Tick(double duty,bool parallel,int n,bool drain,bool extra){
             if(!drain&&Volatile.Read(ref polling)!=0)overlap++;
             if(frames.SingleDraw&&(extra||parallel||duty>=1))throw new Exception("Unbounded batch");
+            // The render thread owns the counters. A thermal pause must
+            // never enqueue more draws, even if a comparison completes.
+            if(!drain&&duty==0){
+                double sent=frames.Results.GetValueOrDefault("dxPacedDrawsSent");
+                beforeRestart??=sent;
+                if(beforeRestart!=sent)throw new Exception("Work during pause");
+            }
             return scene.Pump(duty,parallel,n,drain,extra);
         }
         new Engine(report,_=>{},()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
@@ -52,13 +64,22 @@ unsafe class Program {
             if(v.GetValueOrDefault("dxTaperSamples")!=2||v["dxTaperSec"] is <=0 or >.36||
                v["dx99LongestSec"] is <9 or >10||v["dxFullSleepSec"]!=0)
                 throw new Exception("Taper was not isolated from load evidence");
+            if(beforeRestart==null||v.GetValueOrDefault("dxPacedDrawsSent")<=beforeRestart||v["dxProtectSleepSec"]<=0||
+               v["dxStressDraws"]<v["dxPacedDrawsSent"]||v["dxRestEvents"]<1)
+                throw new Exception("Missing thermal stop or paced draws");
+            Console.WriteLine($"Paced draws sent {v["dxPacedDrawsSent"]}, protected wait {v["dxProtectSleepSec"]} s");
             Console.WriteLine($"Taper samples {v["dxTaperSamples"]}, seconds {v["dxTaperSec"]}");
         }else if(v["dx99RequestedSec"] is <119 or >120||v["dx99LongestSec"]!=0||v["dxNoWorkSleepSec"]!=0)
             throw new Exception("Unexpected pacing on steady readings");
-        if(v["dxObservedSec"]!=120||v["dxErrors"]!=0||v["dxFrames"]<60||v["dxQueueDepth"]>2||
+        // The simulated 90 °C hold must break the continuous evidence
+        // window. Neither the pause nor its boundary intervals earn time.
+        double observed=v["dxObservedSec"];
+        if(edge ? observed is <117 or >=119.5 : observed!=120)
+            throw new Exception($"Invalid load evidence duration {observed}");
+        if(v["dxErrors"]!=0||v["dxFrames"]<60||v["dxQueueDepth"]>2||
            v["dxPixels"]!=v["dxFrames"]*1920*1080||v["sceneFrames"]!=v["dxFrames"]*2||overlap==0)
             throw new Exception("Sensor, queue or timing evidence mismatch");
-        Console.WriteLine($"Mesa 120 s, {v["dxFrames"]} checked pairs, {v["dxStressDraws"]} other draws, {overlap} concurrent calls, {v["dxNoWorkSleepSec"]} s idle, {v["dx99LongestSec"]} s measured at target");
+        Console.WriteLine($"Mesa 120 s, {v["dxFrames"]} checked pairs, {v["dxStressDraws"]} other draws, {overlap} concurrent calls, {observed} s evidence, {v["dxNoWorkSleepSec"]} s idle, {v["dx99LongestSec"]} s measured at target");
     }
     static void Main(string[] args){
         nint d=eglGetDisplay(0),cfg=0;int found=0;

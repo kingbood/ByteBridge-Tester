@@ -62,6 +62,8 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
             if(value is double n&&double.IsFinite(n)&&n>=0) report.Results[key]=n;
             else report.Results.Remove(key);
         }
+        // Read VRAM once per poll, outside the two core temperature reads.
+        ml.UpdateMemory();
         var used=ml.Memory-ml.Free??Measure(SensorType.SmallData,"GPU Memory Used",1048576);
         var total=ml.Memory??Measure(SensorType.SmallData,"GPU Memory Total",1048576);
         Update("gpuUsedMiB",used);

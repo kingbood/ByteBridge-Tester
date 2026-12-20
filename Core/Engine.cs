@@ -185,6 +185,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                         if(governor is SustainedGovernor sustained){
                             report.Results["dxTaperNow"]=sustained.Tapering?1:0;
                             Count("dxTaperSamples",sustained.Tapering);
+                            Count("dxReboundChecks",sustained.Rebound);
                         }
                         report.Results["dxRecovering"]=governor.Recovering?1:0;
                         report.Results["dxDutyNow"]=current.GpuCooling?0:governor.Duty;

@@ -101,7 +101,8 @@ internal sealed class Nvml(Report report) : IDisposable {
             }
         }
     }
-    void UpdateMemory() {
+    internal void UpdateMemory() {
+        if(!Ready)return;
         if(Api<GetMem>("nvmlDeviceGetMemoryInfo") is {} memory && memory(gpu,out var m)==0 &&
            m.total>0 && m.free<=m.total && m.used<=m.total) {
             Memory=(long)(m.total>>20); Free=(long)(m.free>>20);
@@ -128,7 +129,6 @@ internal sealed class Nvml(Report report) : IDisposable {
     }
     public double? Temperature() {
         if(!Ready)return null;
-        UpdateMemory();
         if(Api<GetIndexedUInt>("nvmlDeviceGetTemperature") is {} api && api(gpu,0,out uint t)==0 && t is >=5 and <=145)return t;
         return FieldTemperature(308);
     }

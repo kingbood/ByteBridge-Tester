@@ -4,6 +4,8 @@ namespace ByteBridge;
 // reported as pairs. Empty also includes the private CPU comparison.
 public readonly record struct RenderTick(bool Verified,bool Empty,double PairSeconds=0);
 
+public enum RenderJob { Wait, Draw, Pair }
+
 // Charge elapsed time with graphics work outstanding once, irrespective of
 // the number of GPU commands, CPU comparisons or polls. This is a conservative
 // scheduler budget, not evidence of GPU utilization. Never bank idle credit.
@@ -40,6 +42,18 @@ public sealed class RenderBudget {
     }
     public bool CanSubmit(int pending,bool overlap) =>
         !paused&&(pending==0 ? owed<=0 : pending==1&&overlap&&owed<.018);
+    // A lower duty restricts the GPU queue to one command, not the
+    // CPU worker. A draw needs neither staging buffer nor CPU pixel array.
+    // Always give a due verification priority once those buffers are free.
+    public RenderJob Choose(int pending,bool overlap,bool paced,bool busy,bool due,bool singleOnly){
+        if(!CanSubmit(pending,overlap))return RenderJob.Wait;
+        if(!singleOnly&&!busy&&(due||!overlap&&!paced))return RenderJob.Pair;
+        return overlap||paced||singleOnly ? RenderJob.Draw : RenderJob.Wait;
+    }
+    // A millisecond sleep can consume an entire Windows scheduler tick.
+    // Yield only for the short tail, re-checking debt and permit every poll.
+    public bool ShortWait(double duty)=>!paused&&duty is >=.8 and <1&&owed is >0 and <=.002;
+
     // The FPS stopwatch starts at zero after warm-up. Never forgive the
     // cooling time owed by a draw just because the clock origin changed.
     public void RebaseClock()=>last=0;
