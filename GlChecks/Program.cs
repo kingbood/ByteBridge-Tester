@@ -34,6 +34,8 @@ unsafe class Program {
             else if(delay&&delays==1&&elapsed>=6){delays++;Thread.Sleep(250);}
             else Thread.Sleep(28);
             int temp=55+(reads++%2),load=61,mhz=936;
+            // Ordinary power-limit telemetry is informational even during start.
+            if(elapsed==0)v["powerFlags"]=v.GetValueOrDefault("powerFlags")+1;
             if(edge&&elapsed>0){
                 temp=Math.Min(88,56+(int)(elapsed*3));
                 load=elapsed<26?100:61;
@@ -63,7 +65,11 @@ unsafe class Program {
         }
         new Engine(report,_=>{},()=>{},limits).Sustained(frames,Observe,Tick,scene.Warmup);
         report.Finish("diagnostic","Mesa test with simulated telemetry");
-        if(v["dxGovernorVersion"]!=19||v["dxFullQueue"]!=1||v["dxUnpacedSec"] is <118 or >120||
+        if(v["dxFixedRampSec"]!=3||v["dxWarmupReady"]!=1||v["dxWarmupSec"] is <10 or >15||
+           !report.Samples.Any(x=>x.Phase=="gpuWarmup"&&x.Dispatch is {Duty:>0 and <1})||
+           report.Samples.Any(x=>x.Phase=="gpuWarmup"&&x.Sec>3.5&&x.Dispatch?.Duty!=1))
+            throw new Exception("Fixed start changed with simulated utilization");
+        if(v["dxGovernorVersion"]!=20||v["dxFullQueue"]!=1||v["dxUnpacedSec"] is <118 or >120||
            v["dx99RequestedSec"]!=v["dxUnpacedSec"]||v["dxSafetyHeldSec"]!=0||v["dxSafetyLimitedSec"]!=0||
            !delay&&v["dxNoWorkSleepSec"]!=0||v["dxBudgetSleepSec"]!=0||v["dxDutyAvg"]!=1||
            report.Samples.Any(x=>x.Phase=="render"&&x.Dispatch is not {Duty:1,Overlap:true,Reason:"full"}))

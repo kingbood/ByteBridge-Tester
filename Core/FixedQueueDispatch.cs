@@ -1,0 +1,70 @@
+namespace ByteBridge;
+
+// Short DX11 / GL diagnostics only. A single time-based start followed
+// by fixed demand. Telemetry can veto a grant, never tune its percentage.
+internal sealed class FixedQueueDispatch(int mode):IRenderGovernor {
+    public const double RampSeconds=3, MinWarmup=10, MaxWarmup=15;
+    Sample? last;
+    double rampStart=double.NaN, inhibitUntil;
+    bool measuring;
+    public string Reason=>Holding?"hold":Cooling?"cooldown":Overlap?"full":"ramp";
+    public double Duty {get;private set;}
+    public bool Overlap=>Duty==1;
+    public bool Extra=>Overlap;
+    public bool Ready {get;private set;}
+    public bool Cooling=>Duty==0;
+    public bool Recheck=>false;
+    public bool Watching=>false;
+    public bool RiseCut=>false;
+    public bool PredictedHeat=>false;
+    public bool ClockDrop {get;private set;}
+    public bool Holding {get;private set;}
+    public bool Gap {get;private set;}
+    public bool Ripple=>false;
+    public bool Recovering=>false;
+
+    public void Observe(Sample s,GpuThermals limits,bool limited,bool driverLimited=false){
+        if(!limits.ShortFlight||s.Phase is not ("gpuWarmup" or "render")||measuring&&s.Phase!="render")
+            throw new InvalidOperationException("Invalid fixed GPU session");
+        limits.Check(s);
+        RenderControl.CheckSensors(mode,s);
+        if(mode is not (2 or 3)||s.Mhz is not (>0 and <=30000)||!double.IsFinite(s.Sec))
+            throw new Stop("Нет достоверных показаний частоты или времени GPU.",protection:true);
+        var prior=last;
+        last=s;
+        Gap=prior!=null&&(s.Sec<=prior.Sec||s.Sec-prior.Sec>1.5);
+        if(Gap)throw new Stop("Прерван контроль температуры GPU.",protection:true);
+        if(!limits.Resting&&limits.CoreReadings is {Spread:>4})
+            throw new Stop("Показания температуры GPU расходятся. Нагрузка снята.",protection:true);
+        bool off=s.GpuCooling||limits.Resting;
+        ClockDrop=!measuring&&prior is {Load:>=90,Mhz:>0}&&s.Load>=90&&s.Mhz<prior.Mhz*.8;
+        if(s.Phase=="render"){
+            limits.CheckFullQueue(s);
+            if(driverLimited||limited||off)
+                throw new Stop("Сработала защита GPU при полной подаче. Нагрузка снята.",protection:true);
+            if(!measuring&&(!Ready||prior is not {Phase:"gpuWarmup"}||ClockDrop||s.Sec<inhibitUntil))
+                throw new Stop("Не удалось подтвердить безопасный переход от прогрева к замеру GPU.",protection:true);
+            measuring=true;
+            Duty=1;
+            return;
+        }
+        // Keep the preflight veto across polls and the phase boundary.
+        // After a protective hold, start from the first small grant again.
+        if(driverLimited||ClockDrop||limited&&!off)inhibitUntil=s.Sec+4;
+        Holding=s.Sec<inhibitUntil;
+        if(s.Hotspot>=limits.Hotspot-GpuThermals.Reserve||s.MemoryC>=limits.Memory-GpuThermals.Reserve)
+            throw new Stop("Достигнут температурный предел прогрева Hotspot или VRAM.",protection:true);
+        if(off||Holding){
+            Duty=0;
+            Ready=false;
+            rampStart=double.NaN;
+            return;
+        }
+        if(double.IsNaN(rampStart))rampStart=s.Sec;
+        double elapsed=s.Sec-rampStart;
+        Duty=elapsed>=RampSeconds?1:.22+.78*elapsed/RampSeconds;
+        // A low reading is a valid result. It cannot change the workload
+        // or keep the monitor in warm-up indefinitely.
+        Ready=elapsed>=RampSeconds+3;
+    }
+}

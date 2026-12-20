@@ -21,7 +21,7 @@ const assert=require('node:assert/strict')
  assert.equal(await p.innerText('#cover h2'),'95–100%')
  for(const cancel of ['button','escape']){
   await p.click('#start')
-  assert.match(await p.innerText('#consent'),/Полная подача.*После прогрева.*120 секунд.*Фактическую загрузку измеряет датчик.*защиты эксперимент прекратится/)
+  assert.match(await p.innerText('#consent'),/Полная подача.*3 секунды.*После прогрева.*120 секунд.*Фактическую загрузку измеряет датчик.*защиты эксперимент прекратится/)
   assert.equal(await p.evaluate(()=>document.activeElement.id),'back')
   if(cancel==='button')await p.click('#back')
   else await p.keyboard.press('Escape')
@@ -182,12 +182,13 @@ const assert=require('node:assert/strict')
   assert.equal(experiment.plan.singleApi,singleApi||undefined)
   assert(!('fullQueue' in experiment.plan)&&!('fullQueueConsent' in experiment))
   assert(experiment.flowConsent&&experiment.consent&&experiment.plan.seconds===120)
-  const counters={...continuous,dxGovernorVersion:18,dxFullQueue:1,dxFlightVersion:1,dxFlow99:1,dxWarmupSec:15,glEngine:singleApi==='OpenGL'?1:0}
+  const counters={...continuous,dxGovernorVersion:20,dxFullQueue:1,dxFlightVersion:1,dxFlow99:1,dxWarmupSec:15,glEngine:singleApi==='OpenGL'?1:0}
   Object.assign(counters,{gpuRestC:90,stopC:100,hotspotStopC:86,vramStopC:82,dxRestC:90,dxHotspotGuardC:81,dxMemoryGuardC:77})
   const sample={phase:'render',sec:30,temp:71,hotspot:73,memoryC:70,load:61,dispatch:{duty:1}}
   await msg({type:'sample',sample:{...sample,phase:'gpuWarmup',sec:5},counters})
   await marker(15)
   await p.waitForSelector('#flowScene:visible')
+  assert.equal(await p.textContent("#status"),"Прогрев GPU")
   assert.match(await p.innerText('#flowStats'),/Пауза \/ возврат/)
   await msg({type:'sample',sample,counters})
   assert.match(await p.innerText('#flowMode'),/Полная подача \(эксперимент\)/)

@@ -11,7 +11,7 @@ static class Beta118Tests {
             var limits=new GpuThermals(report,GpuPlatform.Mobile,warning:test=="oem"?95:null,
                 localSaturation:true){CoreReadings=channels};
             limits.BeginFullQueue();
-            var g=new UnpacedGovernor(2);
+            var g=new FixedQueueDispatch(2);
             void Require(bool good,string label){
                 if(!good)throw new Exception($"1.0.18 {api}/{test} {label}");
             }
@@ -27,7 +27,7 @@ static class Beta118Tests {
                 if(last!=null)limits.CheckRise(last,s);
                 s=s with{GpuCooling=limits.Resting};
                 g.Observe(s,limits,limits.Resting||driver,driver);
-                if(!warm)Require(limits.FullQueueActive&&g.Duty==1&&g.FastPoll&&g.Overlap&&g.Extra&&
+                if(!warm)Require(limits.FullQueueActive&&g.Duty==1&&GpuSensorWindow.PollPeriod<=.09&&g.Overlap&&g.Extra&&
                     !g.Cooling&&g.Reason=="full"&&!s.GpuCooling,"partial or slow grant");
                 last=s with{Dispatch=new(g.Duty,g.Overlap,g.Reason)};
                 report.Samples.Add(last);

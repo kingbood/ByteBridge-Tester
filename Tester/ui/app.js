@@ -114,7 +114,7 @@ function receive(m){
   const warm=phase==='gpuWarmup',elapsed=warm?0:Math.min(120,Math.max(0,s.sec-(v.dxWarmupSec||0)))
   $('meter').value=elapsed;text('percent',Math.floor(elapsed*100/120)+'%')
   text('sceneInfo',passTitle()+' · '+(warm?'Прогрев '+time(s.sec):time(elapsed)+' / 02:00'))
-  text('status',FlowHUD.fullMeasurement(s,v)?FlowHUD.dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?'Подбор нагрузки':FlowHUD.dispatchStatus(s,v)||'Стресс-тест '+api)
+  text('status',FlowHUD.fullMeasurement(s,v)?FlowHUD.dispatchStatus(s,v):v.dxTaperNow?'Плавно снижаем нагрузку · проверяем температуру':v.dxCheckingRestart?'Нагрузка снята · ждём стабильной температуры':v.gpuReconciling?'Сверяем показания температуры · нагрузка снята':v.gpuVerifyingRise?'Проверяем скачок температуры':v.gpuResting?'Пауза охлаждения':warm?(v.dxGovernorVersion===20?'Прогрев GPU':'Подбор нагрузки'):FlowHUD.dispatchStatus(s,v)||'Стресс-тест '+api)
   text('values','GPU '+display(s.load)+'% · '+display(s.temp)+' °C · '+display(v.sceneFps)+' FPS')
   FlowHUD.sample(canvas,s,v,width,$('model').textContent);break
  }
@@ -138,7 +138,7 @@ function receive(m){
    const paused=100*x.dxNoWorkSleepSec/x.renderWallSec
    // Permission durations and time spent waiting with no outstanding work
    // may overlap. Never add either to the measured load or to each other.
-   const continuous=[17,18,19].includes(x.dxGovernorVersion)
+   const continuous=[17,18,19,20].includes(x.dxGovernorVersion)
    const grants=continuous
     ? '\nПодача без ограничений '+seconds(x.dxUnpacedSec)+
       '\nЗащита · снижение '+seconds(x.dxSafetyLimitedSec)+' · пауза '+seconds(x.dxSafetyHeldSec)

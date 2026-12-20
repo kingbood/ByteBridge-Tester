@@ -171,11 +171,11 @@ window.FlowHUD=(()=>{
   el('flowTime').textContent=p?'Этап GPU · '+el('nbElapsed').textContent:el('sceneInfo').textContent
  }
  function fullMeasurement(s,v){
-  return s.phase==='render'&&[18,19].includes(v.dxGovernorVersion)&&v.dxFullQueue===1
+  return s.phase==='render'&&[18,19,20].includes(v.dxGovernorVersion)&&v.dxFullQueue===1
  }
  // The dispatch grant describes the tester, not the utilization sensor.
  function dispatchStatus(s,v){
-  if(![17,18,19].includes(v.dxGovernorVersion)||s.phase!=='render')return ''
+  if(![17,18,19,20].includes(v.dxGovernorVersion)||s.phase!=='render')return ''
   const duty=s.dispatch?.duty??v.dxDutyNow
   if(fullMeasurement(s,v))return s.gpuCooling||v.gpuResting||duty===0?'Защита остановила тест':'Непрерывная подача кадров'
   if(s.gpuCooling||duty===0)return 'Защитная пауза'

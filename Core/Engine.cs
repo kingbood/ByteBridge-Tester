@@ -18,7 +18,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
     public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false,bool continuous=false) {
         bool saturation=continuous&&report.Results.GetValueOrDefault("dxFlow99")==1;
         if(gpuLimits?.RestC!=null&&!saturation)throw new Stop("Неподходящий режим диагностики GPU.",protection:true);
-        if(continuous)governor=publishGrant!=null?new UnpacedGovernor(report.Plan.SelectedMode):saturation&&report.Plan.DxOnly?new FlightGovernor(report.Plan.SelectedMode):new ContinuousGovernor(report.Plan.SelectedMode,saturation);
+        if(continuous)governor=publishGrant!=null?new FixedQueueDispatch(report.Plan.SelectedMode):saturation&&report.Plan.DxOnly?new FlightGovernor(report.Plan.SelectedMode):new ContinuousGovernor(report.Plan.SelectedMode,saturation);
         void CheckDimm(Sample value) {
             if(report.Plan.Kind=="ram"&&value.MemoryC is double dimm) {
                 if(!double.IsFinite(dimm)||dimm<5) throw new Stop("Нет достоверной температуры модуля ОЗУ.",protection:true);
@@ -171,22 +171,20 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 if(continuous&&Graphics(phase)){
                     // Log ordinary power capping separately. Hardware
                     // slowdowns and thermal alarms remain terminal.
-                    bool driverLimited=(powerLimited&&gpuLimits?.FullQueueActive!=true)||report.Results.GetValueOrDefault("thermalFlags")!=0||
+                    bool driverLimited=(powerLimited&&publishGrant==null)||report.Results.GetValueOrDefault("thermalFlags")!=0||
                         report.Results.GetValueOrDefault("slowdownFlags")!=0;
                     bool limited=current.GpuCooling||driverLimited;
                     governor!.Observe(current,gpuLimits!,limited,driverLimited);
                     if(saturation){
                         string reason=gpuLimits!.Reconciling?"channels":gpuLimits.VerifyingRise?"spike":
                             current.GpuCooling?"cooldown":governor.Gap?"gap":governor.ClockDrop?"clock":
-                            limited?"driver":governor is UnpacedGovernor stream?stream.Reason:
+                            limited?"driver":governor is FixedQueueDispatch stream?stream.Reason:
                             governor.PredictedHeat?"forecast":governor.RiseCut?"rise":
                             governor.Watching?"watch":governor.Ripple?"ripple":governor.Holding?"hold":governor.Recovering?"recovery":
                             gpuLimits.Margin(current)<=12?"reserve":governor.Duty>=1?"full":"ramp";
                         current=current with{Dispatch=new(current.GpuCooling?0:Math.Round(governor.Duty,4),
                             !current.GpuCooling&&governor.Overlap,reason)};
                         report.Samples[^1]=current;
-                        if(phase=="render"&&governor is UnpacedGovernor unpaced)
-                            Count("dxSafetyCutsBelow85",unpaced.SafetyCut);
                         report.Results["dxRecovering"]=governor.Recovering?1:0;
                         report.Results["dxDutyNow"]=current.GpuCooling?0:governor.Duty;
                         report.Results["dxOverlapNow"]=!current.GpuCooling&&governor.Overlap?1:0;
@@ -239,19 +237,29 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     notify(current);
                 }
                 if(report.Plan.Kind!="ram")report.Checkpoint?.Invoke(stamp,null);
-                bool quickPoll=saturation&&Graphics(phase)&&(gpuLimits!.FastCheck||gpuLimits.QuickRiseCheck||
-                    governor is UnpacedGovernor {FastPoll:true});
+                bool quickPoll=saturation&&Graphics(phase)&&(gpuLimits!.FastCheck||gpuLimits.QuickRiseCheck);
                 bool earlyPoll=saturation&&Graphics(phase)&&(governor!.Recheck||gpuLimits!.VerifyingRise||gpuLimits.Reconciling);
                 // Do not triple the sampling interval at the very moment
                 // the scheduler first grants full dispatch.
                 bool rapid=saturation&&gpuLimits!.ShortFlight&&Graphics(phase)&&!governor!.Ready;
-                next=publishGrant!=null ? sampleAt+(gpuLimits!.FullQueueActive ? GpuSensorWindow.PollPeriod : quickPoll ? .09 : earlyPoll ? .16 : .25)
+                next=publishGrant!=null ? sampleAt+GpuSensorWindow.PollPeriod
                      : stamp+(quickPoll ? .09 : rapid ? .18 : earlyPoll ? .25 : .75);
                 last=current;
                 if(stamp>=Deadline){
                     if(publishGrant!=null&&sampleAt<Deadline)continue;
                     break;
                 }
+            }
+            // The independent pump owns all work for the two-minute
+            // diagnostic. No adaptive duty, pacing or sleep budget here.
+            if(publishGrant!=null){
+                var beginPoll=Active;
+                measuredPhase=stage(beginPoll);
+                if(last.Phase!=measuredPhase)continue;
+                if(measuredPhase=="render")report.Results["dxMaxDuty"]=1;
+                try{rate=step(beginPoll);}
+                finally{Account(measuredPhase,beginPoll);}
+                continue;
             }
             // Slow batches can require several seconds of cooling. Wait in
             // short slices so temperature, power and memory are still polled.

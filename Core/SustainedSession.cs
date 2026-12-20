@@ -17,7 +17,8 @@ public sealed partial class Engine {
         var v=report.Results;
         var render=frames.Results;
         v["dxContinuous"]=v["dxIndependentMonitor"]=1;
-        v["dxGovernorVersion"]=19;
+        v["dxGovernorVersion"]=20;
+        v["dxFixedRampSec"]=FixedQueueDispatch.RampSeconds;
         var freshness=new GpuSensorWindow();
         v["dxSensorWaitSec"]=v["dxSensorWaits"]=0;
         v["dxFullQueue"]=1;
@@ -96,15 +97,13 @@ public sealed partial class Engine {
         publishGrant=(s,at)=>{
             CheckPump();
             bool warm=s.Phase=="gpuWarmup";
-            var expiry=Math.Min(at+GpuSensorWindow.Timeout,warm?GpuTiming.MaxWarmupSec:Deadline);
             grantedAt=Active;
-            double? fastUntil=null;
+            // Keep the 650 ms watchdog running across the API's phase
+            // boundary. A change of phase cannot renew a stale permit.
+            freshness.Validate(at,grantedAt,warm?GpuTiming.MaxWarmupSec:Deadline);
             if(!warm){
                 if(!gpuLimits.FullQueueActive||s.GpuCooling||governor is not {Duty:1,Overlap:true})
                     throw new Stop("Не удалось подтвердить безопасное состояние GPU при полной подаче.",protection:true);
-                freshness.Validate(at,grantedAt,Deadline);
-                fastUntil=freshness.SubmitUntil;
-                expiry=freshness.StopAt;
                 v["dxMaxRefreshMs"]=Math.Max(v.GetValueOrDefault("dxMaxRefreshMs"),freshness.RefreshAge*1000);
                 if(freshness.WaitSeconds>0){
                     v["dxSensorWaits"]++;
@@ -113,18 +112,21 @@ public sealed partial class Engine {
                     // credit either interval adjacent to a delayed poll.
                     report.Samples[^1]=s with{GpuTelemetryGap=true};
                 }
-            }else if(governor is UnpacedGovernor {FastPoll:true})
-                fastUntil=Math.Min(at+GpuSensorWindow.MaxAge,expiry);
-            var duty=!warm?1:s.GpuCooling?0:Math.Min(governor!.Duty,GpuThermals.DutyCeiling(gpuLimits.Margin(s),true));
+            }
+            var duty=s.GpuCooling?0:governor!.Duty;
             cooling=governor!.Cooling;
             holdKey=!s.GpuCooling?null:s.Dispatch?.Reason switch{
                 "channels"=>"dxChannelHoldSec","spike"=>"dxSpikeHoldSec",_=>"dxOtherHoldSec"};
             Volatile.Write(ref grant,new Permit(warm,duty,duty==1&&governor!.Overlap,
-                duty==1&&governor!.Extra,expiry,GpuTiming.Warmup(report),fastUntil));
+                duty==1&&governor!.Extra,freshness.StopAt,GpuTiming.Warmup(report),freshness.SubmitUntil));
         };
         double? WaitForPoll(double t){
             CheckPump();
-            if(!measuring&&(t>=15||t>=10&&governor!.Ready))Volatile.Write(ref draining,1);
+            if(!measuring&&t>=FixedQueueDispatch.MinWarmup){
+                if(governor!.Ready&&t<freshness.SubmitUntil)Volatile.Write(ref draining,1);
+                else if(t>=FixedQueueDispatch.MaxWarmup)
+                    throw new Stop("Прогрев GPU не завершён за 15 с. Проверьте охлаждение и показания датчиков.",protection:true);
+            }
             // Wait only on the monitoring thread, never the submission loop.
             cancel.Token.WaitHandle.WaitOne(5);
             return measuring&&v.TryGetValue("sceneFps",out var fps)?fps/2:null;
