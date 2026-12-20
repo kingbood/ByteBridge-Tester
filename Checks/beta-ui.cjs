@@ -28,11 +28,29 @@ const assert=require('node:assert/strict')
  await msg({type:'sample',sample:{phase:'render',sec:356,temp:71,load:98},counters:{dxFlightVersion:1,dxFlow99:1,dxWarmupSec:56}})
  assert.equal(await p.innerText('#flowTime'),'05:00 / 10:00')
  assert.equal(await p.locator('#flightDepth canvas').count(),3)
- await p.screenshot({path:'../flight103.png'})
+ // The transparent pixels of a second image must erase the first ring.
+ async function marker(x){
+  const png=await p.evaluate(x=>{
+   const c=document.createElement('canvas');c.width=c.height=64
+   c.getContext('2d').fillRect(x,10,5,5)
+   return c.toDataURL().split(',')[1]
+  },x)
+  await msg({type:'preview',png})
+  await p.waitForFunction(x=>document.querySelector('#dxLive').getContext('2d').getImageData(x,10,1,1).data[3]===255,x)
+ }
+ await marker(7);await marker(45)
+ assert.equal(await p.evaluate(()=>document.querySelector('#dxLive').getContext('2d').getImageData(7,10,1,1).data[3]),0)
+ for(const [width,height] of [[1361,759],[1080,685],[800,650],[640,560]]){
+  await p.setViewportSize({width,height})
+  assert(await p.evaluate(()=>document.querySelector('#dxLive').getBoundingClientRect().bottom<=document.querySelector('#flowChart').getBoundingClientRect().top-4),'chart clearance '+width)
+ }
  await p.keyboard.press('Escape')
  await msg({type:'done',report:{state:'diagnostic',results:{dx99LongestSec:598,dxObservedSec:600,dxErrors:0,renderWallSec:600,dxNoWorkSleepSec:30,dxBudgetSleepSec:20,dxProtectSleepSec:10,dxVerifierSleepSec:0}}})
  assert.match(await p.innerText('#status'),/не подтверждены/)
  assert.match(await p.innerText("#values"),/5,00%/)
+ const reason='10 минут истекли во время сверки датчиков. Сверено пар кадров без ошибок — 905. Непрерывная нагрузка 99–100% не подтверждена.'
+ await msg({type:'done',report:{state:'incomplete',reason,results:{dxFinishedOnHold:1,dxFrames:905,dxErrors:0}}})
+ assert.equal(await p.innerText('#status'),reason)
  await p.click('#save')
  assert.equal(await p.evaluate(()=>window.actions.at(-1).action),'save')
  await p.click('#theme');await p.setViewportSize({width:800,height:650})

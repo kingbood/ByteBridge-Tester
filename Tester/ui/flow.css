@@ -10,7 +10,7 @@ body.flowOpen{overflow:hidden}
 }
 .dark #flowScene{--surface:11,11,11;--tone:#88c8ff;background:radial-gradient(ellipse at center,#14202c,var(--bg) 72%)}
 #flowSky,#flowFrame{position:absolute;inset:0;background-size:100% 100%;pointer-events:none}
-#flowFrame{display:grid;place-items:center}
+#flowFrame{display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);place-items:center}
 #flowFrame :is(#dxLive,#nbLive){position:static;width:min(100vh,65vw);height:min(100vh,65vw);object-fit:contain}
 html:not(.dark) :is(#dxLive,#nbLive){filter:url(#flowInk)}
 html:not(.dark) :is(.dxScene .scene,#nb.rendering .scene){background:#f1f3f5}
@@ -66,7 +66,7 @@ body.flowOpen #saveWarning:not([hidden]){position:fixed;z-index:99;inset:auto 10
 /* The history strip shares the controls' baseline without intercepting input. */
 #flowScene{--graph:clamp(78px,11vh,132px);--heat:#ac4700;--util:#106ab2}
 .dark #flowScene{--heat:#ffaf60;--util:#6ac5ff}
-#flowFrame{bottom:calc(var(--graph) + var(--pad) - 3vh)}
+#flowFrame{bottom:calc(var(--graph) + var(--pad) + 10px)}
 #flowFrame :is(#dxLive,#nbLive){width:min(91vh,65vw);height:min(91vh,65vw);max-height:100%}
 #flowChart{
  position:absolute;bottom:var(--pad);left:calc(var(--pad) + 16em);right:calc(var(--pad) + 12em);
@@ -92,7 +92,7 @@ body.flowOpen #saveWarning:not([hidden]){position:fixed;z-index:99;inset:auto 10
 @media(max-width:1000px){
  #flowChart{bottom:calc(var(--pad) + 48px);left:var(--pad);right:var(--pad)}
  #flowScene .flowPanel{max-height:calc(100% - var(--pad)*3 - var(--graph) - 48px)}
- #flowFrame{bottom:calc(var(--graph) + 42px)}
+ #flowFrame{bottom:calc(var(--graph) + var(--pad) + 56px)}
  #flowFrame :is(#dxLive,#nbLive){width:min(74vh,66vw);height:min(74vh,66vw)}
 }
 @media(max-width:680px){

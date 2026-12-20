@@ -25,6 +25,7 @@ public sealed class FlightGovernor(int mode):IRenderGovernor {
     Sample? last;
     double vetoUntil,clearSince=double.NaN;
     int stable;
+    double beforeMismatch;
     public double Duty {get;private set;}=.18;
     public bool Cooling {get;private set;}
     public bool Watching {get;private set;}
@@ -51,6 +52,8 @@ public sealed class FlightGovernor(int mode):IRenderGovernor {
         bool veto=driverLimited||ClockDrop||(limited&&!off);
         if(veto||Gap)vetoUntil=Math.Max(vetoUntil,now+(veto?4:1.5));
         Holding=now<vetoUntil;
+        if(limits.FastCheck&&last?.GpuCooling!=true)beforeMismatch=Duty;
+        if(Gap||veto||off&&!limits.FastCheck)beforeMismatch=0;
         if(Gap||veto||off)window.Clear();
         while(window.Count>0&&(now-window.Peek().Sec>4||window.Count>=32))window.Dequeue();
         var prior=last;
@@ -89,9 +92,13 @@ public sealed class FlightGovernor(int mode):IRenderGovernor {
             // No accumulated thermal debt. Start a new ramp on the first
             // confirmed cool sample. Trust requires fresh matching read paths.
             bool clear=limits.Tracked&&margin>=14&&delta<=1;
-            double rate=clear ? .38 : limits.Tracked&&margin>=13 ? .12 : .04;
+            // A short validated channel skew does not require a cold start.
+            // Never restore a pre-pause target after a thermal/driver veto.
+            if(clear&&limits.ChannelRecovered&&margin>=16)Duty=Math.Min(.75,beforeMismatch);
+            double rate=clear ? .52 : limits.Tracked&&margin>=13 ? .12 : .04;
             Duty=Math.Min(1,Math.Max(.18,Duty)+Math.Min(.22,rate*dt));
         }
+        if(!off)beforeMismatch=0;
         Duty=Math.Min(cap,Duty);
         if(Cooling||!limits.Tracked||margin<13)clearSince=double.NaN;
         else if(double.IsNaN(clearSince))clearSince=now;

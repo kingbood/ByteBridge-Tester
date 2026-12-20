@@ -95,7 +95,12 @@ public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspo
     public GpuDispatch? Dispatch {get;init;}
 }
 public record GpuDispatch(double Duty,bool Overlap,string Reason);
-public record CoreChannels(double? Lhm,double? Nvml,double? Wddm);
+public record CoreChannels(double? Lhm,double? Nvml,double? Wddm){
+    // End-to-end API timings, not the age of the driver's internal reading.
+    public double? LhmMs {get;init;}
+    public double? NvmlMs {get;init;}
+    public double? ReadGapMs {get;init;}
+}
 public class Report(Plan plan) {
     [System.Text.Json.Serialization.JsonIgnore] public TestProgress? Resume {get;set;}
     [System.Text.Json.Serialization.JsonIgnore] public Action<double,DiskReadProfile?>? Checkpoint {get;set;}

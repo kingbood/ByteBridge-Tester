@@ -51,7 +51,10 @@ async function preview(png){
   image=await createImageBitmap(new Blob([bytes],{type:'image/png'}))
   if(token!==generation||!busy||!phase)return
   if(canvas.width!==image.width||canvas.height!==image.height){canvas.width=image.width;canvas.height=image.height}
-  canvas.getContext('2d').drawImage(image,0,0)
+  const ctx=canvas.getContext('2d')
+  // Replace transparent pixels too. Otherwise the moving ring paints a trail.
+  ctx.clearRect(0,0,canvas.width,canvas.height)
+  ctx.drawImage(image,0,0)
   $('cover').hidden=true;canvas.hidden=false;FlowHUD.frame(canvas)
  }catch{ /* Preview delivery is independent from pixel verification. */ }
  finally{image?.close();send('previewRead')}
@@ -86,8 +89,8 @@ function receive(m){
  }
  case 'done':{
   reset();$('save').hidden=false
-  const r=m.report,x=r.results||{},ok=r.state==='diagnostic'&&x.dx99LongestSec===600&&x.dxObservedSec===600&&x.dxErrors===0
-  text('status',r.state==='diagnostic'?(ok?'99–100% удерживались все 10 минут по замерам.':'10 минут подряд при 99–100% не подтверждены.'):r.reason)
+  const r=m.report,x=r.results||{},ok=r.state==='diagnostic'&&!x.gpuResting&&x.dx99LongestSec===600&&x.dxObservedSec===600&&x.dxErrors===0
+  text('status',x.dxFinishedOnHold&&r.reason?r.reason:r.state==='diagnostic'?(ok?'99–100% удерживались все 10 минут по замерам.':'10 минут подряд при 99–100% не подтверждены.'):r.reason)
   text('values','Средняя загрузка '+display(x.dxLoad)+'% · пик '+display(x.dxLoadPeak)+'%\n99–100% подряд · '+time(x.dx99LongestSec||0)+' из 10:00\nСверено пар · '+display(x.dxFrames)+' · ошибок '+display(x.dxErrors))
   if(x.renderWallSec>0&&Number.isFinite(x.dxNoWorkSleepSec)){
    const share=100*x.dxNoWorkSleepSec/x.renderWallSec

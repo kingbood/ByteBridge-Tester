@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LibreHardwareMonitor.Hardware;
 using LibreHardwareMonitor.Hardware.Gpu;
 
@@ -14,7 +15,14 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
 
     public Sample Read() {
         watch.Begin();
+        long start=Stopwatch.GetTimestamp();
         gpu?.Update();
+        long updated=Stopwatch.GetTimestamp();
+        // Keep WDDM and auxiliary queries out of the LHM/NVML interval.
+        long nvStart=Stopwatch.GetTimestamp();
+        var nvReading=ml.Temperature();
+        long sampled=Stopwatch.GetTimestamp();
+        double? nvC=watch.Track("NVML · GPU",nvReading);
         var sensors=gpu?.Sensors??[];
         var windows=DirectXStress.WindowsSensors(luid);
         double? core=null,hot=null,memory=null;
@@ -25,7 +33,6 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
                 case "GPU Memory":case "GPU Memory Junction":memory=ThermalWatch.Maximum(memory,watch.Lhm(s)); break;
             }
         }
-        double? nvC=watch.Track("NVML · GPU",ml.Temperature());
         double? wddm=watch.Track("WDDM · GPU",windows.Temp);
         memory=ThermalWatch.Maximum(memory,watch.Track("NVML · VRAM",ml.MemoryTemperature()));
         watch.Complete();
@@ -68,12 +75,22 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         // memory controller channel is comparable with NVML memory utilization.
         GraphicsInfo.RecordPeaks(report,usage.Memory??Measure(SensorType.Load,"GPU Memory Controller",100),
             Measure(SensorType.Voltage,"GPU Core Voltage",2.5)??Measure(SensorType.Voltage,"GPU Core",2.5));
+        CoreChannels? sources=null;
+        if(CrossCheck!=null){
+            sources=new CoreChannels(core,nvC,wddm);
+            if(report.Plan.DxOnly&&core.HasValue&&nvC.HasValue){
+                double ms=Math.Round(Stopwatch.GetElapsedTime(updated,sampled).TotalMilliseconds,3);
+                sources=sources with{LhmMs=Math.Round(Stopwatch.GetElapsedTime(start,updated).TotalMilliseconds,3),
+                    NvmlMs=Math.Round(Stopwatch.GetElapsedTime(nvStart,sampled).TotalMilliseconds,3),ReadGapMs=ms};
+                report.Results["dxMaxReadGapMs"]=Math.Max(report.Results.GetValueOrDefault("dxMaxReadGapMs"),ms);
+            }
+        }
         return new Sample(0,"",temp,hot,memory,
             ml.Clock(0)??Measure(SensorType.Clock,"GPU Core",30000),
             ml.Clock(2)??Measure(SensorType.Clock,"GPU Memory",100000)??windows.MemoryMhz,
             ml.Watts()??Measure(SensorType.Power,"GPU Total",3000)??Measure(SensorType.Power,"GPU Package",3000)
                 ??Measure(SensorType.Power,"GPU Power",3000)??Measure(SensorType.Power,"GPU PPT",3000)??Measure(SensorType.Power,"GPU Core",3000),
             ThermalWatch.Metric(sensors,SensorType.Fan,_=>true,30000)??windows.Rpm,
-            load){CoreSources=CrossCheck==null?null:new CoreChannels(core,nvC,wddm)};
+            load){CoreSources=sources};
     }
 }

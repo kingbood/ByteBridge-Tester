@@ -271,9 +271,13 @@ internal sealed unsafe partial class DirectXStress {
         // A completed load-only event can leave the queue empty just as
         // the verifier returns a preview. Refill before processing that
         // preview. Never start a second readback or exceed the two events.
-        if(!submitted&&!drain&&overlap&&duty==1&&pending==0&&comparison!=null&&
+        // With full clearance keep a second slot ready when a CPU check
+        // is about to finish. Never enqueue on a failed or draining pair.
+        bool topUp=report.Plan.DxOnly&&headroom&&pending==1&&comparison is {IsCompletedSuccessfully:true}&&
+            flow!.Milliseconds is >0 and <=100;
+        if(!submitted&&!drain&&overlap&&duty==1&&(pending==0||topUp)&&comparison!=null&&
            (!comparison.IsCompleted||comparison.IsCompletedSuccessfully&&comparison.Result.Result.Errors==0)&&
-           elapsed3D.Elapsed.TotalSeconds-now<.05&&budget.CanSubmit(0,true)){
+           elapsed3D.Elapsed.TotalSeconds-now<.05&&budget.CanSubmit(pending,true)){
             drawCount=headroom?flow!.Batch:1;
             Dispatch(headroom?Math.Max(iterations,flow!.Iterations):iterations,false);
             submitted=true;

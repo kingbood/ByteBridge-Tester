@@ -109,6 +109,9 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                         gpuLimits.ObserveRest(current,last);
                         Count("dxChannelChecks",gpuLimits.Reconciling&&!disputed);
                         Count("dxChannelRecoveries",!gpuLimits.Reconciling&&disputed);
+                        Count("dxFastRecoveries",gpuLimits.ChannelRecovered);
+                        Count("dxFastChecks",gpuLimits.FastCheck&&!disputed);
+                        if(report.Plan.DxOnly)report.Results["dxValidating"]=gpuLimits.FastCheck?1:0;
                         report.Results["gpuReconciling"]=gpuLimits.Reconciling?1:0;
                         if(gpuLimits.VerifyingRise&&!checking)Count("dxSpikeChecks",true);
                         if(!gpuLimits.VerifyingRise&&checking)Count("dxSpikeRecoveries",true);
@@ -216,7 +219,9 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 hasCore|=current.Temp.HasValue;hasHot|=current.Hotspot.HasValue;hasMem|=current.MemoryC.HasValue;
                 report.Results["activeSec"]=Math.Round(activity,3);
                 if(report.Plan.Kind!="ram")report.Checkpoint?.Invoke(stamp,null);
-                next=stamp+(saturation&&Graphics(phase)&&(governor!.Recheck||gpuLimits!.VerifyingRise||gpuLimits.Reconciling) ? .25 : .75);
+                bool quickPoll=saturation&&Graphics(phase)&&gpuLimits!.FastCheck;
+                bool earlyPoll=saturation&&Graphics(phase)&&(governor!.Recheck||gpuLimits!.VerifyingRise||gpuLimits.Reconciling);
+                next=stamp+(quickPoll ? .09 : earlyPoll ? .25 : .75);
                 last=current;
                 if(stamp>=Deadline) break;
             }

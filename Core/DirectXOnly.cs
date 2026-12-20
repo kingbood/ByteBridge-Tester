@@ -9,7 +9,7 @@ public sealed partial class Engine {
             report.Plan.SelectedMode<2||v.GetValueOrDefault("dxFlow99")!=1)
             throw new Stop("Нужна новая локальная проверка DirectX 11.");
         v["dxContinuous"]=1;
-        v["dxGovernorVersion"]=3;
+        v["dxGovernorVersion"]=4;
         foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec",
                 "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})v[key]=0;
         v["dxWarmupSec"]=0;
@@ -58,10 +58,22 @@ public sealed partial class Engine {
         var last=read();
         gpuLimits.Check(last);
         gpuLimits.CheckRise(report.Samples[^1],last);
+        ValidateDxWindow(report,measuring,gpuLimits);
+    }
+    public static void ValidateDxWindow(Report report,bool measuring,GpuThermals gpuLimits){
+        var v=report.Results;
         var frames=v.GetValueOrDefault("dxFrames");
         v["renderSec"]=Math.Round(report.Elapsed-GpuTiming.Warmup(report),3);
-        if(!measuring||gpuLimits.Resting||!GpuTiming.Complete(report)||frames<60||
+        if(!measuring||!GpuTiming.Complete(report))
+            throw new Stop("Не удалось завершить 10 минут измерений DirectX 11.");
+        if(frames<60||
            v.GetValueOrDefault("dxErrors",-1)!=0||v.GetValueOrDefault("dxPixels")!=frames*report.Plan.Width*report.Plan.Height)
-            throw new Stop("Не удалось подтвердить полный этап и сверку кадров DirectX 11.");
+            throw new Stop("Недостаточно данных для подтверждения сверки кадров DirectX 11.");
+        v["dxPairsVerified"]=1;
+        if(gpuLimits.Resting){
+            v["dxFinishedOnHold"]=1;
+            var cause=gpuLimits.Reconciling?"сверки датчиков":gpuLimits.VerifyingRise?"перепроверки скачка температуры":"охлаждения";
+            throw new Stop($"10 минут истекли во время {cause}. Сверено пар кадров без ошибок — {frames:0}. Непрерывная нагрузка 99–100% не подтверждена.");
+        }
     }
 }

@@ -104,6 +104,9 @@ public sealed class GpuThermals {
     double verifySince,returnBelow,verifyPeak,lastCheck;
     int stableChecks;
     public bool Reconciling {get;private set;}
+    public bool FastCheck {get;private set;}
+    public bool ChannelRecovered {get;private set;}
+    double channelCeiling;
     int verifyMask;
     double agreeSince,agreeStart,agreeLow,agreeHigh;
     int agreeCount;
@@ -118,6 +121,10 @@ public sealed class GpuThermals {
             throw new Stop("Не удалось безопасно сверить температуру ядра. Нагрузка снята.",protection:true);
         lastCheck=s.Sec;
         // Allow one short sensor refresh interval for the lagging API.
+        // A brief sensor mismatch is a validation problem, not by itself
+        // evidence of excess heat. Always block submissions while checking.
+        if(t>channelCeiling||age>1.5||pair.Spread>4||t>returnBelow||
+           s.Hotspot>=Hotspot-16||s.MemoryC>=Memory-16)FastCheck=false;
         if(pair.Spread>4){
             if(age>=1.5||t>=verifyPeak+8)
                 throw new Stop("Источники температуры GPU не согласовались после снятия нагрузки.",protection:true);
@@ -132,7 +139,10 @@ public sealed class GpuThermals {
                 agreeCount=0;agreeSince=s.Sec;agreeStart=agreeLow=agreeHigh=t;
             }
             agreeLow=Math.Min(agreeLow,t);agreeHigh=Math.Max(agreeHigh,t);
-            if(++agreeCount>=3&&s.Sec-agreeSince>=1.5&&t<=agreeStart&&pair.Consistent){
+            bool quick=FastCheck&&agreeHigh-agreeLow<=2;
+            if(++agreeCount>=3&&s.Sec-agreeSince>=(quick ? .16 : 1.5)&&t<=agreeStart&&pair.Consistent){
+                ChannelRecovered=quick;
+                FastCheck=false;
                 Reconciling=Resting=false;
                 Tracked=true;
             }
@@ -147,6 +157,8 @@ public sealed class GpuThermals {
         bool nowGraphics=s.Phase is "render" or "gpuWarmup";
         if(nowGraphics&&!graphics)CoreReadings?.ResetWindow();
         graphics=nowGraphics;
+        ChannelRecovered=false;
+        bool previouslyTracked=Tracked;
         bool eligible=graphics&&CoreReadings?.Consistent==true&&
             s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000;
         Tracked=eligible&&(!Resting||Tracked);
@@ -161,6 +173,10 @@ public sealed class GpuThermals {
            prior?.Temp!=null&&s.Sec-prior.Sec is >0 and <=1.5&&
            t-prior.Temp<16&&t<Core-12&&t<EmergencyC-10&&
            !(s.Hotspot>=Hotspot-12||s.MemoryC>=Memory-12)){
+            channelCeiling=Math.Min(Core-16,EmergencyC-16);
+            FastCheck=flight&&previouslyTracked&&t<=channelCeiling&&t-prior.Temp<12&&
+                s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000&&
+                !(s.Hotspot>=Hotspot-16||s.MemoryC>=Memory-16);
             Reconciling=Resting=true;
             pauseSince=lastCheck=s.Sec;
             verifyPeak=t;verifyMask=pair.Mask;agreeCount=0;
