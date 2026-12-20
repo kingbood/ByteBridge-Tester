@@ -71,12 +71,13 @@ internal sealed partial class Worker(Report r) {
         awake.Record(report);
         if(!awake.Accepted)Send(new{type="awakeUnavailable"});
         string? selected=null;
+        GpuThermals? priorPass=null;
         try {
             var w=new Worker(report){slot=scope,restoring=resume,online=online};
             if(plan.Kind!="mb") Power();
             w.Phase("detect");
             switch(plan.Kind) {
-                case "gpu":w.Gpu(probe,pin,preflight,paired,automatic,cycle);if(probe)return;selected=w.adapterKey;break;
+                case "gpu":w.Gpu(probe,pin,preflight,paired,automatic,cycle);if(probe)return;selected=w.adapterKey;priorPass=w.completedDx;break;
                 case "cpu":w.Cpu();break;
                 case "ram":w.Ram();break;
                 case "ssd":case "hdd":w.Disk(probe,pin);if(probe)return;break;
@@ -99,7 +100,7 @@ internal sealed partial class Worker(Report r) {
         if(probe){Send(new{type="problem",reason=report.Reason});return;}
         if(scope!=null&&(!resume||report.Resume!=null)&&((!cycle&&!online&&report.State=="completed")||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
             ProgressStore.Clear(scope);
-        if(plan.SingleApi==null&&selected!=null&&ByteBridge.Engine.AllowOpenGl(report)){
+        if(plan.SingleApi==null&&selected!=null&&priorPass!=null&&report.State=="diagnostic"&&ByteBridge.Engine.AllowOpenGl(report)){
             long switchAt=Stopwatch.GetTimestamp();
             Send(new{type="nextApi",report});
             var second=new Report(plan){GraphicsApi="OpenGL"};
@@ -117,7 +118,7 @@ internal sealed partial class Worker(Report r) {
                 }
                 second.Results["handoffAfterMiB"]=SystemMemory.Read().AvailableMiB;
                 var glWorker=new Worker(second);
-                glWorker.Gpu(false,selected,false,false,true,false,priorPass:report.Samples.Last(x=>x.Phase=="render"),switchAt:switchAt);
+                glWorker.Gpu(false,selected,false,false,true,false,priorPass:priorPass,switchAt:switchAt);
                 SystemIncidents.Review(second);
                 second.Finish("diagnostic","Замер OpenGL завершён. Тест без оценки.");
             }catch(Stop e){SystemIncidents.AfterFailure(second);second.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}

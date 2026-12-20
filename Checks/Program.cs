@@ -19,6 +19,8 @@ Beta122Tests.Run();
 Beta123Tests.Run();
 Beta124Tests.Run();
 Beta125Tests.Run();
+Beta126Tests.Run();
+if(args is ["--replay-126",var trace126])Beta126Tests.Replay(trace126);
 if(args is ["--replay-124",var trace124])Beta124Tests.Replay(trace124);
 if(args is ["--replay-121",var trace121])Beta122Tests.Replay(trace121);
 if(args is ["--replay-720m",var tracePath])Beta120Tests.Replay(tracePath);

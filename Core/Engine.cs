@@ -37,8 +37,13 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         if(control!=null && report.Plan.SelectedMode==3)report.Results["dxAdaptive"]=1;
         report.Samples.Add(last); notify(last); checkPower();
         CheckDimm(last);
-        if(!gentle || last.Temp.HasValue) Guard.Check(last,limit,true);
-        if(control!=null)RenderControl.CheckStart(report.Plan.SelectedMode,last,limit,gpuLimits);
+        if(saturation&&publishGrant!=null&&gpuLimits is {Continuing:true}){
+            Guard.Check(last,limit);
+            gpuLimits.CheckMonitorStart(last,report.Plan.SelectedMode);
+        }else{
+            if(!gentle || last.Temp.HasValue) Guard.Check(last,limit,true);
+            if(control!=null)RenderControl.CheckStart(report.Plan.SelectedMode,last,limit,gpuLimits);
+        }
         bool hasCore=last.Temp.HasValue, hasHot=last.Hotspot.HasValue, hasMem=last.MemoryC.HasValue;
         double next=offset, activity=report.Results.GetValueOrDefault("activeSec"), tm=offset, sampleAt=offset, waitCredit=0;
         double? rate=null;

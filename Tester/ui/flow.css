@@ -131,3 +131,7 @@ html:not(.dark) #flightDepth canvas{filter:grayscale(1) brightness(.18)}
 @media(max-width:680px){
  #flowScene.ring #flowFrame #dxLive{width:100%}
 }
+
+/* First pose from GlChecks --ring. Removed when a verified preview is drawn. */
+#dxLive.openingRing{background:transparent url("ring-start.png") center / contain no-repeat}
+#flowCycle #choices button{display:block;width:100%;margin-top:8px;white-space:normal;height:auto;padding:.65em}

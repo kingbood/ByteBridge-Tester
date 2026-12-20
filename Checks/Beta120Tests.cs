@@ -12,7 +12,7 @@ static class Beta120Tests {
 
     internal sealed class Session {
         public readonly Report Report;
-        readonly GpuThermals limits;
+        internal readonly GpuThermals limits;
         readonly GpuCoreReadings channels;
         public readonly FixedQueueDispatch Policy=new(2);
         public Session(string api,bool ten=false,bool dual=false){

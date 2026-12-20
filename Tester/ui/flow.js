@@ -1,8 +1,8 @@
 'use strict'
 // The original canvas moves to the overlay. No second decoder, animation
-// loop or synthetic FPS. Native activation follows the first verified frame.
+// loop or synthetic FPS. A packaged opening pose covers GPU initialization.
 window.FlowHUD=(()=>{
- let canvas,slot,last,focus,active=false
+ let canvas,slot,last,focus,active=false,ready=false
  const el=id=>document.getElementById(id)
  const root=document.createElement('section')
  root.id='flowScene'
@@ -187,6 +187,7 @@ window.FlowHUD=(()=>{
   focus=document.activeElement
   expand.hidden=true
   el('flowFrame').append(canvas)
+  el('flowState').after(el('choices'))
   root.hidden=false
   document.body.classList.add('flowOpen')
   document.querySelector('main').inert=true
@@ -195,7 +196,7 @@ window.FlowHUD=(()=>{
   refresh()
   ringSky()
   el('flowExit').focus({preventScroll:true})
-  send('flowFullscreen',{active:true})
+  if(ready)send('flowFullscreen',{active:true})
  }
  function exit(native=false){
   if(!active)return
@@ -205,6 +206,7 @@ window.FlowHUD=(()=>{
   document.querySelector('main').inert=false
   document.querySelector('header').inert=false
   slot.after(canvas)
+  el('start').before(el('choices'))
   expand.hidden=false
   if(!native)send('flowFullscreen',{active:false})
   if(focus?.isConnected)focus.focus({preventScroll:true})
@@ -266,6 +268,24 @@ window.FlowHUD=(()=>{
  function refresh(){
   if(!active)return
   if(transition)return handoff(transition)
+  if(last.preparing){
+   root.classList.remove('flight','paused')
+   root.classList.add('ring')
+   el('flowBrand').textContent='ByteBridge / Flow'
+   el('flowModel').textContent=el('model').textContent
+   el('flowMode').textContent=last.api+' · '+last.width+' × '+last.width*9/16
+   el('flowKind').textContent=el('steps').childElementCount===1?last.api:'Этап 3/7 — DirectX 11'
+   el('flowPhase').textContent='Подготовка'
+   el('flowTime').textContent='Замер · 10:00'
+   el('flowState').textContent=el('status').textContent
+   el('flowMeter').firstElementChild.style.width='0%'
+   for(const id of ['flowPercent','flowStats','flowRemaining','flowSteps'])el(id).textContent=''
+   for(const id of ['flowTempLine','flowUsageLine'])el(id).setAttribute('d','')
+   for(const id of ['flowCelsius','flowUsage'])el(id).textContent='—'
+   const axis=el('flowAxis').children
+   for(let i=0;i<axis.length;i++)axis[i].textContent=time(i*15)
+   return
+  }
   const {s,v,laptop,width,name}=last
   const n=Number.isFinite,unit=(x,u='')=>n(x)?display(x)+u:'—'
   const warm=s.phase==='gpuWarmup',full=fullMeasurement(s,v)
@@ -310,6 +330,18 @@ window.FlowHUD=(()=>{
  }
  return {
   tick,dispatchStatus,fullMeasurement,handoff,
+  prepare(target,width,api){
+   ready=false
+   target.width=target.height=640
+   target.classList.add('openingRing')
+   last={preparing:true,width,api,laptop:false,s:{sec:0},v:{dxFlightVersion:2}}
+   this.frame(target)
+  },
+  ready(){
+   ready=true
+   if(active)send('flowFullscreen',{active:true})
+  },
+  preflight(){if(last?.preparing)refresh()},
   sample(target,s,v,width,name){
    if(s.phase!=='gpuWarmup'&&s.phase!=='render')return
    const laptop=target.id==='nbLive'
@@ -329,6 +361,8 @@ window.FlowHUD=(()=>{
    open()
   },
   clear(target){
+   ready=false
+   target.classList.remove('openingRing')
    transition=null
    if(last&&last.laptop===(target.id==='nbLive')){last=null;history.length=0}
    if(!canvas||canvas!==target)return

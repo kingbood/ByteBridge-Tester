@@ -63,7 +63,11 @@ $('go').onclick=()=>{
  $('stop').hidden=false;$('start').hidden=$('save').hidden=true
  $('meter').hidden=$('steps').hidden=false
  $('meter').value=0;text('values','');text('percent','');text('sceneInfo',passTitle()+' · 10:00')
+ text('model','Проверка видеокарты')
  text('status','Определяем видеокарту и проверяем датчики…')
+ $('cover').hidden=true
+ canvas.hidden=false
+ FlowHUD.prepare(canvas,width,api)
  send('start',{plan:{kind:'gpu',seconds:duration,flowTenMinutes:true,level:1,flow99:true,gpuMode:1,renderWidth:width,...(singleApi?{singleApi}:{})},flowConsent:true,consent:true,share:false})
 }
 $('save').onclick=()=>send('save')
@@ -82,6 +86,7 @@ async function preview(png){
   // Replace transparent pixels too. Otherwise the moving ring paints a trail.
   ctx.clearRect(0,0,canvas.width,canvas.height)
   ctx.drawImage(image,0,0)
+  canvas.classList.remove('openingRing')
   $('cover').hidden=true;canvas.hidden=false;FlowHUD.frame(canvas)
  }catch{ /* Preview delivery is independent from pixel verification. */ }
  finally{image?.close();send('previewRead')}
@@ -98,10 +103,16 @@ function receive(m){
   text('status','Выберите видеокарту')
   $('choices').replaceChildren(...m.names.map((name,index)=>{
    const button=document.createElement('button');button.textContent=name
-   button.onclick=()=>{$('choices').replaceChildren();send('choose',{index})}
+   button.onclick=()=>{
+    $('choices').replaceChildren()
+    text('status','Проверяем датчики…')
+    FlowHUD.preflight()
+    send('choose',{index})
+   }
    return button
-  }));break
- case 'identified':text('model',m.model);break
+  }))
+  FlowHUD.preflight();break
+ case 'identified':text('model',m.model);FlowHUD.preflight();break
  case 'nextApi':
   api='OpenGL';phase='';generation++
   $('meter').value=0;text('sceneInfo',passTitle()+' · 10:00');text('percent','')
@@ -115,11 +126,8 @@ function receive(m){
   break
  case 'postCheck':
   text('status','Сверяем температуру после DirectX · '+display(m.temp)+' °C. Нагрузка снята.');break
- case 'handoffWait':
-  text('status',m.reason==='load'?'Ждём завершения других нагрузок':'Ждём безопасной температуры для запуска OpenGL')
-  text('values',display(m.temp)+' °C · GPU '+display(m.load)+'% · '+time(m.sec))
-  FlowHUD.handoff($('status').textContent+' · '+$('values').textContent);break
  case 'preview':return preview(m.png)
+ case 'flowReady':if(busy)FlowHUD.ready();break
  case 'flowClose':FlowHUD.nativeExit();break
  case 'sample':{
   const s=m.sample,v=m.counters||{}

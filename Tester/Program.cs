@@ -433,6 +433,10 @@ sealed partial class MainForm : Form {
             }
             else if(automatic)command="automatic:"+command;
             p.StandardInput.WriteLine(command);
+            if(automatic&&plan.FixedFlow){
+                flowAvailable=true;
+                Send(new{type="flowReady"});
+            }
             while(true) {
                 string? line;
                 try {line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:loading?5:45));}
@@ -473,7 +477,7 @@ sealed partial class MainForm : Form {
                 if(type=="memoryWait"&&(firstPass.HasValue||plan.SingleApi=="OpenGL")){
                     Send(message);continue;
                 }
-                if(type=="postCheck"||type=="handoffWait"&&firstPass.HasValue){
+                if(type=="postCheck"){
                     GpuThermals.CheckSupervisor(message.GetProperty("temp").GetDouble());
                     Send(message);continue;
                 }

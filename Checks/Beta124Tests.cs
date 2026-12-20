@@ -5,30 +5,8 @@ static class Beta124Tests {
     static void Check(bool value,string label){
         if(!value)throw new Exception("1.0.24: "+label);
     }
-    static void Trip(Action poll){
-        try{poll();}catch(Stop e)when(e.Protection&&!e.Fault){return;}
-        throw new Exception("Missing handoff protection");
-    }
     static readonly Plan plan=new("gpu",600){Level=1,GpuMode=2,Flow99=true,FlowTenMinutes=true,RenderWidth=1920};
-    static Sample Sensor(double c,double load=0)=>new(0,"idle",c,Mhz:624,Load:load){CoreSources=new(c,c,null)};
-    static GpuHandoff Gate(Sample last){
-        var r=new Report(plan){GraphicsApi="OpenGL"};
-        var limits=new GpuThermals(r,GpuPlatform.Mobile,localSaturation:true);
-        limits.CoreReadings=new GpuCoreReadings(r);
-        limits.CoreReadings.Observe(61,61,null);
-        return new(limits,last);
-    }
     public static void Run(){
-        var gate=Gate(Sensor(86,100));
-        Check(gate.Ready(Sensor(61))&&gate.WaitingFor==null,"no timed pause at 61 C");
-        Check(!gate.Ready(Sensor(78))&&gate.WaitingFor=="temperature","safety reserve");
-        Check(!gate.Ready(Sensor(61,80))&&gate.WaitingFor=="load","external load");
-        Trip(()=>gate.Ready(Sensor(100)));
-        Trip(()=>gate.Ready(Sensor(61) with{Temp=null}));
-        Trip(()=>gate.Ready(Sensor(61) with{CoreSources=new(61,null,null)}));
-        Trip(()=>Gate(Sensor(86) with{Hotspot=75}).Ready(Sensor(61)));
-        Trip(()=>gate.Ready(Sensor(61) with{Hotspot=89}));
-        Trip(()=>gate.Ready(Sensor(61) with{MemoryC=85}));
         var dx=new Report(plan){GraphicsApi="DirectX 11"};
         dx.Results["dxWarmupSec"]=10;
         dx.Results["dxFrames"]=2;
@@ -84,7 +62,7 @@ static class Beta124Tests {
             log.Interrupt("cancelled");
             Check(log.Recover("cancelled",null)?.GpuTelemetry?.Summary.TempC.Max==61,"cancelled GL trace");
         }finally{folder.Delete(true);}
-        Console.WriteLine("Beta 1.0.24 safe handoff at 61 C, thermal vetoes, gaps, both telemetry summaries and GL recovery passed");
+        Console.WriteLine("Beta 1.0.24 gaps, both telemetry summaries and GL recovery passed");
     }
     public static void Replay(string path){
         using var json=JsonDocument.Parse(File.ReadAllBytes(path));
@@ -98,7 +76,7 @@ static class Beta124Tests {
         double c=second.GetProperty("cooldownLastC").GetDouble(),load=second.GetProperty("cooldownLastLoad").GetDouble();
         // The GL pass has no raw samples. Supply synthetic valid channels
         // and clock to exercise only the recorded temperature/load boundary.
-        Check(Gate(before).Ready(Sensor(c,load)),"handoff boundary with simulated sensor agreement");
+        Beta126Tests.Boundary(before.Temp!.Value,c,load);
         Check(trace.Seconds.Length==600&&trace.Summary.LoadPct.Max==100&&trace.FrameErrors==0&&
             trace.Summary.TempC.Max==88&&trace.Summary.Watts.Average==null,"replay");
         Console.WriteLine($"Actual DX trace {trace.Seconds.Length} seconds, {trace.Summary.LoadPct.Average}% average, {trace.Summary.TempC.Average} C, {trace.Seconds.Count(s=>s.Gap)} flagged bins. GL preflight simulation at {c} C and {load}% passed");

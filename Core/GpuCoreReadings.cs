@@ -84,7 +84,7 @@ public sealed class GpuCoreReadings(Report report) {
         if(band)return near>=4&&age>=1?Review.Band:Review.None;
         return age>=.95&&count>=5&&near>=2&&(drift||skew==1)?Review.History:Review.None;
     }
-    static int SourceMask(CoreChannels c)=>(c.Lhm.HasValue?1:0)|(c.Nvml.HasValue?2:0)|(c.Wddm.HasValue?4:0);
+    internal static int SourceMask(CoreChannels c)=>(c.Lhm.HasValue?1:0)|(c.Nvml.HasValue?2:0)|(c.Wddm.HasValue?4:0);
     // A fan speed or PCIe query must not postpone a known thermal interlock.
     public void CheckBeforeTelemetry(GpuThermals limits,double? core,double? hot,double? memory){
         if(SuspendSubmissions==null)return;
@@ -220,6 +220,14 @@ public sealed class GpuCoreReadings(Report report) {
     public double Spread {get;private set;}
     public int Channels {get;private set;}
     public int Mask {get;private set;}
+    // Retain evidence that both sources moved under DX load. Require
+    // three new matching polls in GL before reusing that qualification.
+    internal void ContinueWindow(GpuCoreReadings prior){
+        if(!prior.Consistent||Channels!=0)throw new InvalidOperationException();
+        prior.baseline.CopyTo(baseline,0);
+        changed=prior.changed;
+        agreeing=0;
+    }
     public void ResetWindow(){agreeing=changed=0;Array.Clear(baseline);}
     // These are two read paths, not necessarily different physical sensors.
     // Agreement is a consistency check, never a source of a thermal rating.

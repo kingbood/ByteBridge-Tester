@@ -6,7 +6,7 @@ public enum GpuPlatform { Unknown, Desktop, Mobile }
 
 // Absolute Celsius only. Driver and OEM limits can tighten our ceilings, never lift them.
 // A throttling threshold is not a recommended operating temperature.
-public sealed class GpuThermals {
+public sealed partial class GpuThermals {
     public GpuPlatform Platform {get;}
     public int Core {get;}
     readonly int conservativeControl;
@@ -195,7 +195,10 @@ public sealed class GpuThermals {
         // confidence falls, contain the next dispatch on the same poll.
         // Never raise a rest threshold while waiting for recovery.
         bool nowGraphics=s.Phase is "render" or "gpuWarmup";
-        if(nowGraphics&&!graphics)CoreReadings?.ResetWindow();
+        if(nowGraphics&&!graphics){
+            if(Continuing)CheckMonitorStart(s,fullQueueReport!.Plan.SelectedMode);
+            else CoreReadings?.ResetWindow();
+        }
         graphics=nowGraphics;
         ChannelRecovered=false;
         bool previouslyTracked=Tracked;

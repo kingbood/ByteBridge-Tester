@@ -7,7 +7,8 @@ using LibreHardwareMonitor.Hardware.Gpu;
 namespace ByteBridge;
 internal sealed partial class Worker {
     string? adapterKey;
-    void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle,Sample? priorPass=null,long switchAt=0) {
+    GpuThermals? completedDx;
+    void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle,GpuThermals? priorPass=null,long switchAt=0) {
         if(r.GraphicsApi=="OpenGL"){
             // DXGI is used for adapter binding and telemetry only in this pass.
             r.Field("Версия тестера",typeof(Worker).Assembly.GetName().Version?.ToString(3));
@@ -250,33 +251,17 @@ internal sealed partial class Worker {
                     blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
                 return;
             }
-            // The release worker passes a prior reading only for the same
-            // pinned adapter and a verified, finished DX11 session.
-            var handoff=priorPass!=null&&pin!=null&&r.GraphicsApi=="OpenGL"&&r.Plan.FlowTenMinutes&&r.Plan.SingleApi==null
-                ?new GpuHandoff(limits,priorPass):null;
-            if(r.GraphicsApi=="OpenGL"&&r.Plan.SingleApi==null&&handoff==null)
-                throw new Stop("Не удалось подтвердить переход с DirectX 11.",protection:true);
+            bool handoff=r.GraphicsApi=="OpenGL"&&r.Plan.SingleApi==null;
             var samples=new List<Sample>();
-            if(handoff!=null){
-                var clock=System.Diagnostics.Stopwatch.StartNew();
-                double? waitStart=null;
-                r.Results["handoffWaitSec"]=0;
-                while(samples.Count<3){
-                    DuringAllocation();
-                    var s=Read();
-                    bool ready=handoff.Ready(s);
-                    double elapsed=clock.Elapsed.TotalSeconds;
-                    r.Results["handoffLastC"]=s.Temp!.Value;
-                    if(!ready){
-                        samples.Clear();
-                        waitStart??=elapsed;
-                        Send(new{type="handoffWait",s.Temp,s.Load,sec=elapsed,reason=handoff.WaitingFor});
-                    }else samples.Add(s);
-                    if(waitStart!=null)r.Results["handoffWaitSec"]=Math.Round(elapsed-waitStart.Value,3);
-                    if(elapsed>=GpuHandoff.Timeout)
-                        throw new Stop("Нет безопасных условий для перехода к OpenGL. Проверьте охлаждение и закройте другие нагрузки.",protection:true);
-                    if(samples.Count<3)Thread.Sleep(ready?100:250);
-                }
+            int? continuedMode=null;
+            if(handoff){
+                if(!automatic||!saturation||priorPass==null||pin==null||pin!=adapterKey)
+                    throw new Stop("Не удалось подтвердить переход с DirectX 11.",protection:true);
+                continuedMode=limits.ContinueFrom(priorPass);
+                DuringAllocation();
+                var initialReading=Read();
+                limits.CheckTransition(initialReading,continuedMode.Value);
+                samples.Add(initialReading);
             }else{
                 var first=Read();
                 limits.Check(first,true);
@@ -289,7 +274,7 @@ internal sealed partial class Worker {
             }
             var idle=samples[0];
             if(automatic){
-                int mode=RenderControl.Automatic(samples,limits);
+                int mode=continuedMode??RenderControl.Automatic(samples,limits);
                 r.SelectGpuLoad(mode);
                 if(mode<3)r.Field("Автоматическая нагрузка",mode==1?
                     "Загрузка GPU доступна не на всех замерах. Ограничиваем нагрузку.":
@@ -312,7 +297,7 @@ internal sealed partial class Worker {
                 }
                 Send(new{type="gpuSelected",mode,flow99=saturation});
             }
-            if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
+            if(!r.Plan.DxProbe&&!handoff)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
             if(r.Plan.DxOnly&&saturation){
                 r.Field("Режим",$"ByteBridge Tester Beta · {r.GraphicsApi} · {r.Plan.Seconds} с · без проверки VRAM и вычислений");
                 r.Results["dxOnly"]=1;
@@ -322,14 +307,13 @@ internal sealed partial class Worker {
                 if(r.GraphicsApi=="OpenGL"){
                     using var gl=new GlContext(card,r);
                     var engine=new GlFlight(frames,gl.Get,Preview,dx.PreviewSize);
+                    if(handoff)DuringAllocation();
                     var glSample=Read();
-                    RenderControl.CheckStart(r.Plan.SelectedMode,glSample,limits.Core,limits);
-                    if(handoff!=null){
-                        if(!handoff.Ready(glSample))
-                            throw new Stop("Небезопасный переход к OpenGL. Нагрузка снята.",protection:true);
+                    if(handoff){
+                        limits.CheckTransition(glSample,r.Plan.SelectedMode);
                         r.Results["handoffSec"]=Math.Round(System.Diagnostics.Stopwatch.GetElapsedTime(switchAt).TotalSeconds,3);
-                        r.Results["handoffStartC"]=glSample.Temp!.Value;
-                    }
+                        r.Field("Переход к OpenGL","Продолжение на той же карте после DirectX 11. Без ожидания охлаждения.");
+                    }else RenderControl.CheckStart(r.Plan.SelectedMode,glSample,limits.Core,limits);
                     // This pass never opens the DirectX stream. Request the
                     // same timer precision for short waits, even in GL-only runs.
                     bool fineTimer=OperatingSystem.IsWindows()&&DirectXStress.timeBeginPeriod(1)==0;
@@ -343,6 +327,7 @@ internal sealed partial class Worker {
                     dx.UseRenderReport(frames);
                     Engine(limits,live).Sustained(frames,ReadSensors,dx.Pump,dx.Warmup,
                         temp=>Send(new{type="postCheck",temp}));
+                    completedDx=limits;
                 }else Engine(limits).DirectXOnly(Read,dx.Pump,dx.Warmup);
                 // No late DX preview may cross nextApi. The parent still
                 // supervises the pipe while the final encoder finishes.
