@@ -84,8 +84,8 @@ function receive(m){
  case 'postCheck':
   text('status','Сверяем температуру после DirectX · '+display(m.temp)+' °C. Нагрузка снята.');break
  case 'cooldown':
-  text('status','Охлаждение перед OpenGL · '+display(m.temp)+' °C')
-  text('values','Прошло '+time(m.sec)+' · ожидание до 1 минуты');break
+  text('status','Охлаждение перед OpenGL · '+display(m.temp)+' °C · GPU '+display(m.load)+'%')
+  text('values','Ждём стабильную температуру до '+display(m.target)+' °C и загрузку до 25% · '+time(m.sec)+' / 01:00');break
  case 'preview':return preview(m.png)
  case 'flowClose':FlowHUD.nativeExit();break
  case 'sample':{

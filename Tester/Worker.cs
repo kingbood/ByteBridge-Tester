@@ -98,7 +98,7 @@ internal sealed partial class Worker(Report r) {
             var second=new Report(plan){GraphicsApi="OpenGL"};
             report.OpenGl=second;
             try{
-                var glWorker=new Worker(second){previousIdle=report.Samples.FirstOrDefault()?.Temp};
+                var glWorker=new Worker(second);
                 glWorker.Gpu(false,selected,false,false,true,false);
                 SystemIncidents.Review(second);
                 second.Finish("diagnostic","Замер OpenGL завершён. Короткий тест без оценки.");

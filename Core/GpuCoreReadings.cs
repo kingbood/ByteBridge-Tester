@@ -47,8 +47,16 @@ public sealed class GpuCoreReadings(Report report) {
             // The preferred path may be the lagging one. Accept catch-up to
             // the already observed high only with fresh agreement, no new peak.
             bool caughtUp=current>chosen&&current>=first.Temp-1&&next.Temp<=first.Temp;
-            bool matched=ms<=150&&Range(n)<=2&&(Math.Abs(current-chosen)<=4||caughtUp)&&
-                Math.Abs(next.Temp!.Value-first.Temp!.Value)<=4&&limits.Margin(next)>=16;
+            // LHM is polled first. On falling edges NVML can already see the
+            // cooler value. Require the next LHM read to confirm the previous
+            // NVML read and both fresh readings to agree. Retain the hot peak.
+            bool falling=report.Samples.LastOrDefault()?.Temp is double prior&&first.Temp-prior<12&&
+                c.Lhm>c.Nvml&&c.Wddm==null&&n.Lhm<=c.Lhm&&n.Nvml<=c.Nvml+1&&
+                Math.Abs(n.Lhm!.Value-c.Nvml!.Value)<=1&&c.Lhm-n.Nvml<=10&&
+                !(next.Hotspot>first.Hotspot||next.MemoryC>first.MemoryC);
+            bool matched=ms<=150&&Range(n)<=2&&limits.Margin(next)>=16&&
+                (falling||(Math.Abs(current-chosen)<=4||caughtUp)&&Math.Abs(next.Temp!.Value-first.Temp!.Value)<=4);
+            if(matched&&falling)v["dxAlignedFalling"]=v.GetValueOrDefault("dxAlignedFalling")+1;
             if(matched)v["dxSensorAligned"]=v.GetValueOrDefault("dxSensorAligned")+1;
             var evidence=matched?n:c;
             Observe(evidence.Lhm,evidence.Nvml,evidence.Wddm);

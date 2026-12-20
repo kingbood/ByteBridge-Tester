@@ -88,6 +88,25 @@ public sealed class FlightGovernor(int mode):IRenderGovernor {
             !(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
         if(stableCore&&delta is >=3 and <8&&window.Count>=3&&
             window.Any(p=>p.Temp>=s.Temp&&now-p.Sec>=.5))Ripple=true;
+        // Short Flight: evaluate the high side of the recent cycle rather
+        // than projecting from one cool trough. The raw sample has already
+        // passed the independent rise, channel and temperature interlocks.
+        bool clearRun=limits.ShortFlight&&limits.Tracked&&!off&&!Holding&&margin>=16&&
+            limits.RestC-s.Temp>=6&&limits.CoreReadings is {Channels:>=2,Spread:<=2}&&
+            prior!=null&&window.Count>=3&&now-window.Peek().Sec>=.5&&delta<12&&
+            !(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
+        if(clearRun){
+            // Do not accelerate through a new peak, sustained warming, or
+            // a rising auxiliary channel. Reject a hot recent history too.
+            double high=window.Max(x=>x.Temp!.Value);
+            double reference=window.Where(x=>now-x.Sec>=.5).Max(x=>x.Temp!.Value);
+            clearRun=high<=limits.RestC-6&&s.Temp<=reference+1&&s.Temp<=high+1&&
+                !(s.Temp>prior!.Temp&&prior.Temp>window.ElementAt(window.Count-2).Temp);
+            if(clearRun&&s.Temp<=reference){
+                Ripple=delta>=3;
+                Watching=RiseCut=PredictedHeat=false;
+            }
+        }
         if(Ripple)Watching=false;
         if(!off)window.Enqueue(s);
         Cooling=off||Holding||Watching||PredictedHeat||margin<=10;
@@ -97,6 +116,7 @@ public sealed class FlightGovernor(int mode):IRenderGovernor {
         else if(RiseCut||margin<=8)Duty=Math.Min(.30,Math.Max(.08,Duty*.5));
         else if(PredictedHeat||margin<=10)Duty=Math.Min(.45,Math.Max(.12,Duty*.75));
         else if(Watching)Duty=Math.Clamp(Duty,.08,.70);
+        else if(clearRun&&Duty>=.50)Duty=1;
         else {
             // No accumulated thermal debt. Start a new ramp on the first
             // confirmed cool sample. Trust requires fresh matching read paths.
@@ -115,7 +135,7 @@ public sealed class FlightGovernor(int mode):IRenderGovernor {
         else if(double.IsNaN(clearSince))clearSince=now;
         Recovering=!Cooling&&Duty<1&&limits.Tracked&&margin>=14;
         Overlap=!Cooling&&margin>=11;
-        Extra=Overlap&&margin>=14&&limits.Tracked&&!Ripple;
+        Extra=Overlap&&margin>=14&&limits.Tracked&&(!Ripple||clearRun);
         stable=Duty==1&&now-clearSince>=4&&s.Load>=99?stable+1:0;
     }
 }

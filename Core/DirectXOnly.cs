@@ -9,7 +9,7 @@ public sealed partial class Engine {
             report.Plan.SelectedMode<2||v.GetValueOrDefault("dxFlow99")!=1)
             throw new Stop("Нужна новая локальная проверка DirectX 11.");
         v["dxContinuous"]=1;
-        v["dxGovernorVersion"]=report.Plan.Seconds==120?5:4;
+        v["dxGovernorVersion"]=report.Plan.Seconds==120?6:4;
         foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec",
                 "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})v[key]=0;
         v["dxWarmupSec"]=0;
@@ -83,7 +83,7 @@ public sealed partial class Engine {
         }
     }
     public static bool CanRecheck(Report r,GpuThermals guard)=>
-        r.Plan.DxOnly&&r.Plan.Seconds==120&&r.GraphicsApi=="DirectX 11"&&guard.Reconciling&&guard.Resting&&
+        r.Plan.DxOnly&&r.Plan.Seconds==120&&r.GraphicsApi=="DirectX 11"&&(guard.Reconciling||guard.VerifyingRise)&&guard.Resting&&
         r.Results.GetValueOrDefault("dxFinishedOnHold")==1&&r.Results.GetValueOrDefault("dxPairsVerified")==1&&
         r.Results.GetValueOrDefault("dxErrors",-1)==0&&r.Errors==0&&GpuTiming.Complete(r);
     public static bool AllowOpenGl(Report r){

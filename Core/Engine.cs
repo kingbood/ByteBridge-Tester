@@ -62,6 +62,10 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             if(phase=="render"&&control!=null) {
                 if(governor?.Cooling??(control.Cooling||adaptive?.Cooling==true))coolingSeconds+=end-begin;
                 report.Results["dxCoolingSec"]=Math.Floor(coolingSeconds*100)/100;
+                if(report.Plan.DxOnly&&last.GpuCooling&&last.Dispatch is {} dispatch){
+                    var key=dispatch.Reason switch{"channels"=>"dxChannelHoldSec","spike"=>"dxSpikeHoldSec",_=>"dxOtherHoldSec"};
+                    report.Results[key]=report.Results.GetValueOrDefault(key)+end-begin;
+                }
                 if(saturation&&renderDuty>=1){
                     double first=(report.Plan.DxOnly?0:report.Plan.Seconds*.3)+GpuTiming.Warmup(report);
                     requestedSeconds+=Math.Max(0,Math.Min(end,first+report.Plan.Seconds*(report.Plan.DxOnly?1:.5))-Math.Max(first,begin));
@@ -219,9 +223,12 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 hasCore|=current.Temp.HasValue;hasHot|=current.Hotspot.HasValue;hasMem|=current.MemoryC.HasValue;
                 report.Results["activeSec"]=Math.Round(activity,3);
                 if(report.Plan.Kind!="ram")report.Checkpoint?.Invoke(stamp,null);
-                bool quickPoll=saturation&&Graphics(phase)&&gpuLimits!.FastCheck;
+                bool quickPoll=saturation&&Graphics(phase)&&(gpuLimits!.FastCheck||gpuLimits.QuickRiseCheck);
                 bool earlyPoll=saturation&&Graphics(phase)&&(governor!.Recheck||gpuLimits!.VerifyingRise||gpuLimits.Reconciling);
-                next=stamp+(quickPoll ? .09 : earlyPoll ? .25 : .75);
+                // Do not triple the sampling interval at the very moment
+                // the scheduler first grants full dispatch.
+                bool rapid=saturation&&gpuLimits!.ShortFlight&&Graphics(phase)&&!governor!.Ready;
+                next=stamp+(quickPoll ? .09 : rapid ? .18 : earlyPoll ? .25 : .75);
                 last=current;
                 if(stamp>=Deadline) break;
             }

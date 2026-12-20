@@ -7,7 +7,6 @@ using LibreHardwareMonitor.Hardware.Gpu;
 namespace ByteBridge;
 internal sealed partial class Worker {
     string? adapterKey;
-    double? previousIdle;
     void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle) {
         if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
@@ -242,20 +241,24 @@ internal sealed partial class Worker {
             }
             if(r.GraphicsApi=="OpenGL"){
                 var cooling=System.Diagnostics.Stopwatch.StartNew();
-                int stable=0;
+                var gate=new GpuCooldown(limits);
+                var stats=r.Results;
+                stats["cooldownTargetC"]=gate.Target;
                 while(true){
-                    Power();
-                    var rest=Read();
-                    limits.Check(rest);
-                    if(rest.Temp==null)throw new Stop("Потерян датчик GPU.",protection:true);
-                    stable=rest.Temp<=Math.Min(previousIdle.GetValueOrDefault(55)+5,limits.RegulationC-16)
-                        &&limits.Margin(rest)>=16&&limits.CoreReadings!.Spread<=4?stable+1:0;
-                    Send(new{type="cooldown",rest.Temp,sec=cooling.Elapsed.TotalSeconds});
-                    if(cooling.Elapsed.TotalSeconds>=5&&stable>=3)break;
-                    if(cooling.Elapsed.TotalSeconds>=60)throw new Stop("Карта не остыла за минуту. OpenGL не запускался.",protection:true);
+                    DuringAllocation();
+                    var rest=Read() with{Sec=cooling.Elapsed.TotalSeconds};
+                    stats["cooldownSec"]=rest.Sec;
+                    if(rest.Temp is not double temp||!double.IsFinite(temp))
+                        throw new Stop("Потерян датчик GPU при охлаждении.",protection:true);
+                    stats["cooldownLastC"]=temp;
+                    stats["cooldownMinC"]=Math.Min(stats.GetValueOrDefault("cooldownMinC",temp),temp);
+                    if(rest.Load is double load)stats["cooldownLastLoad"]=load;
+                    else stats.Remove("cooldownLastLoad");
+                    Send(new{type="cooldown",rest.Temp,rest.Load,sec=rest.Sec,target=gate.Target});
+                    if(rest.Sec>=60)throw new Stop($"За минуту не подтверждено стабильное охлаждение до {gate.Target} °C при низкой загрузке. Последний замер {rest.Temp:0.#} °C. OpenGL не запускался.",protection:true);
+                    if(gate.Ready(rest))break;
                     Thread.Sleep(500);
                 }
-                r.Results["cooldownSec"]=cooling.Elapsed.TotalSeconds;
             }
             var idle=Read();
             limits.Check(idle,true);

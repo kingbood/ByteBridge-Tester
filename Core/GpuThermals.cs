@@ -15,6 +15,9 @@ public sealed class GpuThermals {
     public int RegulationC=>Tracked?Core:conservativeControl;
     readonly int? normalRest;
     readonly bool flight;
+    public bool ShortFlight {get;}
+    public bool QuickRiseCheck {get;private set;}
+    double lastJump=double.NegativeInfinity;
     public int? RestC=>Tracked?Math.Min(Core-6,EmergencyC-10):normalRest;
     readonly int startLimit;
     public bool Resting {get;private set;}
@@ -48,6 +51,7 @@ public sealed class GpuThermals {
            ||r.Resume!=null))throw new ArgumentException("Only a new standalone Basic diagnostic");
         Platform=platform;
         flight=localSaturation&&r.Plan.DxOnly;
+        ShortFlight=flight&&r.Plan.Seconds==120;
         bool compact=platform!=GpuPlatform.Desktop, dual=r.Plan.Combined;
         int cap=dual?(compact?70:72):(compact?75:80);
         Hotspot=dual?(compact?82:85):(compact?86:92);
@@ -189,6 +193,12 @@ public sealed class GpuThermals {
            prior.Phase is ("render" or "gpuWarmup") && s.Sec-prior.Sec is >0 and <=1.5 &&
            (t-prior.Temp<16 || (flight && t-prior.Temp==16 && Margin(s)>=16 && CoreReadings is {Spread:<=1,Channels:>=2})) && Margin(s)>12 &&
            (t<threshold-4 || (t<=threshold-3 && CoreReadings is {Spread:<=1,Channels:>=2}))){
+            // Always stop dispatch first. An isolated, corroborated step
+            // well inside all limits may cool and settle before 1.5 s.
+            QuickRiseCheck=ShortFlight&&s.Sec-lastJump>=4&&t-prior.Temp<16&&
+                Margin(s)>=18&&t<=threshold-8&&CoreReadings is {Spread:<=2,Channels:>=2}&&
+                !(s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC);
+            lastJump=s.Sec;
             VerifyingRise=Resting=true;
             pauseSince=lastCheck=s.Sec;
             verifyMask=CoreReadings!.Mask;
@@ -200,9 +210,16 @@ public sealed class GpuThermals {
                t>=verifyPeak+4||s.Sec-pauseSince>=15||prior==null||t-prior.Temp>=12)
                 throw new Stop("После скачка температуры безопасное продолжение не подтверждено. Нагрузка снята.",protection:true);
             lastCheck=s.Sec;
+            if(CoreReadings!.Spread>2||Margin(s)<18||t>verifyPeak||
+               s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC||s.Sec-pauseSince>1.5)
+                QuickRiseCheck=false;
             if(t<=returnBelow && Math.Abs(t-prior.Temp!.Value)<=2){
                 if(stableChecks++==0)verifySince=s.Sec;
-                if(stableChecks>=3&&s.Sec-verifySince>=1.5)VerifyingRise=Resting=false;
+                if(stableChecks>=3&&s.Sec-verifySince>=(QuickRiseCheck?.18:1.5)&&
+                   (!QuickRiseCheck||t<=prior.Temp&&t<=verifyPeak-6)){
+                    QuickRiseCheck=false;
+                    VerifyingRise=Resting=false;
+                }
             }else stableChecks=0;
             return;
         }
