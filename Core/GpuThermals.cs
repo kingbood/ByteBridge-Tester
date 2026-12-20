@@ -167,6 +167,7 @@ public sealed class GpuThermals {
     }
     public void ObserveRest(Sample s,Sample? prior=null) {
         if(normalRest==null)return;
+        CoreReadings?.CheckReviewTime(s,prior);
         // Only the explicit 3D diagnostic can enter this envelope. Require
         // working, consistent core telemetry, utilization and clock. If
         // confidence falls, contain the next dispatch on the same poll.

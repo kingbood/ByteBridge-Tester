@@ -1,10 +1,11 @@
 namespace ByteBridge;
 
-// Flight 1.0.14. The pump follows one of three commands: stop, guarded ramp,
-// or continuous. Only measured telemetry can contribute to the load verdict.
+// Flight 1.0.15. Evidence, thermal qualification and submission rate
+// are separate. Only measured telemetry can contribute to the load verdict.
 // A previously observed cool trough is not a forecast of the next peak.
 public sealed class SustainedGovernor(int mode):IRenderGovernor {
-    readonly Queue<Sample> history=new();
+    readonly ThermalHistory history=new();
+    readonly RenderDemand demand=new();
     Sample? last,penultimate;
     double lastReturn=double.NegativeInfinity;
     double inhibitUntil,fullSince=double.NaN;
@@ -22,11 +23,14 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
     public bool GentleWatch {get;private set;}
     public bool Balanced {get;private set;}
     public bool SafetyCut {get;private set;}
-    public bool FastPoll=>Tapering||ContinuousReview||GentleWatch||Balanced;
+    public bool Confirming=>demand.Mode==DemandMode.Confirm;
+    public bool FastReturn=>demand.FastReturn;
+    public bool Damped=>demand.Damped;
+    public bool FastPoll=>Tapering||ContinuousReview||GentleWatch||Balanced||Confirming;
     public bool Tapering=>taperPolls>0||Rebound;
     public double TaperDeadline=>taperStart+.36;
-    public double Duty {get;private set;}
-    public bool Cooling {get;private set;}
+    public double Duty=>demand.Duty;
+    public bool Cooling=>demand.Cooling;
     public bool Watching {get;private set;}
     public bool Overlap {get;private set;}
     public bool Extra {get;private set;}
@@ -48,7 +52,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
            s.Phase!="render"||s.Sec-confirmedAt>2.1||s.Sec-prior.Sec>.35||
            Tapering&&s.Sec>=Math.Min(prior.Sec+.20,TaperDeadline)||
            !limits.Tracked||limits.CoreReadings is not {Channels:>=2,Spread:<=3}||
-           s.CoreSources is not {BeforeRetry:null}||s.Load is not (>=85 and <=100)||
+           (s.CoreSources is not {BeforeRetry:null}&&!limits.CoreReadings.ConfirmedBand)||s.Load is not (>=85 and <=100)||
            s.Temp>peak.Temp||s.Temp<peak.Temp-2||s.Mhz<peak.Mhz*.95||
            limits.RestC-peak.Temp!=2||limits.Margin(s)<12||
            s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16||
@@ -63,6 +67,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
     bool StableEdge(Sample s,Sample? prior,GpuThermals limits){
         bool confirmed=taperPolls==1&&limits.CoreReadings?.ConfirmedEdgeFall==true&&
             s.CoreSources?.BeforeRetry!=null&&s.Sec-taperStart<=.20;
+        bool band=limits.CoreReadings?.ConfirmedBand==true&&s.CoreSources?.BeforeRetry!=null;
         bool reviewed=taperPolls==0&&limits.CoreReadings?.ConfirmedReview==true&&
             s.CoreSources?.BeforeRetry!=null&&s.Load>=99;
         // Only a successful first step may precede the next step. A second
@@ -74,10 +79,11 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         if(!limits.ShortFlight||!limits.Tracked||s.Phase!="render"||s.Load is not (>=85 and <=100)||
            prior is not {Phase:"render",Temp:not null,CoreSources:not null}||
            (!follow&&prior.CoreSources.BeforeRetry!=null)||
-           (!confirmed&&!reviewed&&s.CoreSources is not {BeforeRetry:null})||limits.CoreReadings is not {Channels:>=2,Spread:<=1}||
+           (!confirmed&&!reviewed&&!band&&s.CoreSources is not {BeforeRetry:null})||limits.CoreReadings is not {Channels:>=2,Spread:<=1}||
            limits.RestC-s.Temp!=2||limits.Margin(s)<12||s.Sec-prior.Sec>.35||
            s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16||
            s.Hotspot>prior.Hotspot||s.MemoryC>prior.MemoryC||s.Mhz<prior.Mhz*.95)return false;
+        if(band&&s.Sec-prior.Sec>.30)return false;
         if(taperPolls>0)return taperPolls<3&&s.Sec<TaperDeadline&&s.Temp==prior.Temp;
         // The meter may still show our previous 95% request. Do not
         // require another 1.25 s at 99% to step down again. A continuing
@@ -91,10 +97,10 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         // A shorter plateau needs tighter agreement at *every* reading.
         // Never skip the most recent five polls after a cut or a retry.
         bool shortRun=steady<2;
-        if(reviewed&&(!shortRun||s.Sec-prior.Sec>.30||s.Temp-prior.Temp!=1))return false;
+        if(reviewed&&(s.Sec-prior.Sec>.30||s.Temp-prior.Temp!=1))return false;
         int count=0,late=0;
         double previous=double.NaN;
-        foreach(var p in history){
+        foreach(var p in history.Samples){
             if(s.Sec-p.Sec>2.1)continue;
             if(shortRun&&p.Sec<fullSince)continue;
             if(p.Phase!="render"||p.GpuCooling||p.Load is not (>=99 and <=100)||
@@ -110,7 +116,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
             previous=p.Sec;
             count++;
         }
-        return reviewed?count==5:count>=(shortRun?5:7);
+        return count>=(shortRun?5:7);
     }
 
     // A single short dip can exaggerate a gradual one-degree increase.
@@ -121,7 +127,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
            low.Temp-low.CoreSources.Nvml>2||low.Temp-low.CoreSources.Wddm>2)return false;
         int count=0;
         double previous=double.NaN;
-        foreach(var p in history){
+        foreach(var p in history.Samples){
             if(p.Sec>peak.Sec||peak.Sec-p.Sec>.80)continue;
             if(p.Phase!="render"||p.GpuCooling||p.Load is not (>=99 and <=100)||
                p.Temp!=peak.Temp||p.Sec-previous>.35||s.Mhz<p.Mhz*.95||
@@ -167,24 +173,17 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
         ClockDrop=prior is {Load:>=90,Mhz:>0}&&s.Load>=90&&s.Mhz<prior.Mhz*.8;
         if(driverLimited||ClockDrop||limited&&!off)inhibitUntil=now+4;
         Holding=now<inhibitUntil;
-        while(history.Count>0&&now-history.Peek().Sec>3)history.Dequeue();
-        // Compare high-water marks from non-overlapping windows. An isolated
-        // valley caused by a gap between commands cannot move the baseline.
-        double recent=s.Temp!.Value,older=0,aux=0;
-        int n=0;
-        foreach(var p in history){
-            if(now-p.Sec<.7)recent=Math.Max(recent,p.Temp!.Value);
-            else{older=Math.Max(older,p.Temp!.Value);n++;}
-            aux=Math.Max(aux,Math.Max(s.Hotspot-p.Hotspot??0,s.MemoryC-p.MemoryC??0));
-        }
-        double rise=prior==null?0:s.Temp.Value-prior.Temp!.Value;
-        double toPause=limits.RestC!.Value-s.Temp.Value;
+        history.Measure(s);
+        double recent=history.RecentPeak,older=history.PriorPeak,aux=history.AuxiliaryRise;
+        bool baseline=history.HasBaseline;
+        double rise=prior==null?0:s.Temp!.Value-prior.Temp!.Value;
+        double toPause=limits.RestC!.Value-s.Temp!.Value;
         bool verified=limits.Tracked&&limits.CoreReadings is {Channels:>=2,Spread:<=4};
         bool room=margin>=16&&toPause>=6;
-        PredictedHeat=n>=2&&recent-older>=4&&s.Temp>=recent-1&&
+        PredictedHeat=baseline&&recent-older>=4&&s.Temp>=recent-1&&
             (toPause<10||margin<19||s.Temp>=older+8);
-        RiseCut=aux>=5||rise>=8&&(!room||!verified||n<2||s.Temp>older+2);
-        Watching=aux>=3||rise>=3&&(!verified||!room||s.Temp>older+2&&n>=2);
+        RiseCut=aux>=5||rise>=8&&(!room||!verified||!baseline||s.Temp>older+2);
+        Watching=aux>=3||rise>=3&&(!verified||!room||s.Temp>older+2&&baseline);
         Ripple=!Watching&&!RiseCut&&rise>=3&&!off;
         ThermalReturn=false;
         bool blocked=off||limited||Holding||Watching||RiseCut||PredictedHeat||aux>=2;
@@ -236,7 +235,7 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
                    s.MemoryC>=limits.Memory-16||s.Hotspot>peak.Hotspot||s.MemoryC>peak.MemoryC)
                     edge=null;
                 else if(rise>=3){
-                    Rebound=rise<10&&s.Temp>=peak.Temp-2&&s.Temp<=older+1&&n>=2&&
+                    Rebound=rise<10&&s.Temp>=peak.Temp-2&&s.Temp<=older+1&&baseline&&
                         limits.CoreReadings!.Spread<=1&&Duty==1&&
                         prior.CoreSources is {BeforeRetry:null} low&&
                         !(s.Temp-low.Lhm>=12||s.Temp-low.Nvml>=12||s.Temp-low.Wddm>=12);
@@ -261,9 +260,9 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
             prior is {Phase:"render",GpuCooling:false,Load:>0,CoreSources:{BeforeRetry:null}}&&
             now-prior.Sec<=.35&&s.Load>0&&Duty>=.85&&toPause>=3&&margin>=13&&
             limits.CoreReadings!.Spread<=1&&s.Mhz>=prior.Mhz*.95&&
-            n>=2&&s.Temp<=older;
+            baseline&&s.Temp<=older;
         penultimate=prior;
-        history.Enqueue(s);
+        history.Add(s);
         // Warnings only tighten the ceiling. In particular "watch" must
         // never increase a small startup grant. A moderate, corroborated
         // step well below all limits should not trip the deep cut interlock.
@@ -278,36 +277,26 @@ public sealed class SustainedGovernor(int mode):IRenderGovernor {
             toPause==4&&margin>=14&&s.Temp<=older+1&&
             !(s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16);
         GentleWatch=!balanceVeto&&(reviewedRise||ordinary||mild&&Watching&&Duty>=.85&&!Holding&&!limited&&!off);
-        ReviewedStep=reviewedRise||taper&&limits.CoreReadings?.ConfirmedReview==true;
-        double cap=GpuThermals.DutyCeiling(margin,true);
-        // Preserve the manufacturer's ceiling at every step. A rising,
-        // persistent or uncertain reading returns to the original hard cut.
-        // Only normal adjustments use the 85% floor. Never raise a
-        // smaller hardware limit or smooth over an interlock. These
-        // fractions control scheduling, not measured GPU utilization.
-        if(Tapering||GentleWatch||Balanced)
-            cap=Math.Min(cap,Math.Max(.85,Math.Round(Duty-.05,6)));
-        else if(balanceVeto||Holding||toPause<=2||margin<=10)cap=Math.Min(cap,.25);
-        if(!Rebound){
-            if(RiseCut||PredictedHeat)cap=Math.Min(cap,.4);
-            if(Watching&&!GentleWatch)cap=Math.Min(cap,mild?.92:.65);
-        }
-        Cooling=off||Holding||Balanced||balanceVeto||margin<=10||toPause<=2||PredictedHeat||RiseCut||Watching;
-        // Apply limits immediately on the way down. On the way up use
-        // consecutive observations, never wall time spent under an interlock.
+        ReviewedStep=reviewedRise||taper&&limits.CoreReadings is {ConfirmedReview:true} or {ConfirmedBand:true};
+        bool coolingRetry=limits.CoreReadings?.ConfirmedCooling==true;
+        bool confirm=coolingRetry&&!blocked&&s.Phase=="render"&&verified&&
+            s.CoreSources?.BeforeRetry!=null&&toPause>=5&&margin>=15&&prior!=null&&now-prior.Sec<=.35;
+        // A single, promptly cleared trim at a level thermal plateau may
+        // use the first fresh poll to restore the missing five points. This
+        // does not apply to a safety cut, uncertain channels or a rising peak.
+        bool release=clean&&!blocked&&history.Stable&&Duty==.95&&prior?.Temp==limits.RestC-2&&
+            plateau!=null&&rise<0&&toPause>=3&&margin>=13&&s.Load>=99&&
+            limits.CoreReadings!.Spread<=1&&s.Mhz>=prior!.Mhz*.95&&
+            now-prior.Sec>=.08&&prior.CoreSources is {BeforeRetry:null};
         double previous=Duty;
-        bool restart=prior==null||previous==0;
-        double step=restart?0:Math.Min(.10,(now-prior!.Sec)*.45);
-        // A rapid recheck must not accelerate the recovery. Wait for a
-        // regular interval instead of issuing a fractional step.
-        if(previous>=.85)step=step>=.05?.05:0;
-        double next=restart?.22:Cooling||rise>=8?previous:Math.Min(1,Math.Round(previous+step,6));
-        // A persistent near-limit cap may allow a low duty, never an
-        // instantaneous return to full after a cut or an idle interval.
-        Duty=off?0:Math.Min(cap,next);
+        bool veto=Holding||limited||balanceVeto||margin<=10||coolingRetry&&!confirm||
+            toPause<=2&&!Tapering&&!Balanced;
+        demand.Advance(new(off,veto,!Rebound&&(RiseCut||PredictedHeat),
+            Watching&&!GentleWatch&&!Rebound,mild,Tapering||GentleWatch,Balanced,
+            confirm,release,baseline&&recent>older,margin,toPause,rise,prior==null?0:now-prior.Sec));
         SafetyCut=previous>=.85&&Duty<.85;
         if(Duty<.85)plateau=null;
-        Overlap=Duty==1&&!Cooling;
+        Overlap=demand.Mode==DemandMode.Continuous&&Duty==1;
         Extra=Overlap&&!ContinuousReview&&previous==1&&verified&&margin>=14&&toPause>=4;
         Recovering=!off&&Duty<1&&!Cooling;
         if(!Overlap||s.Load<99)fullSince=double.NaN;

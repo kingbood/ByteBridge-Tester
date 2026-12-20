@@ -177,6 +177,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                         string reason=gpuLimits!.Reconciling?"channels":gpuLimits.VerifyingRise?"spike":
                             current.GpuCooling?"cooldown":governor.Gap?"gap":governor.ClockDrop?"clock":
                             limited?"driver":governor is SustainedGovernor {ContinuousReview:true}?"continuous":
+                            governor is SustainedGovernor {Confirming:true}?"confirmedCooling":
                             governor is SustainedGovernor {Balanced:true}?"balance":
                             governor is SustainedGovernor {Tapering:true}?"taper":governor.PredictedHeat?"forecast":governor.RiseCut?"rise":
                             governor is SustainedGovernor {GentleWatch:true}?"smooth":governor.Watching?"watch":governor.Ripple?"ripple":governor.Holding?"hold":governor.Recovering?"recovery":
@@ -195,6 +196,9 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                                 Count("dxBalanceSamples",sustained.Balanced);
                                 Count("dxThermalReturns",sustained.ThermalReturn);
                                 Count("dxReviewedSteps",sustained.ReviewedStep);
+                                Count("dxFastReturns",sustained.FastReturn);
+                                Count("dxRecoveryHolds",sustained.Damped);
+                                Count("dxConfirmedCooling",sustained.Confirming);
                             }
                         }
                         report.Results["dxRecovering"]=governor.Recovering?1:0;

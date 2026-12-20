@@ -23,7 +23,7 @@ unsafe class Program {
         var limits=new GpuThermals(report,GpuPlatform.Mobile,localSaturation:true);
         var channels=limits.CoreReadings=new GpuCoreReadings(report);
         var scene=new GlFlight(frames,eglGetProcAddress,_=>{},320);
-        int reads=0,polling=0,overlap=0,edgeReads=0,reviewReads=0,retries=0;
+        int reads=0,polling=0,overlap=0,edgeReads=0,reviewReads=0,retries=0,bandReads=0;
         double? beforeRestart=null;
         bool dip=false;
         // Only the optional edge run simulates a short high-load plateau.
@@ -56,12 +56,24 @@ unsafe class Program {
                 second=reviewReads==2?82:temp;
                 load=reviewReads==1?98:100;
             }
+            // Same two channel sequences as the field report, with
+            // synthetic fresh reads on the monitor thread.
+            if(edge&&elapsed>=60&&bandReads<25){
+                temp=++bandReads switch {17 or 21 or 22=>88,19 or 23=>86,24=>85,_=>87};
+                second=bandReads switch {21=>85,24=>79,_=>temp};
+                load=bandReads>=21?95:100;
+            }
             var sample=new Sample(0,"",temp,Mhz:936,Load:load){CoreSources=new(temp,second,null)};
             var resolved=channels.Resolve(sample,limits,()=>{
-                if(++retries!=1||reviewReads!=7||frames.CanSubmitGraphics?.Invoke()==true)
+                if(frames.CanSubmitGraphics?.Invoke()==true)
                     throw new Exception("Work allowed during the extra temperature read");
                 Thread.Sleep(9);
-                return sample with{Temp=87,CoreSources=new(87,87,null)};
+                return (++retries,reviewReads,bandReads) switch{
+                    (1,7,0)=>sample with{Temp=87,CoreSources=new(87,87,null)},
+                    (2,9,21)=>sample with{Temp=88,CoreSources=new(88,87,null)},
+                    (3,9,24)=>sample with{Temp=79,CoreSources=new(79,79,null)},
+                    _=>throw new Exception("Unexpected sensor retry")
+                };
             });
             Volatile.Write(ref polling,0);
             return resolved;
@@ -87,16 +99,20 @@ unsafe class Program {
                 review.Dispatch is not {Duty:1,Overlap:true}||review.GpuCooling)
                 throw new Exception("Unnecessary break during stable temperature review");
             var steps=report.Samples.Where(x=>x.Dispatch?.Reason is "taper" or "balance").Select(x=>x.Dispatch!.Duty);
-            if(retries!=1||v.GetValueOrDefault("dxReviewedSteps")!=1||
-                report.Samples.Single(x=>x.CoreSources?.BeforeRetry!=null) is not
-                    {Temp:88,CoreSources:{Lhm:87},Dispatch:{Duty:.95,Overlap:false}})
+            var reviewed=report.Samples.Where(x=>x.CoreSources?.BeforeRetry!=null).ToArray();
+            if(retries!=3||v.GetValueOrDefault("dxReviewedSteps")!=2||
+                v.GetValueOrDefault("dxFastReturns")<1||v.GetValueOrDefault("dxConfirmedCooling")!=1||
+                v.GetValueOrDefault("dxReviewReadSec")<=0||reviewed.Length!=3||
+                reviewed[0] is not {Temp:88,CoreSources:{Lhm:87},Dispatch:{Duty:.95,Overlap:false}}||
+                reviewed[1] is not {Temp:88,CoreSources:{Lhm:88},Dispatch:{Duty:.95,Overlap:false}}||
+                reviewed[2] is not {Temp:85,CoreSources:{Lhm:79},Dispatch:{Duty:<=.95,Overlap:false}})
                 throw new Exception("Extra temperature read or retained peak missing");
-            if(v.GetValueOrDefault("dxThermalReturns")!=1||
-                !steps.SequenceEqual(new[]{.95,.95,.90,.85,.85,.85,.95})||v.GetValueOrDefault("dxBalanceSamples")!=2)
+            if(v.GetValueOrDefault("dxThermalReturns")!=2||
+                !steps.SequenceEqual(new[]{.95,.95,.90,.85,.85,.85,.95,.95,.95,.90})||v.GetValueOrDefault("dxBalanceSamples")!=2)
                 throw new Exception("Incorrect ramp "+string.Join(",",steps));
-            if(v.GetValueOrDefault("dxTaperSamples")!=5||v["dxTaperSec"] is <=0 or >.76||
+            if(v.GetValueOrDefault("dxTaperSamples")!=8||v["dxTaperSec"] is <=0 or >1.32||
                v["dx99LongestSec"] is <8 or >9.5||v["dx99Sec"]<=v["dx99LongestSec"]||
-               v["dx99Sec"]>=14||v["dxFullSleepSec"]!=0)
+               v["dx99Sec"]>=19||v["dxFullSleepSec"]!=0)
                 throw new Exception("Taper was not isolated from load evidence");
             if(beforeRestart==null||v.GetValueOrDefault("dxPacedDrawsSent")<=beforeRestart||v["dxProtectSleepSec"]<=0||
                v["dxStressDraws"]<v["dxPacedDrawsSent"]||v["dxRestEvents"]<1)

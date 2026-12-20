@@ -25,6 +25,7 @@ Beta112Tests.Run();
 Beta113Tests.Run();
 Beta114Tests.Run();
 Beta114CooldownTests.Run();
+Beta115Tests.Run();
 InventoryTests.Run();
 ProgressTests.Run();
 GraphicsInfoTests.Run();
