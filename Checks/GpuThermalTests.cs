@@ -148,6 +148,29 @@ static class GpuThermalTests {
         Require(warmDuty.Budget==.02,"renewed heat resets recovery");
         Protected(()=>warmDuty.Observe(136,0,warmMemory:true),"warm memory limit still enforced");
         Protected(()=>warmDuty.Observe(136,double.NaN,warmMemory:true),"warm memory needs valid sensors");
+        // A 3 C margin used to impose 49 times the step cost as sleep.
+        // Observe actual Run dispatch, including cancellation and safety gates.
+        foreach(string phase in new[]{"vram","warmVram"}){
+            var result=new Report(new Plan("gpu",1200){GpuMode=2});
+            int reads=0,steps=0;
+            Sample Read()=>new(0,"",reads++==0?60:70,Load:0);
+            var engine=new Engine(result,_=>{},()=>{},mobile);
+            try{
+                engine.Run(Read,73,_=>phase,_=>{
+                    if(++steps==1){Thread.Sleep(40);return null;}
+                    throw new OperationCanceledException();
+                });
+                throw new Exception("VRAM ignored cancellation");
+            }catch(OperationCanceledException){}
+            Require(steps==2&&reads==2&&result.Results["thermalBackoff"]==0&&
+                result.Results.GetValueOrDefault("warmVramWaitSec")==0,"VRAM not duty paced");
+            foreach(double? missingOrHot in new double?[]{null,73}){
+                reads=0;
+                var stopped=new Engine(new Report(new Plan("gpu",1200){GpuMode=2}),_=>{},()=>{},mobile);
+                Protected(()=>stopped.Run(()=>new Sample(0,"",reads++==0?60:missingOrHot,Load:0),
+                    73,_=>phase,_=>throw new Exception("unsafe VRAM dispatch")),"memory guard");
+            }
+        }
         var pacer=new RenderPacing();
         for(int i=0;i<8;i++)Require(pacer.ExtraDelay(.135,.60,false)==0,"single pair uses ordinary wait");
         double Slot(double cost)=>cost/.6+pacer.ExtraDelay(cost,.60,true);
