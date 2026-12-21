@@ -135,7 +135,7 @@ public sealed partial class GpuThermals {
             r.Field("Аварийная отсечка GPU, °C",BetaEmergencyC);
         }
         Source=lowest.stop<=cap?lowest.source:"Ограничение ByteBridge";
-        conservativeControl=localSaturation?Math.Min(Core,compact?81:84):Core;
+        conservativeControl=localSaturation&&!beta?Math.Min(Core,compact?81:84):Core;
         if(dualCycle){
             r.Results["computeStopC"]=Core;
             r.Field("Контроль температуры GPU","VRAM и OpenCL · контроль показаний ядра без регулирования нагрузки");
@@ -143,9 +143,11 @@ public sealed partial class GpuThermals {
         if(localSaturation){
             // The fan and clock controllers remain entirely under the OEM.
             // Back off before this point and stop dispatching work here.
-            normalRest=conservativeControl-6;
+            // Production DX and GL share the device-capped stop even when
+            // only one core source exists. Sensor loss still vetoes dispatch.
+            normalRest=beta?TrackedStopC:conservativeControl-6;
             r.Results["gpuRestC"]=normalRest.Value;
-            r.Field("Пауза охлаждения GPU","Применяем фактические границы этапа. После снижения на 6 °C тестер проверяет возможность возврата нагрузки.");
+            if(!beta)r.Field("Пауза охлаждения GPU","Применяем фактические границы этапа. После снижения на 6 °C тестер проверяет возможность возврата нагрузки.");
         }
         var profile=platform switch {GpuPlatform.Mobile=>"Ноутбук",GpuPlatform.Desktop=>"Стационарный ПК",_=>"Тип ПК неизвестен · щадящие пороги"};
         r.Field("Термозащита GPU",profile+" · "+Source);

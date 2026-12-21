@@ -28,7 +28,7 @@ window.flowTimeline=host=>{
  const get=id=>chart.querySelector('#flow'+id)
  const plot=get('Plot'),axis=get('Axis'),marks=get('Marks'),now=get('Now')
  const hint=get('Hint'),pointer=get('Pointer')
- const labels={idle:'Первичная проверка',vram:'VRAM до прогрева',stress:'Вычисления OpenCL',
+ const labels={idle:'Первичная проверка',vram:'VRAM до прогрева',stress:'Вычисления OpenCL',gpuRest:'Отдых перед DirectX 11',
   handoff:'Переход к OpenGL',afterGl:'Подготовка к VRAM',warmVram:'VRAM после прогрева',bench:'Бенчмарк'}
  const readings=[],finite=Number.isFinite
  const format=(x,u)=>finite(x)?Math.round(x)+u:'Нет данных'
@@ -61,7 +61,7 @@ window.flowTimeline=host=>{
  function start(laptop,seconds,extra){
   reset()
   planned=seconds
-  glSeconds=extra
+  glSeconds=Math.min(extra,600)
   total=seconds+extra
   dock=document.querySelector(laptop?'#nb .monitor':'main .monitor')
   dock.before(chart)
@@ -101,7 +101,8 @@ window.flowTimeline=host=>{
   badge.hidden=!label
  }
  function profileTime(s,v){
-  const gl=v.glRunning===1,dx=planned*.3,afterDx=planned*.8
+  const rest=total-planned-glSeconds,gl=v.glRunning===1,dx=planned*.3+rest,afterDx=planned*.8+rest
+  if(s.phase==='gpuRest')return s.sec
   if(s.phase==='handoff'||v.handoff)return afterDx
   if(s.phase==='afterGl')return afterDx+glSeconds
   if(s.phase==='gpuWarmup')return gl?afterDx:dx
@@ -185,7 +186,7 @@ window.flowTimeline=host=>{
   show(e.key==='Home'?0:e.key==='End'||selected<0?last:Math.max(0,Math.min(last,selected+(e.key==='ArrowLeft'?-1:1))))
  }
  return {start,overlay,reset,add,outcome,
-  resolve(laptop,extra){if(!readings.length&&extra!==glSeconds)start(laptop,planned,extra)},
+  resolve(laptop,extra){if(!readings.length&&extra!==total-planned)start(laptop,planned,extra)},
   get elapsed(){return readings.at(-1)?.sec??0},get total(){return total},
   get empty(){return !readings.length}}
 }

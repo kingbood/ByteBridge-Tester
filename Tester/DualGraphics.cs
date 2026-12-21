@@ -38,6 +38,8 @@ internal sealed partial class Worker {
             void Trace(Sample sample,Dictionary<string,double> counters){
                 if(gl)r.GlSamples!.Add(sample);
                 else r.Samples.Add(sample);
+                counters["gpuRestSec"]=GpuRest.Seconds;
+                counters["gpuRestPlanSec"]=GpuRest.Seconds;
                 Send(new{type="sample",sample,counters,r.Passes});
             }
             void Publish(Sample s,Dictionary<string,double> counters,long _){

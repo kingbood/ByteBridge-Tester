@@ -15,6 +15,8 @@ public static class DualEvidence {
                  Get("computeStopC")<=Get("dxStopC")&&Get("dxStopC")<=GpuThermals.BetaStopC&&
                  Get("computePeakC")>=5&&Get("computePeakC")<Get("computeStopC")))return false;
         }
+        if((v.ContainsKey("gpuRestPlanSec")||v.ContainsKey("gpuRestSec"))&&
+           (Get("gpuRestPlanSec")!=GpuRest.Seconds||Get("gpuRestSec")!=GpuRest.Seconds))return false;
         return Get("dualApi")==1&&Get("renderSec")>=600&&Get("dxObservedSec")>=Get("renderSec")*.9-.01&&
             Get("dxHighSec")>=Math.Floor(Get("renderSec"))*.8&&Get("dxLongestHighSec")>=60&&
             Get("glExtensionSec") is >=600 and <=720&&Get("glSec") is >=600 and <=603&&Get("glFrames")>=60&&

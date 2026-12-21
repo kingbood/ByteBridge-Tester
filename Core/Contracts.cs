@@ -135,6 +135,8 @@ public class Report(Plan plan) {
     public GpuTrace? GlTelemetry {get;set;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<Sample>? GlSamples {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<Sample>? GpuRestSamples {get;set;}
     public void CaptureDirectX(GpuTrace? trace)=>GpuTelemetry=trace;
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? GraphicsApi {get;set;}

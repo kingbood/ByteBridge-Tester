@@ -111,7 +111,7 @@
  const modeChanged=()=>sequence[resumeIndex]==='gpu'&&resumeAt>0&&resumeMode!==+$('nbMode').value
  const restClock=displayClock(t=>status('Охлаждение · '+clock(Math.max(0,restSeconds-t))))
  const stopClocks=()=>{stageClock.stop();restClock.stop()}
- const secondsFor=k=>conf.levels[k][+$('nbLevel').value-1]+(k==='gpu'&&+$('nbSize').value>=1920&&+$('nbMode').value>=2&&!(sequence[resumeIndex]==='gpu'&&resumeAt>=conf.levels.gpu[+$('nbLevel').value-1]*.3)?glWindowSeconds:0)
+ const secondsFor=k=>conf.levels[k][+$('nbLevel').value-1]+(k==='gpu'&&+$('nbSize').value>=1920&&+$('nbMode').value>=2&&!(sequence[resumeIndex]==='gpu'&&resumeAt>=conf.levels.gpu[+$('nbLevel').value-1]*.3)?graphicsExtra:0)
  function plan(){
   const disk=$('nbDisk').value
   sequence=['mb',...disk==='both'?['ssd','hdd']:[disk],'cpu','ram','gpu']
@@ -221,7 +221,7 @@
   $('nbMode').value=keep&&enabled.some(o=>+o.value===resumeMode)?String(resumeMode):best
   const selected=+$('nbMode').value
   if(!running)plan()
-  const summary=!ready?'Нагрузка недоступна.':selected>=2?'DirectX 11 → OpenGL (+10 мин) · до 100% нагрузки. Остановка ядра до 100 °C с учётом датчиков и ограничений устройства. Проверьте охлаждение.':'Ограниченная проверка без OpenGL.'
+  const summary=!ready?'Нагрузка недоступна.':selected>=2?'Минута отдыха перед DirectX 11 → OpenGL (+10 мин) · до 100% нагрузки. Остановка ядра до 100 °C с учётом датчиков и ограничений устройства. Проверьте охлаждение.':'Ограниченная проверка без OpenGL.'
   const details=ready?[]:[...groups.keys()]
   const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Пик при опросе · CPU '+m.peakCpu.toLocaleString('ru-RU')+' °C'+(m.peakGpu?' · GPU '+m.peakGpu.toLocaleString('ru-RU')+' °C':'')+'. ':''
   $('nbModeHint').title=cpu?m.cpuSource:''
@@ -552,19 +552,20 @@
     m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();stageClock.start();send('choose',{index})};$('nbPick').append(b)});break
    case 'laptopTick':if(running)stageClock.sync(m.sec);break
    case 'laptopSample':
-    if(running&&graphicsStart&&m.sample.phase==='stress')
-     render?.warning?.sync(graphicsStart-m.sample.sec,matchMedia('(prefers-reduced-motion: reduce)').matches)
+    if(running&&graphicsStart&&(m.sample.phase==='stress'||m.sample.phase==='gpuRest'))
+     render?.warning?.sync(m.sample.phase==='gpuRest'?restTime(m.counters):graphicsStart-m.sample.sec+(m.counters?.gpuRestPlanSec||0),matchMedia('(prefers-reduced-motion: reduce)').matches)
     else if(m.sample.phase!=='gpuWarmup')render?.warning?.clear()
     if(m.sample.phase==='handoff')m.sample={...m.sample,phase:'gpuWarmup'}
     preparing=m.sample.phase==='gpuWarmup'
     warmup=warmupSeconds(m.counters?.profileWarmup??m.dxWarmupSec)
     if(!['gpuWarmup','render'].includes(m.sample.phase)&&!$('nbLive').hidden)hideFrame()
-    if(m.counters?.handoff)setText('nbPhase','Переход к OpenGL')
+    if(m.sample.phase==='gpuRest')setText('nbPhase','Отдых до DirectX 11 · '+time(restTime(m.counters)))
+    else if(m.counters?.handoff)setText('nbPhase','Переход к OpenGL')
     else if(m.counters?.glRunning)setText('nbPhase',preparing?'OpenGL · проверка стабильности':m.sample.phase==='afterGl'?'Подготовка к VRAM':'OpenGL · сверка кадров')
     else if(preparing)setText('nbPhase','Прогрев 3D · вне зачёта')
     else if(m.sample.phase==='render')setText('nbPhase',Number.isFinite(m.sceneFps)?'DirectX 11 · '+Math.round(m.sceneFps)+' FPS':'DirectX 11 · сверка кадров')
     else {if(!$('nbLive').hidden)hideFrame();setText('nbPhase','Измерение показателей')}
-    const sec=m.sample.sec+(m.counters?.glExtensionSec||0)
+    const sec=gpuWallSec(m.sample,m.counters)
     if(running&&sequence[i]==='gpu'){
      FlowHUD.sample($('nbLive'),{...m.sample,sec},m.counters||{sceneFps:m.sceneFps},+$('nbSize').value,graphicsName)
      FlowHUD.refresh()

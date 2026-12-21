@@ -317,7 +317,7 @@ window.FlowHUD=(()=>{
    const laptop=node.id==='nbLive'
    // The automatic mode and resume point are known at the first worker
    // packet. Resolve the real plan before plotting a single coordinate.
-   if(timeline.empty)timeline.resolve(laptop,v.dualApi===1?glWindowSeconds:0)
+   if(timeline.empty)timeline.resolve(laptop,v.dualApi===1?glWindowSeconds+(v.gpuRestPlanSec||0):0)
    remember(s,v)
    timeline.add(s,v)
    if(s.phase!=='gpuWarmup'&&s.phase!=='render'){last=null;return}

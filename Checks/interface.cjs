@@ -191,7 +191,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    await n.click('#dialogActions .primary')
  }
  await n.click('#action')
- assert.deepEqual(await n.locator('#gpuMinutes option').allTextContents(),['30 мин','40 мин'])
+ assert.deepEqual(await n.locator('#gpuMinutes option').allTextContents(),['31 мин','41 мин'])
  assert.equal(await n.locator('input[name=gpuMode]').count(),0)
  assert.match(await n.innerText('#gpuHint'),/DirectX 11 10 мин/)
  assert.match(await n.innerText('#modeHint'),/до 100%/)

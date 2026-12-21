@@ -101,7 +101,8 @@ static class Beta126Tests {
         Trip(()=>new Next(aborted).Start());
         var single=new Next(Dx(74,one:true));
         single.Start();
-        Trip(()=>single.Poll(Point(75) with{CoreSources=new(75,null,null)}));
+        single.Poll(Point(75) with{CoreSources=new(75,null,null)});
+        Trip(()=>single.Poll(Point(100) with{CoreSources=new(100,null,null)}));
         Console.WriteLine("1.0.26 warm DX to GL, cold-start isolation, single use and safety vetoes passed");
     }
     internal static Beta120Tests.Session LoadDx(JsonElement root){

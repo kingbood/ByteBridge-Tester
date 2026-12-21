@@ -19,7 +19,7 @@ public sealed partial class GpuThermals {
            pass.Plan.Width!=cycle.Plan.Width||pass.Plan.SelectedMode!=cycle.Plan.SelectedMode||
            Platform!=outer.Platform||TrackedStopC>outer.Core||Hotspot>outer.Hotspot||Memory>outer.Memory||
            outer.CoreReadings is not {Channels:>0,Spread:<=4} live||CoreReadings==null||
-           cycle.Samples.LastOrDefault() is not {Phase:"stress",Temp:not null} last)
+           (cycle.GpuRestSamples?.LastOrDefault()??cycle.Samples.LastOrDefault()) is not {Phase:"stress" or "gpuRest",Temp:not null} last)
             throw new Stop("Не удалось подтвердить переход с OpenCL на DirectX 11.",protection:true);
         outer.Check(last);
         FromCompute=true;

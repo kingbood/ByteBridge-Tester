@@ -1,6 +1,7 @@
 using ByteBridge;
 static class DualTests {
     public static void Run(){
+        GpuRestTests.Run();
         void Require(bool ok){if(!ok)throw new Exception("Dual graphics evidence");}
         foreach(int duration in new[]{1200,1800,2700,5400})
         foreach(int width in Plan.SelectableRenderWidths){
@@ -22,6 +23,8 @@ static class DualTests {
         var hot=new Dictionary<string,double>(values){{"gpuEmergencyC",105},{"gpuTrackedStopC",100},
             {"computeStopC",100},{"computePeakC",88},{"dxStopC",100}};
         Require(DualEvidence.Complete(hot));
+        Require(DualEvidence.Complete(new(hot){{"gpuRestPlanSec",60},{"gpuRestSec",60}}));
+        Require(!DualEvidence.Complete(new(hot){{"gpuRestPlanSec",60},{"gpuRestSec",59}}));
         foreach(var (key,value) in new Dictionary<string,double>{{"computePeakC",100},{"computeStopC",101},{"gpuEmergencyC",100},{"dxStopC",90}})
             Require(!DualEvidence.Complete(new(hot){[key]=value}));
         foreach(var k in values.Keys)Require(!DualEvidence.Complete(values.Where(x=>x.Key!=k).ToDictionary()));

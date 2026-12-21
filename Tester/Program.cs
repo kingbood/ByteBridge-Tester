@@ -499,9 +499,14 @@ sealed partial class MainForm : Form {
                              watch.TryGetProperty("dualApi",out var dual)&&dual.GetDouble()==1));
                     if(assignment!=null){
                         var point=message.GetProperty("sample");
-                        if(message.TryGetProperty("counters",out var stats)&&stats.TryGetProperty("glExtensionSec",out var extension)&&extension.GetDouble()>0){
-                            var row=point.Deserialize<Sample>(Wire.Opt)!;
-                            point=JsonSerializer.SerializeToElement(row with{Sec=Math.Round(row.Sec+extension.GetDouble(),3)},Wire.Opt);
+                        if(message.TryGetProperty("counters",out var stats)){
+                            var shift=stats.TryGetProperty("glExtensionSec",out var extension)?extension.GetDouble():0;
+                            if(point.GetProperty("phase").GetString()!="gpuRest"&&stats.TryGetProperty("gpuRestSec",out var rest))
+                                shift+=rest.GetDouble();
+                            if(shift>0){
+                                var row=point.Deserialize<Sample>(Wire.Opt)!;
+                                point=JsonSerializer.SerializeToElement(row with{Sec=Math.Round(row.Sec+shift,3)},Wire.Opt);
+                            }
                         }
                         bridge.Observe(assignment,point);
                     }

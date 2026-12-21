@@ -45,8 +45,8 @@ public sealed class RunJournal : IDisposable {
                 break;
             case "sample":
                 last=packet.GetProperty("sample").Deserialize<Sample>(Wire.Opt)!;
-                recovery.Samples.Add(last);
-                recovery.Elapsed=last.Sec;
+                if(last.Phase=="gpuRest")(recovery.GpuRestSamples??=[]).Add(last);
+                else{recovery.Samples.Add(last);recovery.Elapsed=last.Sec;}
                 if(packet.TryGetProperty("counters",out var counters)){
                     foreach(var field in counters.EnumerateObject())recovery.Results[field.Name]=field.Value.GetDouble();
                     recovery.Passes=packet.GetProperty("passes").GetInt64();

@@ -34,12 +34,12 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   const name='NVIDIA GeForce RTX 2060 SUPER'
   await msg({type:'identified',model:name})
   await p.evaluate(()=>document.fonts.ready)
-  const point=(phase,sec,s={},v={})=>msg({type:'sample',sample:{phase,sec,temp:64,load:97,...s},counters:{dualApi:1,...v}})
+  const point=(phase,sec,s={},v={})=>msg({type:'sample',sample:{phase,sec,temp:64,load:97,...s},counters:{dualApi:1,gpuRestPlanSec:60,gpuRestSec:sec>=360?60:0,...v}})
   const frames={dxFrames:122,dxErrors:0,dxTrackedCore:1,sceneFrames:244,sceneFps:146.24,sceneMin:88,sceneMax:152,
    sceneAvg:141.22,sceneMs:6.84,gpuUsedMiB:2140,gpuTotalMiB:8192,fan0Pct:68,gpuCorePeakMv:1020,thermalFlags:0,powerFlags:0,
    dxWarmupSec:10,stopC:90,apiDuration:600,apiSec:100}
   const sensor={temp:74,load:100,mhz:1859.68,memoryMhz:7000.32,watts:175,rpm:1625,rate:73,hotspot:86,memoryC:78}
-  const tick=['00:00','05:00','10:00','15:00','20:00','25:00','30:00']
+  const tick=['00:00','05:00','10:00','15:00','20:00','25:00','31:00']
   assert.deepEqual(await axis(),tick)
   assert.equal(await p.locator('#flowUsageLine path').count(),0)
   await point('idle',0,{temp:40,load:0})
@@ -82,12 +82,12 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   await p.evaluate(({name,frames,sensor})=>{
    const live=document.getElementById('dxLive')
    FlowHUD.reset(live)
-   FlowHUD.begin(live,1200,600)
+   FlowHUD.begin(live,1200,660)
    for(let t=0;t<851;t++){
     const phase=t===0?'idle':t<120?'vram':t<360?'stress':t<370?'gpuWarmup':'render'
     const load=t<1?0:t<120?32+6*Math.cos(t/5):t<360?58+8*Math.sin(t/12):t<370?(t-360)*10:99+Math.cos(t/2)
     const temp=39+16*(1-Math.exp(-t/85))+19*(1-Math.exp(-Math.max(t-360,0)/80))+Math.sin(t/13)
-    FlowHUD.sample(live,{...sensor,phase,sec:t,temp,load},{dualApi:1,computeErrors:0,vramErrors:0,integerErrors:0,...frames,apiSec:t-360},1920,name)
+    FlowHUD.sample(live,{...sensor,phase,sec:t+(t>=360?60:0),temp,load},{dualApi:1,gpuRestPlanSec:60,computeErrors:0,vramErrors:0,integerErrors:0,...frames,apiSec:t-360},1920,name)
    }
    FlowHUD.frame(live)
   },{name,frames,sensor})
@@ -159,21 +159,21 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   await point('warmVram',970,{load:2},{glExtensionSec:608,dxWarmupSec:10})
   await point('bench',1090,{load:55},{glExtensionSec:608,dxWarmupSec:10})
   assert.deepEqual(await axis(),tick)
-  assert.equal(await p.locator('#flowNow').evaluate(e=>e.style.left),'93.3333%')
+  assert.equal(await p.locator('#flowNow').evaluate(e=>e.style.left),'93.5484%')
   await point('bench',1210,{load:55},{glExtensionSec:608,dxWarmupSec:10})
   assert.equal(await p.locator('#flowNow').evaluate(e=>e.style.left),'100%')
   assert.equal(await p.locator('#flowMarks span').last().getAttribute('title'),'Бенчмарк')
   assert.equal(await noCommands(),1)
   await p.evaluate(()=>FlowHUD.end(document.getElementById('dxLive'),{state:'incomplete',severity:'critical',reason:'Потерян датчик GPU.'}))
   assert.equal(await text('Outcome'),'Защитная остановка')
-  for(const base of [1200,1800,2700,5400])for(const extra of [0,600]){
+  for(const base of [1200,1800,2700,5400])for(const extra of [0,600,660]){
    const result=await p.evaluate(({base,extra})=>{
     const canvas=document.getElementById('dxLive')
     FlowHUD.begin(canvas,base,extra)
     const line=document.getElementById('flowNow')
     const at=[]
     for(const sec of [0,60,base/10,base*.3]){
-     FlowHUD.sample(canvas,{phase:sec?'vram':'idle',sec,load:0,temp:52},{dualApi:extra?1:0},1920,'GPU')
+     FlowHUD.sample(canvas,{phase:sec?'vram':'idle',sec,load:0,temp:52},{dualApi:extra?1:0,gpuRestPlanSec:extra===660?60:0},1920,'GPU')
      at.push(parseFloat(line.style.left))
     }
     return {at,axis:document.querySelector('#flowAxis span:last-child').textContent,expected:time(base+extra)}

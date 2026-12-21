@@ -285,6 +285,7 @@ internal sealed partial class Worker {
                 monitor.CrossCheck=limits.CoreReadings;
                 r.Field("Автоматическая нагрузка","DirectX 11 → OpenGL · непрерывная подача кадров. Фактическая загрузка измеряется отдельно.");
                 r.Results["dualApi"]=1;
+                r.Results["gpuRestPlanSec"]=GpuRest.Seconds;
             }
             // Server attachment can wait on a network round trip. Always take
             // the allocation snapshot afterwards. Release temporary inventory
@@ -365,8 +366,12 @@ internal sealed partial class Worker {
             }
             Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n,
                 enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark,dx.Pump,dx.Warmup,
-                dual?start=>DualGraphics(start,card,dx,limits,gpu,ml,shared,CheckSpace,
-                    pass=>new GpuThermals(pass,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,true)):null);
+                dual?start=>{
+                    GpuRest.Run(r,start,limits,Read,Power,
+                        s=>Send(new{type="sample",sample=s,counters=r.Results,r.Passes}));
+                    DualGraphics(start,card,dx,limits,gpu,ml,shared,CheckSpace,
+                    pass=>new GpuThermals(pass,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,true));
+                }:null);
         } finally {comp.Close();}
     }
 }
