@@ -7,11 +7,13 @@ public sealed class AdaptiveDuty(bool graphics=false) {
     public bool Watching {get;private set;}
     public bool Cooling {get;private set;}
     double last,previous=double.NaN,holdUntil;
+    double? memoryStableSince;
     readonly RenderReserve reserve=new();
-    public void Observe(double elapsed,double margin,bool render=false) {
+    public void Observe(double elapsed,double margin,bool render=false,bool warmMemory=false) {
         if(!double.IsFinite(elapsed)||!double.IsFinite(margin)||margin<=0)
             throw new Stop("Нет безопасного запаса по температуре.",protection:true);
-        double dt=Math.Clamp(elapsed-last,0,1);
+        double interval=elapsed-last;
+        double dt=Math.Clamp(interval,0,1);
         last=elapsed;
         double rise=previous-margin;
         bool rising=rise>=3;
@@ -27,6 +29,13 @@ public sealed class AdaptiveDuty(bool graphics=false) {
             if(rising||margin<=12)holdUntil=elapsed+5;
             Cooling=rising||margin<=12||elapsed<holdUntil;
         }
+        // A hot VRAM retest can enter at a 3–4 C margin. At 3 C the
+        // normal cut is 2%. Do not leave it latched for the entire sweep
+        // while the card cools through the 7–12 C band. Keep Cooling set:
+        // no timer credit, larger batches or renderer overlap in this band.
+        bool recovering=graphics&&warmMemory&&!render&&margin>=7&&rise<2;
+        if(!recovering||interval<=0||interval>1.5)memoryStableSince=null;
+        if(recovering)memoryStableSince??=elapsed;
         // A hot reading cuts work immediately. Restoration takes at least
         // a minute from the initial budget, even on a fast polling system.
         double cap=Math.Clamp((margin-3)/15,.02,1);
@@ -48,6 +57,12 @@ public sealed class AdaptiveDuty(bool graphics=false) {
             cap=render?GpuThermals.DutyCeiling(margin,true):Math.Min(1,(margin-3)/12);
             budget=Math.Min(1,budget+dt*.013);
         } else if(!Cooling)budget=Math.Min(1,budget+dt*.013);
+        else if(memoryStableSince is double since && elapsed-since>=5 && rise<=0) {
+            // Recover only on flat or falling temperatures. This can only
+            // restore a reduced budget, never bypass the current sensor cap.
+            double ceiling=Math.Min(.32,(margin-GpuThermals.Reserve)*.08);
+            if(budget<ceiling)budget=Math.Min(ceiling,budget+dt*.013);
+        }
         Budget=budget=Math.Min(budget,cap);
     }
 }

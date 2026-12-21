@@ -122,6 +122,32 @@ static class GpuThermalTests {
         var nonRender=new AdaptiveDuty(true);
         nonRender.Observe(0,18);nonRender.Observe(1,15);nonRender.Observe(2,18);
         Require(!nonRender.Watching&&nonRender.Cooling,"compute still holds on any rapid rise");
+        // A 73 C limit and a core falling from 70 to 61 C never leave
+        // the cooling band. Only the post-render memory pass may recover.
+        var warmDuty=new AdaptiveDuty(true);
+        var coldDuty=new AdaptiveDuty(true);
+        for(int i=0;i<152;i++) {
+            double margin=i<20?3:i<50?7:12;
+            warmDuty.Observe(i*.8,margin,warmMemory:true);
+            coldDuty.Observe(i*.8,margin);
+            Require(warmDuty.Cooling && warmDuty.Budget<=Math.Min(.32,GpuThermals.DutyCeiling(margin)),
+                "warm recovery keeps the sensor cap and conservative dispatch");
+            Require(coldDuty.Budget==.02,"no change to cold or compute stages");
+            if(i==26)Require(warmDuty.Budget==.02,"wait for five seconds of readings");
+            if(i==49)Require(Math.Abs(warmDuty.Budget-.16)<1e-8,"limited recovery at seven degrees");
+        }
+        Require(warmDuty.Budget==.32,"post-render memory no longer stuck at two percent");
+        warmDuty.Observe(122,3,warmMemory:true);
+        Require(warmDuty.Budget==.02,"immediate cut on renewed heating");
+        for(int i=123;i<=127;i++)warmDuty.Observe(i,10,warmMemory:true);
+        warmDuty.Observe(129,10,warmMemory:true);
+        Require(warmDuty.Budget==.02,"sensor gap resets recovery");
+        for(int i=130;i<=133;i++)warmDuty.Observe(i,10,warmMemory:true);
+        warmDuty.Observe(134,8,warmMemory:true);
+        warmDuty.Observe(135,8,warmMemory:true);
+        Require(warmDuty.Budget==.02,"renewed heat resets recovery");
+        Protected(()=>warmDuty.Observe(136,0,warmMemory:true),"warm memory limit still enforced");
+        Protected(()=>warmDuty.Observe(136,double.NaN,warmMemory:true),"warm memory needs valid sensors");
         var pacer=new RenderPacing();
         for(int i=0;i<8;i++)Require(pacer.ExtraDelay(.135,.60,false)==0,"single pair uses ordinary wait");
         double Slot(double cost)=>cost/.6+pacer.ExtraDelay(cost,.60,true);

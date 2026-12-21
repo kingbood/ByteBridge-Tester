@@ -146,7 +146,7 @@ public sealed class PagesJob {
         // offsets are useful locally but unnecessary in the public comparison.
         var values=r.GetProperty("results").EnumerateObject()
             .Where(x=>x.Value.ValueKind==JsonValueKind.Number&&x.Name is not
-                ("renderWallSec" or "benchBytes" or "benchWorkSec" or "readWorstOffset" or "ramFaultOffset" or "ramFaultBits" or "ramFaultPattern" or "cpuFaultWorker" or "cpuFaultElement"))
+                ("warmVramWaitSec" or "warmVramWorkSec" or "renderWallSec" or "benchBytes" or "benchWorkSec" or "readWorstOffset" or "ramFaultOffset" or "ramFaultBits" or "ramFaultPattern" or "cpuFaultWorker" or "cpuFaultElement"))
             .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "extendedMiB" or "readUniqueMiB" or "readCoveragePct" or "dxActiveSec"?6:2));
         return (peaks,values);
     }

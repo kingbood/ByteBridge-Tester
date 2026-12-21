@@ -190,7 +190,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 if(adaptive!=null && !(continuous&&Graphics(phase))) {
                     var margin=gpuLimits?.Margin(current)??Math.Min(limit-current.Temp!.Value,
                         Math.Min(92-(current.Hotspot??0),88-(current.MemoryC??0)));
-                    adaptive.Observe(sec-offset,margin,phase=="render");
+                    adaptive.Observe(sec-offset,margin,phase=="render",warmMemory:phase=="warmVram");
                     report.Results["thermalBackoff"]=adaptive.Cooling?1:0;
                 }
                 if(continuous&&Graphics(phase)){
@@ -300,6 +300,8 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 if(control!=null && measuredPhase is ("vram" or "warmVram" or "stress" or "bench")
                     && adaptive?.Cooling==false && gpuLimits?.Margin(last)>12)credit=true;
                 waitCredit=Math.Max(credit?-.016:0,waitCredit-(Active-start));
+                if(span>0 && measuredPhase=="warmVram")
+                    report.Results["warmVramWaitSec"]=report.Results.GetValueOrDefault("warmVramWaitSec")+Active-start;
                 if(measuredPhase=="render")report.Results["dxSleepSec"]=Math.Round(
                     report.Results.GetValueOrDefault("dxSleepSec")+Active-start,3);
                 Account(report.Plan.Kind=="ram"?measuredPhase!:stage(start),start);
@@ -573,10 +575,16 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     gpu.BeginMemoryCycle();warmStart=gpu.Rounds;
                     return null; // back to the watchdog before any OpenCL work
                 }
-                Sweep(phase);return null;
+                // Exclude the renderer drain, sensor holds and OpenCL setup.
+                // This is elapsed host time inside completed batches, not GPU busy time.
+                long sweepAt=Stopwatch.GetTimestamp();
+                Sweep(phase);
+                report.Results["warmVramWorkSec"]=report.Results.GetValueOrDefault("warmVramWorkSec")
+                    +Stopwatch.GetElapsedTime(sweepAt).TotalSeconds;
+                return null;
             }
             if(phase=="bench"&&report.Results.GetValueOrDefault("vramWarmRounds")<OpenCl.MemoryPatterns)
-                throw new Stop("Не завершена сверка 12 шаблонов VRAM после прогрева.");
+                throw new Stop($"После прогрева проверено шаблонов VRAM: {report.Results.GetValueOrDefault("vramWarmRounds"):0} из {OpenCl.MemoryPatterns}. Время этапа истекло. Проверка видеопамяти не завершена.");
             // The final window has 15 s of scheduling slack. Keep polling sensors
             // and power on the normal engine clock. Never mix FPS with OpenCL rates.
             if(benchmark!=null && phase=="bench" && t>=Deadline-45) {
