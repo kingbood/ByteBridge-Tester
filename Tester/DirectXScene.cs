@@ -91,25 +91,53 @@ internal sealed unsafe partial class DirectXStress {
         first=c.First;
         return c.Errors;
     }
-    internal static Comparison Inspect(uint frame,byte* a,uint pitchA,byte* b,uint pitchB,int Width=640,int Height=360) {
+    internal static Comparison Inspect(uint frame,byte* a,uint pitchA,byte* b,uint pitchB,int Width=640,int Height=360,uint pose=0) {
         // Compare in native pixel space. For positive N and D,
         // floor(r*N/D) >= k iff r >= ceil(k*D/N). Computing four
         // thresholds once avoids a 64-bit division at every pixel.
-        int Threshold(int k)=>(int)(((long)k*Height*Height+360*360-1)/(360*360));
+        // Keep the full-frame background oracle in screen coordinates.
+        // Transform only the expected annulus, including the absent mesh test.
+        bool ring=(pose&0x80000000u)!=0;
+        double cb=0,sb=0,invCos=0,tilt=0;
+        if(ring){
+            // Independently invert the perspective of the ring centre line.
+            // Every ray crossing the inner band on its plane must hit the
+            // solid tube first. Threads outside it still require exact tags.
+            float t=BitConverter.UInt32BitsToSingle(pose&0x7fffffffu);
+            double pitch=.49+.34*Math.Sin(t+.35),roll=-.46+.33*Math.Sin(t-.4);
+            cb=Math.Cos(roll);sb=Math.Sin(roll);invCos=1/Math.Cos(pitch);tilt=Math.Tan(pitch)/7;
+            pose=0;
+        }
+        int scale=pose==0?1024:(int)(pose&1023);
+        int sx=pose==0?0:(int)Math.Round(((int)((pose>>10)&1023)-512)*Height/1024d);
+        int sy=pose==0?0:(int)Math.Round(((int)((pose>>20)&1023)-512)*Height/1024d);
+        int Threshold(int k)=>(int)Math.Ceiling((double)k*Height*Height*scale*scale/(360d*360*1024*1024));
         int inner=Threshold(180*180),outer=Threshold(226*226+1);
         int start=Threshold(90*90),end=Threshold(310*310+1);
+        if(ring){
+            double aperture=Math.Max(0,1/invCos-.76)*.45;
+            start=(int)(aperture*aperture*Height*Height);
+            end=(int)Math.Ceiling(1.06*1.06*Height*Height);
+        }
         var c=new Comparison{First=-1};
         for(int y=0;y<Height;y++) {
             uint* rowA=(uint*)(a+y*pitchA);
             uint* rowB=(uint*)(b+y*pitchB);
-            int dy=y*2+1-Height;
+            int dy=y*2+1-Height+sy;
             for(int x=0;x<Width;x++) {
                 uint left=rowA[x],right=rowB[x];
-                int dx=x*2+1-Width;
+                int dx=x*2+1-Width-sx;
                 int radius2=dx*dx+dy*dy;
+                bool near=radius2>=inner&&radius2<outer;
+                if(ring){
+                    double rx=cb*dx+sb*dy,ry=cb*dy-sb*dx;
+                    double d=.56*Height+ry*tilt;
+                    double plane=rx*rx+ry*ry*invCos*invCos;
+                    near=plane>=.82*.82*d*d&&plane<=1.18*1.18*d*d;
+                }
                 uint code=Reference(frame,(uint)x,(uint)y);
-                var ra=Validate(left,code,radius2,inner,outer,start,end);
-                var rb=left==right?ra:Validate(right,code,radius2,inner,outer,start,end);
+                var ra=Validate(left,code,radius2,near,start,end);
+                var rb=left==right?ra:Validate(right,code,radius2,near,start,end);
                 if(left==right&&ra==Rule.Ok)continue;
                 if(c.Errors++==0){
                     c.First=y*Width+x;c.PixelA=left;c.PixelB=right;
@@ -134,8 +162,7 @@ internal sealed unsafe partial class DirectXStress {
         return (code^(code>>16))&0x3fffffffu;
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    static Rule Validate(uint pixel,uint code,int radius2,int inner,int outer,int start,int end) {
-        bool nearRing=radius2>=inner && radius2<outer;
+    static Rule Validate(uint pixel,uint code,int radius2,bool nearRing,int start,int end) {
         if((pixel&0x80000000u)==0)
             return nearRing?Rule.MissingMesh:pixel==code?Rule.Ok:Rule.Background;
         if((pixel&0x3f000000u)!=(code&0x3f000000u))return Rule.Tag;

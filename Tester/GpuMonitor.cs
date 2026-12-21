@@ -1,22 +1,52 @@
+using System.Diagnostics;
 using LibreHardwareMonitor.Hardware;
 using LibreHardwareMonitor.Hardware.Gpu;
 
 namespace ByteBridge;
 
-internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? luid=null) {
+internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? luid=null) : IDisposable {
+    readonly DirectXStress.WindowsSensorSession session=new(luid);
+    public void Dispose()=>session.Dispose();
+    int displayGroup;
+    void PeakMs(string key,long start){
+        double ms=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        report.Results[key]=Math.Max(report.Results.GetValueOrDefault(key),Math.Round(ms,3));
+    }
     readonly ThermalWatch watch=new(report);
     readonly ThrottleMonitor throttle=new(report);
     readonly DriverReasons driver=new(gpu);
     readonly HashSet<string> loadSources=[];
+    long lastDisplayPoll;
     public GpuLink? Link {get;init;}
     public GpuCoreReadings? CrossCheck {get;init;}
     public bool Dedicated {get;init;}
 
+    public GpuThermals? Limits {get;init;}
     public Sample Read() {
+        var s=Poll();
+        if(CrossCheck==null)return s;
+        if(Limits!=null&&report.Plan.FixedFlow)return CrossCheck.Resolve(s,Limits,Poll);
+        var c=s.CoreSources!;
+        CrossCheck.Observe(c.Lhm,c.Nvml,c.Wddm);
+        return s;
+    }
+    Sample Poll() {
         watch.Begin();
+        long start=Stopwatch.GetTimestamp();
         gpu?.Update();
+        long updated=Stopwatch.GetTimestamp();
+        // Keep WDDM and auxiliary queries out of the LHM/NVML interval.
+        long nvStart=Stopwatch.GetTimestamp();
+        var nvReading=ml.Temperature();
+        long sampled=Stopwatch.GetTimestamp();
+        double? nvC=watch.Track("NVML · GPU",nvReading);
         var sensors=gpu?.Sensors??[];
-        var windows=DirectXStress.WindowsSensors(luid);
+        var windows=session.Read();
+        bool streaming=Limits?.FullQueueActive==true;
+        if(streaming){
+            PeakMs("dxWindowsQueryMaxMs",sampled);
+            PeakMs("dxCorePollMaxMs",start);
+        }
         double? core=null,hot=null,memory=null;
         foreach(var s in sensors.Where(s=>s.SensorType==SensorType.Temperature)) {
             switch(s.Name) {
@@ -25,11 +55,11 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
                 case "GPU Memory":case "GPU Memory Junction":memory=ThermalWatch.Maximum(memory,watch.Lhm(s)); break;
             }
         }
-        double? nvC=watch.Track("NVML · GPU",ml.Temperature());
         double? wddm=watch.Track("WDDM · GPU",windows.Temp);
         memory=ThermalWatch.Maximum(memory,watch.Track("NVML · VRAM",ml.MemoryTemperature()));
         watch.Complete();
-        CrossCheck?.Observe(core,nvC,wddm);
+
+        long telemetry=Stopwatch.GetTimestamp();
         var names=new List<string>();
         if(core.HasValue)names.Add("LibreHardwareMonitor");
         if(nvC.HasValue)names.Add("NVML");
@@ -37,24 +67,47 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         if(names.Count!=0)report.Field("Датчик температуры",string.Join(" + ",names));
         else report.Miss("Термодатчик выбранной видеокарты");
         var temp=ThermalWatch.Maximum(core,ThermalWatch.Maximum(nvC,wddm));
-        if(ml.Ready)throttle.Observe("NVIDIA NVML",ml.Reasons());
-        else throttle.Observe(driver.Source,driver.Read());
+        if(Limits!=null)CrossCheck?.CheckBeforeTelemetry(Limits,temp,hot,memory);
+        var flags=ml.Ready?ml.Reasons():driver.Read();
+        throttle.Observe(ml.Ready?"NVIDIA NVML":driver.Source,flags);
 
         double? Measure(SensorType type,string name,double max)=>ThermalWatch.Metric(sensors,type,n=>n==name,max);
         void Update(string key,double? value){
             if(value is double n&&double.IsFinite(n)&&n>=0) report.Results[key]=n;
             else report.Results.Remove(key);
         }
+        // Read VRAM once per poll, outside the two core temperature reads.
+        ml.UpdateMemory();
         var used=ml.Memory-ml.Free??Measure(SensorType.SmallData,"GPU Memory Used",1048576);
         var total=ml.Memory??Measure(SensorType.SmallData,"GPU Memory Total",1048576);
         Update("gpuUsedMiB",used);
         Update("gpuTotalMiB",total);
         GraphicsInfo.ObserveMemory(report,Dedicated,total,used);
-        Link?.Observe();
-        Update("gpuLimitW",ml.LimitWatts());
-        for(uint i=0;i<2;i++){
-            Update($"fan{i}Pct",ml.FanPct(i));
-            Update($"fan{i}Rpm",ThermalWatch.Metric(sensors.Where(x=>x.Index==i),SensorType.Fan,_=>true,30000));
+        // Avoid slow display-only driver calls on every safety poll.
+        // Temperatures, driver alarms, utilization, clocks and the VRAM
+        // availability check still run for every measurement.
+        // Stagger the three display-only groups. Defer them altogether
+        // when this poll has already spent its normal scheduling interval.
+        FanSample? fans=null;
+        if(!streaming||((lastDisplayPoll==0||Stopwatch.GetElapsedTime(lastDisplayPoll).TotalSeconds>=.33)
+                &&Stopwatch.GetElapsedTime(start).TotalSeconds<GpuSensorWindow.PollPeriod)){
+            long displayStart=Stopwatch.GetTimestamp();
+            if(!streaming||displayGroup==0)Link?.Observe();
+            if(!streaming||displayGroup==1)Update("gpuLimitW",ml.LimitWatts());
+            if(!streaming||displayGroup==2){
+                for(uint i=0;i<2;i++){
+                    Update($"fan{i}Pct",ml.FanPct(i));
+                    Update($"fan{i}Rpm",ThermalWatch.Metric(sensors.Where(x=>x.Index==i),SensorType.Fan,_=>true,30000));
+                }
+                double? Fan(string key)=>report.Results.TryGetValue(key,out var n)?n:null;
+                if(report.Plan.FlowTenMinutes)
+                    fans=new(Fan("fan0Rpm"),Fan("fan1Rpm"),Fan("fan0Pct"),Fan("fan1Pct"));
+            }
+            if(streaming){
+                PeakMs("dxDisplayPollMaxMs",displayStart);
+                displayGroup=(displayGroup+1)%3;
+                lastDisplayPoll=Stopwatch.GetTimestamp();
+            }
         }
         var usage=ml.Utilization();
         var coreLoad=usage.Core??Measure(SensorType.Load,"GPU Core",100);
@@ -68,12 +121,24 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         // memory controller channel is comparable with NVML memory utilization.
         GraphicsInfo.RecordPeaks(report,usage.Memory??Measure(SensorType.Load,"GPU Memory Controller",100),
             Measure(SensorType.Voltage,"GPU Core Voltage",2.5)??Measure(SensorType.Voltage,"GPU Core",2.5));
-        return new Sample(0,"",temp,hot,memory,
+        CoreChannels? sources=null;
+        if(CrossCheck!=null){
+            sources=new CoreChannels(core,nvC,wddm);
+            if(report.Plan.DxOnly&&core.HasValue&&nvC.HasValue){
+                double ms=Math.Round(Stopwatch.GetElapsedTime(updated,sampled).TotalMilliseconds,3);
+                sources=sources with{LhmMs=Math.Round(Stopwatch.GetElapsedTime(start,updated).TotalMilliseconds,3),
+                    NvmlMs=Math.Round(Stopwatch.GetElapsedTime(nvStart,sampled).TotalMilliseconds,3),ReadGapMs=ms};
+                report.Results["dxMaxReadGapMs"]=Math.Max(report.Results.GetValueOrDefault("dxMaxReadGapMs"),ms);
+            }
+        }
+        var sample=new Sample(0,"",temp,hot,memory,
             ml.Clock(0)??Measure(SensorType.Clock,"GPU Core",30000),
             ml.Clock(2)??Measure(SensorType.Clock,"GPU Memory",100000)??windows.MemoryMhz,
             ml.Watts()??Measure(SensorType.Power,"GPU Total",3000)??Measure(SensorType.Power,"GPU Package",3000)
                 ??Measure(SensorType.Power,"GPU Power",3000)??Measure(SensorType.Power,"GPU PPT",3000)??Measure(SensorType.Power,"GPU Core",3000),
             ThermalWatch.Metric(sensors,SensorType.Fan,_=>true,30000)??windows.Rpm,
-            load){CoreSources=CrossCheck==null?null:new CoreChannels(core,nvC,wddm)};
+            load){CoreSources=sources,Fans=fans,Flags=report.Plan.FlowTenMinutes?flags:null};
+        if(streaming)PeakMs("dxTelemetryMaxMs",telemetry);
+        return sample;
     }
 }

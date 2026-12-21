@@ -8,6 +8,12 @@ static byte[] Decode(byte[] plain) {
     gzip.CopyTo(decoded);
     return decoded.ToArray();
 }
+Beta120Tests.Run();
+Beta126Tests.Run();
+Beta127Tests.Run();
+Beta127Tests.Interlocks();
+DualTests.Run();
+if(args is ["--dual-replay",var recordedDual])Beta127Tests.ReplayDual(recordedDual);
 InventoryTests.Run();
 ProgressTests.Run();
 GraphicsInfoTests.Run();

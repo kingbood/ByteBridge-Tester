@@ -35,24 +35,33 @@ internal sealed unsafe partial class DirectXStress {
         } catch(EntryPointNotFoundException) { return default; }
     }
 
-    internal static (double? Temp,double? Rpm,double? MemoryMhz) WindowsSensors(long? luid) {
-        if(luid is null or 0)return default;
-        try {
-            OpenAdapter adapter=new(){Low=(uint)luid.Value,High=(int)(luid.Value>>32)};
-            if(D3DKMTOpenAdapterFromLuid(&adapter)!=0)return default;
-            try {
+    // Keep only the handle for the identified LUID, never a temperature.
+    // Re-check the physical adapter count and get fresh data on every read.
+    internal sealed class WindowsSensorSession(long? luid) : IDisposable {
+        uint handle;
+        public (double? Temp,double? Rpm,double? MemoryMhz) Read(){
+            if(luid is null or 0)return default;
+            try{
+                if(handle==0){
+                    OpenAdapter adapter=new(){Low=(uint)luid.Value,High=(int)(luid.Value>>32)};
+                    if(D3DKMTOpenAdapterFromLuid(&adapter)!=0)return default;
+                    handle=adapter.Handle;
+                }
                 uint count=0;
-                QueryInfo query=new(){Handle=adapter.Handle,Type=30,Data=&count,Size=sizeof(uint)};
-                // Linked adapters share a LUID. Don't pick physical index zero by guesswork.
-                if(D3DKMTQueryAdapterInfo(&query)!=0||count!=1)return default;
+                QueryInfo query=new(){Handle=handle,Type=30,Data=&count,Size=sizeof(uint)};
+                if(D3DKMTQueryAdapterInfo(&query)!=0||count!=1){Dispose();return default;}
                 AdapterPerf perf=default;
-                query=new(){Handle=adapter.Handle,Type=62,Data=&perf,Size=(uint)sizeof(AdapterPerf)};
+                query=new(){Handle=handle,Type=62,Data=&perf,Size=(uint)sizeof(AdapterPerf)};
                 if(D3DKMTQueryAdapterInfo(&query)!=0)return default;
                 return (perf.Temperature is >=50 and <=1450 ? perf.Temperature/10d:null,
                         perf.FanRPM is >0 and <30000 ? perf.FanRPM:null,
                         perf.MemoryFrequency is >0 and <100000000000 ? perf.MemoryFrequency/1e6:null);
-            } finally { D3DKMTCloseAdapter(&adapter.Handle); }
-        } catch(EntryPointNotFoundException) { return default; }
+            }catch(EntryPointNotFoundException){return default;}
+        }
+        public void Dispose(){
+            uint closing=handle;handle=0;
+            if(closing!=0)D3DKMTCloseAdapter(&closing);
+        }
     }
 }
 

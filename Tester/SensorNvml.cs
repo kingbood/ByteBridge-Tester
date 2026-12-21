@@ -101,7 +101,8 @@ internal sealed class Nvml(Report report) : IDisposable {
             }
         }
     }
-    void UpdateMemory() {
+    internal void UpdateMemory() {
+        if(!Ready)return;
         if(Api<GetMem>("nvmlDeviceGetMemoryInfo") is {} memory && memory(gpu,out var m)==0 &&
            m.total>0 && m.free<=m.total && m.used<=m.total) {
             Memory=(long)(m.total>>20); Free=(long)(m.free>>20);
@@ -128,7 +129,6 @@ internal sealed class Nvml(Report report) : IDisposable {
     }
     public double? Temperature() {
         if(!Ready)return null;
-        UpdateMemory();
         if(Api<GetIndexedUInt>("nvmlDeviceGetTemperature") is {} api && api(gpu,0,out uint t)==0 && t is >=5 and <=145)return t;
         return FieldTemperature(308);
     }
@@ -140,8 +140,18 @@ internal sealed class Nvml(Report report) : IDisposable {
         var legacy=Api<GetFlags>("nvmlDeviceGetCurrentClocksThrottleReasons");
         return legacy!=null&&legacy(gpu,out var old)==0?ThrottleFlags.Nvidia(old):null;
     }
-    public double? Clock(uint index)=>Ready&&Api<GetIndexedUInt>("nvmlDeviceGetClockInfo") is {} get&&
-        get(gpu,index,out var v)==0&&v is >0 and <100000?v:null;
+    // NVML_ERROR_NOT_SUPPORTED is specific to this bound adapter.
+    // Cache only explicit capability failures for optional metrics. Never
+    // reuse readings, suppress a retry on transient errors, or cache alarms.
+    const int NotSupported=3;
+    bool noUsage,noWatts;
+    readonly HashSet<uint> unsupportedClocks=[];
+    public double? Clock(uint index){
+        if(!Ready||unsupportedClocks.Contains(index)||Api<GetIndexedUInt>("nvmlDeviceGetClockInfo") is not {} get)return null;
+        int code=get(gpu,index,out var v);
+        if(code==NotSupported)unsupportedClocks.Add(index);
+        return code==0&&v is >0 and <100000?v:null;
+    }
     public (uint? Generation,uint? Width) Link(){
         uint? Current(string key)=>Ready&&Api<GetUInt>(key) is {} api&&api(gpu,out uint n)==0?n:null;
         return (Current("nvmlDeviceGetCurrPcieLinkGeneration"),Current("nvmlDeviceGetCurrPcieLinkWidth"));
@@ -152,10 +162,17 @@ internal sealed class Nvml(Report report) : IDisposable {
         return index==0&&Api<GetUInt>("nvmlDeviceGetFanSpeed") is {} single&&single(gpu,out uint speed)==0&&speed<=150?speed:null;
     }
     public double? LimitWatts()=>Ready&&Api<GetUInt>("nvmlDeviceGetEnforcedPowerLimit") is {} cap&&cap(gpu,out uint mw)==0&&mw>0?mw/1000d:null;
-    public double? Watts()=>Ready&&Api<GetUInt>("nvmlDeviceGetPowerUsage") is {} get&&
-        get(gpu,out var mw)==0&&mw is >0 and <3000000?Math.Round(mw/1000d,1):null;
+    public double? Watts(){
+        if(!Ready||noWatts||Api<GetUInt>("nvmlDeviceGetPowerUsage") is not {} get)return null;
+        int code=get(gpu,out var mw);
+        if(code==NotSupported)noWatts=true;
+        return code==0&&mw is >0 and <3000000?Math.Round(mw/1000d,1):null;
+    }
     public (double? Core,double? Memory) Utilization() {
-        if(!Ready||Api<GetUse>("nvmlDeviceGetUtilizationRates") is not {} get||get(gpu,out Use v)!=0)return default;
+        if(!Ready||noUsage||Api<GetUse>("nvmlDeviceGetUtilizationRates") is not {} get)return default;
+        int code=get(gpu,out Use v);
+        if(code==NotSupported)noUsage=true;
+        if(code!=0)return default;
         return (v.gpu<=100?v.gpu:null,v.mem<=100?v.mem:null);
     }
     public void Dispose() {

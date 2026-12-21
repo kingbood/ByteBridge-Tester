@@ -414,7 +414,7 @@ sealed partial class MainForm : Form {
                 try {line=await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(waiting?180:loading?5:45));}
                 catch(TimeoutException) {throw new Stop(waiting?"Время выбора устройства истекло.":"Процесс перестал отвечать. Нагрузка остановлена.");}
                 if(worker==null) {if(!laptop&&!plan.Scenario)Send(new{type="cancelled"});return;}
-                if(line==null||line.Length>8_000_000) throw new Stop("Диагностика прервалась без отчёта.");
+                if(line==null||line.Length>(plan.Kind=="gpu"?32_000_000:8_000_000)) throw new Stop("Диагностика прервалась без отчёта.");
                 using var packet=JsonDocument.Parse(line);
                 var message=packet.RootElement;
                 var type=message.GetProperty("type").GetString();
@@ -441,10 +441,18 @@ sealed partial class MainForm : Form {
                     loading=true;
                     if(plan.Kind=="gpu"&&message.GetProperty("sample").TryGetProperty("temp",out var coreTemp)
                         &&coreTemp.ValueKind==JsonValueKind.Number)
-                        GpuThermals.CheckSupervisor(coreTemp.GetDouble());
-                    if(assignment!=null)bridge.Observe(assignment,message.GetProperty("sample"));
+                        GpuThermals.CheckSupervisor(coreTemp.GetDouble(),message.TryGetProperty("counters",out var watch)&&
+                            (watch.TryGetProperty("apiDuration",out _)||watch.TryGetProperty("handoff",out _))?DualEvidence.Window(plan,600):null);
+                    if(assignment!=null){
+                        var point=message.GetProperty("sample");
+                        if(message.TryGetProperty("counters",out var stats)&&stats.TryGetProperty("glExtensionSec",out var extension)&&extension.GetDouble()>0){
+                            var row=point.Deserialize<Sample>(Wire.Opt)!;
+                            point=JsonSerializer.SerializeToElement(row with{Sec=Math.Round(row.Sec+extension.GetDouble(),3)},Wire.Opt);
+                        }
+                        bridge.Observe(assignment,point);
+                    }
                 }
-                if(start.Elapsed.TotalSeconds>GpuTiming.Maximum(plan)+300) throw new Stop("Превышено время проверки.");
+                if(start.Elapsed.TotalSeconds>GpuTiming.Maximum(plan)+(plan.Kind=="gpu"?1020:300)) throw new Stop("Превышено время проверки.");
                 if(type=="preview"){
                     // Never queue previews behind a slow or suspended WebView.
                     // Keep consuming worker output so checks and safety can run.

@@ -96,7 +96,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    }
    await msg({type:'laptopSample',sample:sample('render',560),dxWarmupSec:60,sceneFps:18})
    assert.match(await p.innerText('#nbPhase'),/18 FPS/)
-   assert.match(await p.innerText('#nbStatus'),/21:00/)
+   assert.match(await p.innerText('#nbStatus'),resume?/21:00/:/31:00/)
   }
   assert.deepEqual(failures,[])
   console.log('GPU UI passed: seller, locked buyer, notebook, checkpoint, separate warm-up and measured time')

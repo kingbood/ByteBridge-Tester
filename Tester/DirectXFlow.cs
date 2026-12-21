@@ -4,9 +4,18 @@ namespace ByteBridge;
 // the same integer render target, tag, independent depth/silhouette checks
 // and pair verification. Only the RGB channels carry the shading result.
 internal sealed unsafe partial class DirectXStress {
+    // Encode the projected orbit once per pair. Translation is in vertical
+    // clip units, with the same quantized camera distance in both passes.
+    internal static uint FlightPose(double seconds) {
+        double a=seconds*Math.Tau/16;
+        double scale=.875+.095*Math.Cos(2*a);
+        double x=.151*Math.Sin(a),y=.061*Math.Sin(2*a);
+        return (uint)Math.Round(scale*1024) | ((uint)Math.Round(512+x*1024)<<10)
+            | ((uint)Math.Round(512+y*1024)<<20);
+    }
     const uint FlowVertices=Vertices+80*160*6+2400*6;
     const string FlowScene="""
-        cbuffer Constants : register(b0) { uint frame; uint workIterations; float clockPhase; uint padding; };
+        cbuffer Constants : register(b0) { uint frame; uint workIterations; float clockPhase; uint pose; };
         static const float Tau=6.28318530718;
         struct Vertex {
             float4 position : SV_Position;
@@ -28,7 +37,7 @@ internal sealed unsafe partial class DirectXStress {
         }
         float3 tilt(float3 p,float t) {
             p.yz=rot(p.yz,0.25+0.14*sin(t+0.35));
-            p.xy=rot(p.xy,-0.46+0.33*sin(t-0.4));
+            p.xy=rot(p.xy,pose==0u?-0.46+0.33*sin(t-0.4):t-0.46+0.33*sin(t-0.4));
             return p;
         }
         Vertex VS(uint id : SV_VertexID) {
@@ -79,6 +88,12 @@ internal sealed unsafe partial class DirectXStress {
             o.normal=tilt(normal,t);
             o.basis=float4(radial,tube);
             o.position=float4((p.x+offset.x)*(9.0/16.0),p.y+offset.y,0.5+0.35*p.z,1.0);
+            if(pose!=0u){
+                float scale=float(pose&1023u)/1024.0;
+                float2 shift=(float2((pose>>10u)&1023u,(pose>>20u)&1023u)-512.0)/1024.0;
+                o.position.xy=o.position.xy*scale+shift*float2(9.0/16.0,1.0);
+                o.position.z+=0.36*(0.875-scale);
+            }
             return o;
         }
 
@@ -95,6 +110,7 @@ internal sealed unsafe partial class DirectXStress {
             float3 light=normalize(float3(-0.45+0.16*cos(t),0.63,-0.76));
             float3 silver=float3(0.58,0.79,1.0);
             float3 copper=float3(1.0,0.55,0.18);
+            // Moving bronze and ice-blue rim lights track the flight through space.
             float3 col;
             if(p.mesh!=1u) {
                 // The normal of a detached strand cannot stand in for the
@@ -147,6 +163,11 @@ internal sealed unsafe partial class DirectXStress {
                 col+=float3(0.24,0.66,1.0)*flux*ridge*ridge*0.49;
                 float wire=pow(saturate(0.5+0.5*cos(13*h+0.36*sin(7*u+t))),96.0);
                 col=lerp(col,copper*(0.45+0.52*diffuse+flux),wire);
+            }
+            if(pose!=0u){
+                float3 sweep=normalize(float3(cos(2*t),sin(2*t),-0.3));
+                float glow=pow(saturate(dot(n,sweep)),6.0);
+                col+=glow*lerp(silver,copper,0.5+0.5*sin(t))*0.45;
             }
             uint3 rgb=1u+(uint3)(saturate(col)*253.0);
             return uint4(rgb,tag|128u|(n.z<0?64u:0u));

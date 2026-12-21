@@ -3,20 +3,26 @@ using System.Diagnostics;
 namespace ByteBridge;
 
 // All workloads return to the thermal controller after one bounded unit of work.
-public sealed class Engine(Report report, Action<Sample> notify, Action checkPower,GpuThermals? gpuLimits=null) {
+public sealed partial class Engine(Report report, Action<Sample> notify, Action checkPower,GpuThermals? gpuLimits=null) {
     readonly Stopwatch clock = new();
     readonly double offset=report.Resume?.Seconds??0;
-    double Active=>offset+clock.Elapsed.TotalSeconds;
+    // Only DX occupies the original signed render window. GL owns a separate
+    // monotonic clock and cannot earn DX, VRAM or benchmark time.
+    double graphicsSeconds;
+    double Active=>offset+clock.Elapsed.TotalSeconds+graphicsSeconds;
+    Action<double>? dualPass;
     readonly RenderControl? control=report.Plan.Kind=="gpu"&&!report.Plan.DxProbe?new(report.Plan.SelectedMode):null;
     bool canOverlap, powerLimited, canDrawLoad;
     double renderDuty;
     double Deadline=>report.Plan.Seconds+GpuTiming.Warmup(report);
-    ContinuousGovernor? governor;
+    IRenderGovernor? governor;
+    // Installed only while the short beta session has an independent pump.
+    Action<Sample,double>? publishGrant;
     static bool Graphics(string phase)=>phase is "render" or "gpuWarmup";
     public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false,bool continuous=false) {
         bool saturation=continuous&&report.Results.GetValueOrDefault("dxFlow99")==1;
         if(gpuLimits?.RestC!=null&&!saturation)throw new Stop("Неподходящий режим диагностики GPU.",protection:true);
-        if(continuous)governor=new(report.Plan.SelectedMode,saturation);
+        if(continuous)governor=publishGrant!=null?new FixedQueueDispatch(report.Plan.SelectedMode):saturation&&report.Plan.DxOnly?new FlightGovernor(report.Plan.SelectedMode):new ContinuousGovernor(report.Plan.SelectedMode,saturation);
         void CheckDimm(Sample value) {
             if(report.Plan.Kind=="ram"&&value.MemoryC is double dimm) {
                 if(!double.IsFinite(dimm)||dimm<5) throw new Stop("Нет достоверной температуры модуля ОЗУ.",protection:true);
@@ -35,8 +41,13 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         if(control!=null && report.Plan.SelectedMode==3)report.Results["dxAdaptive"]=1;
         report.Samples.Add(last); notify(last); checkPower();
         CheckDimm(last);
-        if(!gentle || last.Temp.HasValue) Guard.Check(last,limit,true);
-        if(control!=null)RenderControl.CheckStart(report.Plan.SelectedMode,last,limit,gpuLimits);
+        if(saturation&&publishGrant!=null&&gpuLimits is {Continuing:true}){
+            Guard.Check(last,limit);
+            gpuLimits.CheckMonitorStart(last,report.Plan.SelectedMode);
+        }else{
+            if(!gentle || last.Temp.HasValue) Guard.Check(last,limit,true);
+            if(control!=null)RenderControl.CheckStart(report.Plan.SelectedMode,last,limit,gpuLimits);
+        }
         bool hasCore=last.Temp.HasValue, hasHot=last.Hotspot.HasValue, hasMem=last.MemoryC.HasValue;
         double next=offset, activity=report.Results.GetValueOrDefault("activeSec"), tm=offset, sampleAt=offset, waitCredit=0;
         double? rate=null;
@@ -59,12 +70,16 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             durations[phase]=durations.GetValueOrDefault(phase)+(end-begin);
             // Time the governor state that applied during this work/sleep
             // slice. Sensor polling and other phases are outside the timer.
-            if(phase=="render"&&control!=null) {
+            if(phase=="render"&&control!=null&&publishGrant==null) {
                 if(governor?.Cooling??(control.Cooling||adaptive?.Cooling==true))coolingSeconds+=end-begin;
                 report.Results["dxCoolingSec"]=Math.Floor(coolingSeconds*100)/100;
+                if(report.Plan.DxOnly&&last.GpuCooling&&last.Dispatch is {} dispatch){
+                    var key=dispatch.Reason switch{"channels"=>"dxChannelHoldSec","spike"=>"dxSpikeHoldSec",_=>"dxOtherHoldSec"};
+                    report.Results[key]=report.Results.GetValueOrDefault(key)+end-begin;
+                }
                 if(saturation&&renderDuty>=1){
-                    double first=report.Plan.Seconds*.3+GpuTiming.Warmup(report);
-                    requestedSeconds+=Math.Max(0,Math.Min(end,first+report.Plan.Seconds*.5)-Math.Max(first,begin));
+                    double first=(report.Plan.DxOnly?0:report.Plan.Seconds*.3)+GpuTiming.Warmup(report);
+                    requestedSeconds+=Math.Max(0,Math.Min(end,first+report.Plan.Seconds*(report.Plan.DxOnly?1:.5))-Math.Max(first,begin));
                     report.Results["dx99RequestedSec"]=Math.Floor(requestedSeconds*100)/100;
                 }
             }
@@ -77,6 +92,22 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         clock.Restart();
         while(true) {
             double sec=Active;
+            if(dualPass!=null&&sec>=report.Plan.Seconds*.3){
+                clock.Stop();
+                var start=Math.Round(Active,3);
+                dualPass(start);
+                dualPass=null;
+                graphicsSeconds=report.Results["renderSec"]+GpuTiming.Warmup(report);
+                activity+=report.Results["dxActiveSec"];
+                last=report.Samples[^1];
+                report.Elapsed=tm=sampleAt=Active;
+                next=waitCredit=0;
+                rate=null;
+                measuredPhase=null;
+                renderClosed=true;
+                clock.Start();
+                continue;
+            }
             string? graphicsPhase=continuous?stage(sec):null;
             // Capture a real final reading when crossing the precise
             // render deadline. Evidence clips this interval at the edge.
@@ -90,7 +121,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 // Anchor the timed window to the first real sensor poll,
                 // after power checks. Never move it for a resumed render.
                 if(timedRender&&last.Phase=="gpuWarmup")
-                    report.Results["dxWarmupSec"]=GpuTiming.MeasurementOffset(sampleAt-report.Plan.Seconds*.3);
+                    report.Results["dxWarmupSec"]=GpuTiming.MeasurementOffset(sampleAt-(report.Plan.DxOnly?0:report.Plan.Seconds*.3));
                 double readingTime=timedRender?GpuTiming.RenderStamp(report,sampleAt):Math.Round(sampleAt,3);
                 double previousPower=report.Results.GetValueOrDefault("powerFlags");
                 var current=read() with {Sec=readingTime, Phase=phase, Rate=phase==measuredPhase?rate:null};
@@ -98,8 +129,26 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                     bool resting=gpuLimits!.Resting;
                     try{
                         gpuLimits.Check(current);
-                        bool checking=gpuLimits.VerifyingRise;
+                        bool checking=gpuLimits.VerifyingRise,disputed=gpuLimits.Reconciling;
+                        if(report.Plan.DxOnly&&current.Temp is double coreNow&&last.Temp is double coreBefore&&coreNow-coreBefore>=12){
+                            var metrics=report.Results;
+                            metrics["dxJumpMaxC"]=Math.Max(metrics.GetValueOrDefault("dxJumpMaxC"),coreNow-coreBefore);
+                            metrics["dxJumpLastIntervalSec"]=current.Sec-last.Sec;
+                            metrics["dxJumpPriorDuty"]=last.Dispatch?.Duty??0;
+                            if(gpuLimits.CoreReadings is {Channels:>=2,Spread:<=1})Count("dxJumpAgree",true);
+                        }
                         gpuLimits.ObserveRest(current,last);
+                        if(publishGrant!=null)gpuLimits.CheckRise(last,current);
+                        Count("dxChannelChecks",gpuLimits.Reconciling&&!disputed);
+                        Count("dxChannelRecoveries",!gpuLimits.Reconciling&&disputed);
+                        Count("dxFastRecoveries",gpuLimits.ChannelRecovered);
+                        Count("dxFastChecks",gpuLimits.FastCheck&&!disputed);
+                        if(publishGrant!=null){
+                            Count("dxRestartChecks",gpuLimits.VerifyingRestart&&!checking);
+                            report.Results["dxCheckingRestart"]=gpuLimits.VerifyingRestart?1:0;
+                        }
+                        if(report.Plan.DxOnly)report.Results["dxValidating"]=gpuLimits.FastCheck?1:0;
+                        report.Results["gpuReconciling"]=gpuLimits.Reconciling?1:0;
                         if(gpuLimits.VerifyingRise&&!checking)Count("dxSpikeChecks",true);
                         if(!gpuLimits.VerifyingRise&&checking)Count("dxSpikeRecoveries",true);
                         report.Results["gpuVerifyingRise"]=gpuLimits.VerifyingRise?1:0;
@@ -128,11 +177,11 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 powerLimited=report.Results.GetValueOrDefault("powerFlags")>previousPower;
                 if(stamp-tm>3) throw new Stop("Измерение заняло слишком много времени. Проверка прервана.",protection:true);
                 tm=stamp; report.Elapsed=Math.Round(stamp,3);
-                report.Samples.Add(current);notify(current);
+                report.Samples.Add(current);if(publishGrant==null)notify(current);
                 CheckDimm(current);
                 if(gpuLimits!=null) {
                     gpuLimits.Check(current);
-                    gpuLimits.CheckRise(last,current);
+                    if(publishGrant==null)gpuLimits.CheckRise(last,current);
                 }
                 if(!gentle || hasCore || current.Temp.HasValue) Guard.Check(current,limit);
                 if((hasHot&&current.Hotspot==null)||(hasMem&&current.MemoryC==null)) throw new Stop("Потерян дополнительный термодатчик.",protection:true);
@@ -145,9 +194,26 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                     report.Results["thermalBackoff"]=adaptive.Cooling?1:0;
                 }
                 if(continuous&&Graphics(phase)){
-                    bool limited=current.GpuCooling||powerLimited||report.Results.GetValueOrDefault("thermalFlags")!=0||
+                    // Log ordinary power capping separately. Hardware
+                    // slowdowns and thermal alarms remain terminal.
+                    bool driverLimited=(powerLimited&&publishGrant==null)||report.Results.GetValueOrDefault("thermalFlags")!=0||
                         report.Results.GetValueOrDefault("slowdownFlags")!=0;
-                    governor!.Observe(current,gpuLimits!,limited);
+                    bool limited=current.GpuCooling||driverLimited;
+                    governor!.Observe(current,gpuLimits!,limited,driverLimited);
+                    if(saturation){
+                        string reason=gpuLimits!.Reconciling?"channels":gpuLimits.VerifyingRise?"spike":
+                            current.GpuCooling?"cooldown":governor.Gap?"gap":governor.ClockDrop?"clock":
+                            limited?"driver":governor is FixedQueueDispatch stream?stream.Reason:
+                            governor.PredictedHeat?"forecast":governor.RiseCut?"rise":
+                            governor.Watching?"watch":governor.Ripple?"ripple":governor.Holding?"hold":governor.Recovering?"recovery":
+                            gpuLimits.Margin(current)<=12?"reserve":governor.Duty>=1?"full":"ramp";
+                        current=current with{Dispatch=new(current.GpuCooling?0:Math.Round(governor.Duty,4),
+                            !current.GpuCooling&&governor.Overlap,reason)};
+                        report.Samples[^1]=current;
+                        report.Results["dxRecovering"]=governor.Recovering?1:0;
+                        report.Results["dxDutyNow"]=current.GpuCooling?0:governor.Duty;
+                        report.Results["dxOverlapNow"]=!current.GpuCooling&&governor.Overlap?1:0;
+                    }
                     report.Results["thermalBackoff"]=governor.Cooling?1:0;
                     if(phase=="render"){
                         // Diagnostic only. Neither queue occupancy nor the
@@ -190,11 +256,36 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                     if(control.Cooling||adaptive?.Cooling==true)report.Results["dxCoolingSamples"]=report.Results.GetValueOrDefault("dxCoolingSamples")+1;
                 }
                 hasCore|=current.Temp.HasValue;hasHot|=current.Hotspot.HasValue;hasMem|=current.MemoryC.HasValue;
-                report.Results["activeSec"]=Math.Round(activity,3);
+                if(publishGrant==null)report.Results["activeSec"]=Math.Round(activity,3);
+                if(publishGrant!=null){
+                    publishGrant(current,sampleAt);
+                    // The permit check may have marked this poll as a telemetry gap.
+                    notify(report.Samples[^1]);
+                }
                 if(report.Plan.Kind!="ram")report.Checkpoint?.Invoke(stamp,null);
-                next=stamp+(saturation&&Graphics(phase)&&(governor!.Recheck||gpuLimits!.VerifyingRise) ? .25 : .75);
+                bool quickPoll=saturation&&Graphics(phase)&&(gpuLimits!.FastCheck||gpuLimits.QuickRiseCheck);
+                bool earlyPoll=saturation&&Graphics(phase)&&(governor!.Recheck||gpuLimits!.VerifyingRise||gpuLimits.Reconciling);
+                // Do not triple the sampling interval at the very moment
+                // the scheduler first grants full dispatch.
+                bool rapid=saturation&&gpuLimits!.ShortFlight&&Graphics(phase)&&!governor!.Ready;
+                next=publishGrant!=null ? sampleAt+GpuSensorWindow.PollPeriod
+                     : stamp+(quickPoll ? .09 : rapid ? .18 : earlyPoll ? .25 : .75);
                 last=current;
-                if(stamp>=Deadline) break;
+                if(stamp>=Deadline){
+                    if(publishGrant!=null&&sampleAt<Deadline)continue;
+                    break;
+                }
+            }
+            // The independent pump owns all work for the two-minute
+            // diagnostic. No adaptive duty, pacing or sleep budget here.
+            if(publishGrant!=null){
+                var beginPoll=Active;
+                measuredPhase=stage(beginPoll);
+                if(last.Phase!=measuredPhase)continue;
+                if(measuredPhase=="render")report.Results["dxMaxDuty"]=1;
+                try{rate=step(beginPoll);}
+                finally{Account(measuredPhase,beginPoll);}
+                continue;
             }
             // Slow batches can require several seconds of cooling. Wait in
             // short slices so temperature, power and memory are still polled.
@@ -226,6 +317,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             var upcoming=stage(begin);
             // A sensor read or checkpoint can itself cross the right
             // edge. Sample before draining or dispatching hot VRAM work.
+            if(dualPass!=null&&begin>=report.Plan.Seconds*.3)continue;
             if(continuous&&(NeedsFinalRead(upcoming)||(Graphics(upcoming)||saturation&&Graphics(last.Phase))&&last.Phase!=upcoming))continue;
             if(upcoming!=measuredPhase && waitCredit<0)waitCredit=0;
             measuredPhase=upcoming;
@@ -260,7 +352,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                     duty=governor!.Duty;
                     if(measuredPhase=="render"&&pulse!=null&&!governor.Cooling&&!governor.Ripple)
                         duty=Math.Max(duty,pulse.Budget(begin));
-                    renderDuty=last.GpuCooling?0:Math.Min(duty,GpuThermals.DutyCeiling(gpuLimits!.Margin(last),true));
+                    renderDuty=last.GpuCooling?0:gpuLimits!.FullQueueActive?duty:Math.Min(duty,GpuThermals.DutyCeiling(gpuLimits.Margin(last),true));
                     canOverlap=renderDuty>0&&governor.Overlap;
                     canDrawLoad=renderDuty>0&&governor.Extra;
                 }
@@ -270,7 +362,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 rate=step(begin);
                 double cost=Active-begin;
                 if(streaming){
-                    activity+=Math.Max(0,cost-(report.Results.GetValueOrDefault("dxSleepSec")-beforeSleep));
+                    if(publishGrant==null)activity+=Math.Max(0,cost-(report.Results.GetValueOrDefault("dxSleepSec")-beforeSleep));
                     continue;
                 }
                 activity+=cost;
@@ -290,14 +382,14 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                 Account(measuredPhase,begin);
             }
         }
-        report.Results["activeSec"]=Math.Round(activity,3);
+        if(publishGrant==null)report.Results["activeSec"]=Math.Round(activity,3);
     }
     public void Gpu(OpenCl gpu,Func<Sample> read,double limit,Func<int,double> render,Action<int>? setDraws=null,
             Action<bool>? pipeline=null,Func<bool>? drain=null,Func<uint,double>? benchmark=null,
-            Func<double,bool,int,bool,bool,RenderTick>? pump=null,Func<double,bool,bool,bool,bool>? warmup=null) {
+            Func<double,bool,int,bool,bool,RenderTick>? pump=null,Func<double,bool,bool,bool,bool>? warmup=null,Action<double>? dual=null) {
         // Preserve the methodology of a pre-upgrade checkpoint that already
         // has verified frames. Probes and paired cooling checks never use this path.
-        bool continuous=pump!=null && gpuLimits!=null && report.Plan.SelectedMode>1 &&
+        bool continuous=dual==null&&pump!=null && gpuLimits!=null && report.Plan.SelectedMode>1 &&
             !report.Plan.Combined&&!report.Plan.DxProbe &&
             (report.Results.GetValueOrDefault("dxFrames")==0||report.Results.GetValueOrDefault("dxContinuous")==1);
         if(continuous)report.Results["dxContinuous"]=1;
@@ -314,12 +406,20 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
         bool drained=!warming,drainingWarmup=false;
         double? renderStart=offset>=baseStart&&!warming?
             (timed?baseStart+GpuTiming.Warmup(report):offset-report.Results.GetValueOrDefault("renderWallSec")):null,renderEnd=null;
+        double time=0,renderTime=report.Results.GetValueOrDefault("dxActiveSec");
+        if(dual!=null)dualPass=start=>{
+            dual(start);
+            renderStart=start+GpuTiming.Warmup(report);
+            renderTime=report.Results["dxActiveSec"];
+            renderEnd=renderStart+report.Results["renderSec"];
+        };
         if(report.Resume!=null&&report.Resume.Values.GetValueOrDefault("vramBufferMiB")!=gpu.MiB)
             throw new Stop("Параметры задания не совпали. Изменился объём буфера VRAM.");
         string Phase(double t) {
             scene.Observe(t);
             if(t<schedule.Vram)return "vram";
-            if(t<baseStart)return "stress";
+            if(t<baseStart||dualPass!=null)return "stress";
+            if(dual!=null)return t<Deadline-schedule.Bench?"warmVram":"bench";
             if(warming){
                 double elapsed=t-baseStart;
                 report.Results["dxWarmupSec"]=Math.Min(GpuTiming.MaxWarmupSec,Math.Round(elapsed,2));
@@ -351,7 +451,6 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
             return t<Deadline-schedule.Bench?"warmVram":"bench";
         }
         int batches=1; bool preflight=true;
-        double time=0,renderTime=report.Results.GetValueOrDefault("dxActiveSec");
         long runs=report.Passes, dispatches=0, integers=(long)report.Results.GetValueOrDefault("integerRuns");
         if(report.Resume!=null)gpu.ResumeRounds(report.Resume.Values);
         uint? warmStart=null;
@@ -465,7 +564,7 @@ public sealed class Engine(Report report, Action<Sample> notify, Action checkPow
                     var drainAt=Stopwatch.GetTimestamp();
                     if(continuous){
                         if(!Poll(true).Empty)return null;
-                    }else if(drain?.Invoke()==true) {
+                    }else if(dual==null&&drain?.Invoke()==true) {
                         GpuLoadEvidence.RecordPair(report,schedule.Render,schedule.Render);
                         renderTime+=Stopwatch.GetElapsedTime(drainAt).TotalSeconds;
                         report.Results["dxActiveSec"]=Math.Round(renderTime,6);

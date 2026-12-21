@@ -135,7 +135,7 @@ internal sealed partial class Worker {
             var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:saturation);
             if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
             Identify();
-            var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
+            using var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
                 CrossCheck=limits.CoreReadings,
                 Dedicated=!shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
             };
@@ -339,14 +339,21 @@ internal sealed partial class Worker {
             GpuMemoryBudget.Observe(r,allocated.AvailableMiB,allocated.CommitMiB);
             r.Results["vramLimit"]=workload.MiB<budget.Size?6:budget.Reason;
             WarmSensors(comp);
-            bool allowPulses=(automatic||cycle&&!restoring||restoring&&r.Results.ContainsKey("dxPulseCount")) &&
+            bool dual=!saturation&&DualEvidence.Eligible(r);
+            bool allowPulses=!dual&&(automatic||cycle&&!restoring||restoring&&r.Results.ContainsKey("dxPulseCount")) &&
                 !shared && r.Plan.SelectedMode==2 && (idle.Hotspot==null||idle.MemoryC==null);
             if(allowPulses&&!saturation){
                 r.Results.TryAdd("dxPulseCount",0);
                 r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
             }
+            if(dual){
+                r.Field("Автоматическая нагрузка","DirectX 11 → OpenGL · непрерывная подача кадров. Фактическая загрузка измеряется отдельно.");
+                r.Results["dualApi"]=1;
+            }
             Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n,
-                enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark,dx.Pump,dx.Warmup);
+                enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark,dx.Pump,dx.Warmup,
+                dual?start=>DualGraphics(start,card,dx,limits,gpu,ml,shared,CheckSpace,
+                    pass=>new GpuThermals(pass,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,true)):null);
         } finally {comp.Close();}
     }
 }

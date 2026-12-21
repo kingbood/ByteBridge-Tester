@@ -104,3 +104,7 @@ body.flowOpen #saveWarning:not([hidden]){position:fixed;z-index:99;inset:auto 10
  #flowLegend b{min-width:0}
  #flowFrame :is(#dxLive,#nbLive){width:min(40vh,90vw);height:min(40vh,90vw)}
 }
+
+#flowMarks{position:absolute;inset:0;pointer-events:none}
+#flowMarks span{position:absolute;top:0;height:100%;border-left:1px dashed currentColor;padding:0.6em 0.35em;font-size:.92em;opacity:.86}
+#flowMarks .nearEnd{transform:translateX(-100%);border-left:0;border-right:1px dashed currentColor}

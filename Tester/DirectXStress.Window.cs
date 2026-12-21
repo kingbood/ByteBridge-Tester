@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace ByteBridge;
 
 internal sealed unsafe partial class DirectXStress {
-    internal readonly record struct Pair(uint Scene,int Slot,int Extra,long Submitted,double PriorActive=0);
+    internal readonly record struct Pair(uint Scene,int Slot,int Extra,long Submitted,double PriorActive=0,uint Pose=0);
 
     // One immediate context. Commands (including constants, clear and copy)
     // are ordered, but the CPU-owned readback surfaces must never be reused

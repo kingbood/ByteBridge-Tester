@@ -55,6 +55,7 @@ internal sealed partial class Worker(Report r) {
             line=parts[2];
         }
         if(JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()||((probe||pin!=null)&&plan.Kind is not ("gpu" or "ssd" or "hdd"))) return;
+        if(plan.DxOnly)return; // Only the in-process dual runner creates fixed windows.
         if(plan.Flow99&&(!automatic||scope!=null||online||cycle||resume))return;
         if(automatic&&(probe||pin!=null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
         if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||!Laptop.ValidProbe(plan,paired)))return;
@@ -64,6 +65,8 @@ internal sealed partial class Worker(Report r) {
         catch(Stop e) {Send(new{type="problem",reason=e.Message});return;}
         var report=new Report(plan);
         try {
+            using var awake=plan.Kind=="gpu"&&!probe?new GpuAwake():null;
+            awake?.Record(report);
             var w=new Worker(report){slot=scope,restoring=resume,online=online};
             if(plan.Kind!="mb") Power();
             w.Phase("detect");

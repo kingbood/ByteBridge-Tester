@@ -12,6 +12,14 @@ internal sealed partial class Worker {
     // never a verified frame or sensor check. No queue of stale bitmaps.
     byte[]? previewCopy;
     Task? encoding;
+    void FinishPreview(){
+        encoding?.GetAwaiter().GetResult();
+        encoding=null;
+        previewPng?.Dispose();
+        previewPng=null;
+        previewCopy=null;
+        previewLine=null;
+    }
     void Preview(byte[] pixels) {
         if(encoding is {IsCompleted:false})return;
         long now=Environment.TickCount64;

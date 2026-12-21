@@ -7,6 +7,10 @@ namespace ByteBridge;
 public static class GpuTiming {
     public const int MaxWarmupSec=60;
     public static int Maximum(Plan p)=>p.Seconds+(p.Kind=="gpu"&&!p.DxProbe&&!p.Combined?MaxWarmupSec:0);
+    // The supervisor spans both runs. Sensor freshness and device
+    // watchdogs remain per pass and are not extended by this limit.
+    public static int WorkerSeconds(Plan p)=>Maximum(p)*(p.FlowTenMinutes&&p.SingleApi==null?2:1)+300;
+    public static int WorkerMessageLimit(Plan p)=>p.FlowTenMinutes?(p.SingleApi==null?24_000_000:12_000_000):8_000_000;
     // Place the *first* render reading just before (or on) the scheduled
     // window. The final sensor read brackets its other end. This never
     // extends evidence past either actual observation.
@@ -15,8 +19,8 @@ public static class GpuTiming {
     // At millisecond precision a late first reading or an early last
     // reading must not round outward to a full, unobserved window.
     internal static double RenderStamp(Report report,double at){
-        long start=report.Plan.Seconds*300L+(long)Math.Round(Warmup(report)*1000);
-        long end=start+report.Plan.Seconds*500L;
+        long start=(report.Plan.DxOnly?0:report.Plan.Seconds*300L)+(long)Math.Round(Warmup(report)*1000);
+        long end=start+report.Plan.Seconds*(report.Plan.DxOnly?1000L:500L);
         double stamp=Math.Round(at,3);
         if(at>start/1000d&&stamp<=start/1000d)return (start+1)/1000d;
         if(at<end/1000d&&stamp>=end/1000d)return (end-1)/1000d;

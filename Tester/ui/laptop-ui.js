@@ -111,7 +111,7 @@
  const modeChanged=()=>sequence[resumeIndex]==='gpu'&&resumeAt>0&&resumeMode!==+$('nbMode').value
  const restClock=displayClock(t=>status('Охлаждение · '+clock(Math.max(0,restSeconds-t))))
  const stopClocks=()=>{stageClock.stop();restClock.stop()}
- const secondsFor=k=>conf.levels[k][+$('nbLevel').value-1]
+ const secondsFor=k=>conf.levels[k][+$('nbLevel').value-1]+(k==='gpu'&&+$('nbSize').value>=1920&&+$('nbMode').value>=2&&!(sequence[resumeIndex]==='gpu'&&resumeAt>=conf.levels.gpu[+$('nbLevel').value-1]*.3)?600:0)
  function plan(){
   const disk=$('nbDisk').value
   sequence=['mb',...disk==='both'?['ssd','hdd']:[disk],'cpu','ram','gpu']
@@ -220,8 +220,8 @@
   const best=enabled.at(-1)?.value||'1'
   $('nbMode').value=keep&&enabled.some(o=>+o.value===resumeMode)?String(resumeMode):best
   const selected=+$('nbMode').value
-  const summary=!ready?'Нагрузка недоступна.':selected===3?'Автоматический стресс-тест до 100%. При нагреве нагрузка снижается.':
-   'Автоматическая цель '+modeTargets[selected]+'. '+(keep?'Сохранены условия начатого теста.':selected===2?'При неполных данных о нагреве возможны короткие выходы к 100% после проверки стабильности.':'Для большей нагрузки не хватает показаний датчиков.')
+  if(!running)plan()
+  const summary=!ready?'Нагрузка недоступна.':selected>=2?'DirectX 11 → OpenGL (+10 мин) · до 100% нагрузки. Остановка ядра до 100 °C с учётом датчиков и ограничений устройства. Проверьте охлаждение.':'Ограниченная проверка без OpenGL.'
   const details=ready?[]:[...groups.keys()]
   const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Пик при опросе · CPU '+m.peakCpu.toLocaleString('ru-RU')+' °C'+(m.peakGpu?' · GPU '+m.peakGpu.toLocaleString('ru-RU')+' °C':'')+'. ':''
   $('nbModeHint').title=cpu?m.cpuSource:''
@@ -537,7 +537,7 @@
    case 'laptopStep':
     status('');$('nbPick').replaceChildren()
     hideFrame()
-    stopClocks();i=m.index;warmup=warmupSeconds(m.dxWarmupSec);preparing=false
+    stopClocks();i=m.index;warmup=warmupSeconds(m.counters?.profileWarmup??m.dxWarmupSec);preparing=false
     $('nbSteps').children[i].classList.add('live')
     setText('nbPhase','Измерение показателей');setText('nbStage',names[sequence[i]])
     setText('nbElapsed','0:00');setText('nbTemp','—')
@@ -547,12 +547,15 @@
     m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();stageClock.start();send('choose',{index})};$('nbPick').append(b)});break
    case 'laptopTick':if(running)stageClock.sync(m.sec);break
    case 'laptopSample':
+    if(m.sample.phase==='handoff')m.sample={...m.sample,phase:'gpuWarmup'}
     preparing=m.sample.phase==='gpuWarmup'
-    warmup=warmupSeconds(m.dxWarmupSec)
-    if(preparing)setText('nbPhase','Прогрев 3D · вне зачёта')
+    warmup=warmupSeconds(m.counters?.profileWarmup??m.dxWarmupSec)
+    if(m.counters?.handoff)setText('nbPhase','Переход к OpenGL')
+    else if(m.counters?.glRunning)setText('nbPhase',preparing?'OpenGL · проверка стабильности':m.sample.phase==='afterGl'?'Подготовка к VRAM':'OpenGL · сверка кадров')
+    else if(preparing)setText('nbPhase','Прогрев 3D · вне зачёта')
     else if(m.sample.phase==='render')setText('nbPhase',Number.isFinite(m.sceneFps)?'DirectX 11 · '+Math.round(m.sceneFps)+' FPS':'DirectX 11 · сверка кадров')
     else {hideFrame();setText('nbPhase','Измерение показателей')}
-    if(running)stageClock.sync(m.sample.sec)
+    if(running)stageClock.sync(m.sample.sec+(m.counters?.glExtensionSec||0))
     if(running&&sequence[i]==='gpu')FlowHUD.sample($('nbLive'),m.sample,m.counters||{sceneFps:m.sceneFps},+$('nbSize').value,graphicsName)
     setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');break
    case 'laptopStage':

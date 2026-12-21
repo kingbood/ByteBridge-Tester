@@ -43,7 +43,19 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     [System.Text.Json.Serialization.JsonIgnore] public int SelectedMode=>GpuMode==0?1:GpuMode;
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Flow99 {get;init;}
+    // Unmarked 600 s reports predate the fixed queue and use Flight.
+    // Keep their rendering, thermal policy and evidence semantics distinct.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FlowTenMinutes {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public bool FixedFlow=>DxOnly&&(Seconds==120||FlowTenMinutes);
+    // Omit on the original dual pass and all non-beta plans.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SingleApi {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public bool DxOnly=>Flow99&&Kind=="gpu"&&Level==1&&Seconds is 120 or 600 or 900 or 1350 or 2700;
     public bool Valid() {
+        if(FlowTenMinutes&&(!DxOnly||Seconds<600))return false;
+        if(SingleApi!=null&&(!FixedFlow||SingleApi is not ("DirectX 11" or "OpenGL")))return false;
+        if(DxOnly)return !Combined&&!Write&&!Extended&&!Scenario&&!DxProbe&&!LocalSensors&&CpuProfile==null&&CpuThreads==0&&GpuMode is >=1 and <=3&&SelectableRenderWidths.Contains(RenderWidth);
         if(Flow99&&(Kind!="gpu"||Level!=1||Seconds!=1200))return false;
         if(Combined)return false;
         if(Level!=0){
@@ -89,14 +101,43 @@ public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspo
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool GpuCooling=false) {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CoreChannels? CoreSources {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FanSample? Fans {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ThrottleFlags? Flags {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GpuDispatch? Dispatch {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GpuTelemetryGap {get;init;}
 }
-public record CoreChannels(double? Lhm,double? Nvml,double? Wddm);
+public record GpuDispatch(double Duty,bool Overlap,string Reason);
+public record CoreChannels(double? Lhm,double? Nvml,double? Wddm){
+    public double? PrimaryC {get;init;}
+    public CoreChannels? BeforeRetry {get;init;}
+    public double? RetryMs {get;init;}
+    // End-to-end API timings, not the age of the driver's internal reading.
+    public double? LhmMs {get;init;}
+    public double? NvmlMs {get;init;}
+    public double? ReadGapMs {get;init;}
+}
 public class Report(Plan plan) {
+    // Revalidate after blocking driver calls, immediately before submitting a batch.
+    [System.Text.Json.Serialization.JsonIgnore] public bool SingleDraw {get;internal set;}
+    [System.Text.Json.Serialization.JsonIgnore] public Func<bool>? CanSubmitGraphics {get;internal set;}
     [System.Text.Json.Serialization.JsonIgnore] public TestProgress? Resume {get;set;}
     [System.Text.Json.Serialization.JsonIgnore] public Action<double,DiskReadProfile?>? Checkpoint {get;set;}
     public const string CurrentVersion="0.8.0";
     public string Version {get;}=CurrentVersion;
     public Plan Plan {get;private set;}=plan;
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GpuTrace? GpuTelemetry {get;private set;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public GpuTrace? GlTelemetry {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<Sample>? GlSamples {get;set;}
+    public void CaptureDirectX(GpuTrace? trace)=>GpuTelemetry=trace;
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? GraphicsApi {get;set;}
     public void SelectGpuLoad(int mode) {
         if(Plan.Kind!="gpu" || Plan.DxProbe || Plan.Scenario || Plan.Combined || Resume!=null ||
            Samples.Count!=0 || mode is <1 or >3)throw new InvalidOperationException();
@@ -140,18 +181,18 @@ public class Report(Plan plan) {
             if(!Samples.Any(s=>s.Mhz.HasValue)) Miss("Частота ядра");
             if(!Samples.Any(s=>s.Load.HasValue)) Miss("Загрузка");
             if(!Samples.Any(s=>s.Watts.HasValue)) Miss("Энергопотребление");
-            if(!Samples.Any(s=>s.Phase=="bench")) Miss("Бенчмарк");
+            if(!Plan.DxOnly&&!Samples.Any(s=>s.Phase=="bench")) Miss("Бенчмарк");
             if(Plan.Kind=="gpu") {
                 GraphicsInfo.MemoryCoverage(this);
                 if(!Samples.Any(s=>s.Hotspot.HasValue)) Miss("Hotspot");
                 if(!Samples.Any(s=>s.Rpm.HasValue)) Miss("Обороты вентиляторов");
                 if(!Samples.Any(s=>s.MemoryC.HasValue)) Miss("Температура видеопамяти");
                 if(!Samples.Any(s=>s.MemoryMhz.HasValue)) Miss("Частота видеопамяти");
-                if(Results.GetValueOrDefault("vramInitialRounds")<12) Miss("Сверка двенадцати шаблонов VRAM");
-                if(Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
-                if(Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
+                if(!Plan.DxOnly&&Results.GetValueOrDefault("vramInitialRounds")<12) Miss("Сверка двенадцати шаблонов VRAM");
+                if(!Plan.DxOnly&&Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
+                if(!Plan.DxOnly&&Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
                 if(Results.GetValueOrDefault("dxFrames")<(Plan.DxProbe?3:60)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0)
-                    Miss("Графическая нагрузка Direct3D 11 со сверкой кадров");
+                    Miss("Графическая нагрузка "+(GraphicsApi??"Direct3D 11")+" со сверкой кадров");
                 Miss("3DMark Time Spy и графические артефакты в играх");
                 Miss("Часы работы и процент деградации GPU");
             }
@@ -160,7 +201,7 @@ public class Report(Plan plan) {
         if(Plan.Kind=="ram" && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
         if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
         if(state=="completed" && Errors==0 && Plan.Kind=="gpu" && !Plan.DxProbe && !Plan.Combined && Plan.Valid()) {
-            string? missing=!GpuTiming.Complete(this)?"Не подтверждена полная длительность проверки после прогрева.":
+            string? missing=Results.ContainsKey("dualApi")&&!DualEvidence.Complete(Results)?"Не подтверждена длительная нагрузка обоих движков или сверка кадров.":!GpuTiming.Complete(this)?"Не подтверждена полная длительность проверки после прогрева.":
                 Results.ContainsKey("gpuProof")?GraphicsBenchmark.Missing(this):null;
             if(missing!=null){
                 state="incomplete";
@@ -190,6 +231,7 @@ public class Report(Plan plan) {
             if(UnitHash!=null) DeviceId=Wire.Hash(key+"|"+UnitHash);
             Configuration=Wire.Hash(key+"|"+Wire.Json(Facts.Where(x=>!BoardSensorReport.IsReading(x.Key)&&!GraphicsInfo.IsSource(x.Key)).OrderBy(x=>x.Key,StringComparer.Ordinal)));
         }
+        if(Plan.FlowTenMinutes&&Plan.Valid())GpuTelemetry=GpuTrace.Build(this);
         Snapshot=Wire.Hash(Wire.Json(new{State,Started,Finished,Samples,Results,Errors,Passes}));
     }
 }

@@ -8,7 +8,22 @@ namespace ByteBridge;
 // most one further pair in flight. The engine owns pacing and limits. The
 // supervisor still enforces a deadline if a native driver call never returns.
 internal sealed unsafe partial class DirectXStress : IDisposable {
-    readonly Report report;
+    Report report;
+    // Called after identification and preflight, before any work is queued.
+    // The device owner remains on the same thread for the entire pass.
+    internal void UseRenderReport(Report target){
+        if(streamStarted||target.Plan.Width!=Width||!target.Plan.DxOnly)
+            throw new InvalidOperationException();
+        bool prepare=target.Plan.FixedFlow&&!Ring;
+        report=target;
+        if(prepare)PrepareMaterial();
+    }
+    internal void ResumeBenchmark(Report parent){
+        if(!StreamEmpty)throw new Stop("Не завершилась сверка кадров DirectX.");
+        EndStream();
+        BindSurface(false);
+        report=parent;
+    }
     readonly List<nint> resources=[];
     nint device,ctx,target,color,depth,constants;
     readonly nint[] first=new nint[2],second=new nint[2];
@@ -40,7 +55,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         previous=frame; window=now;
     }
 
-    public DirectXStress(Report report,uint vendor,int? bus,string? pci,long? luid=null) {
+    public DirectXStress(Report report,uint vendor,int? bus,string? pci,long? luid=null,bool telemetryOnly=false) {
         this.report=report;
         Width=report.Plan.Width;Height=report.Plan.Height;
         try {
@@ -52,6 +67,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
                 device=d; ctx=c;
                 Check(hr,"Создание устройства FL 11.0");
             } finally { Release(adapter); }
+            if(telemetryOnly)return;
             Prepare();
             report.Field("Direct3D",$"11 · FL 11.0 · 3D-тор · {Width} × {Height} · двойной рендер вне экрана");
             report.Field("Версия тестера",typeof(DirectXStress).Assembly.GetName().Version?.ToString(3));
@@ -85,6 +101,32 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             }
         }
     }
+    // Average only verified colours. The central square uses the entire
+    // target height so the projected outer fibres do not hit the old crop.
+    internal static void ExtractRing(byte* src,uint pitch,byte[] buffer,int width,int height) {
+        int size=buffer.Length==640*640*4?640:320;
+        if(width<height||height<1||pitch<width*4||buffer.Length!=size*size*4)throw new ArgumentException();
+        int taps=Math.Clamp((int)Math.Round((double)height/size),1,3);
+        Span<int> index=stackalloc int[size*taps];
+        for(int i=0;i<index.Length;i++)index[i]=(2*i+1)*height/(2*index.Length);
+        int start=(width-height)/2;
+        fixed(byte* bytes=buffer){
+            uint* dest=(uint*)bytes;
+            for(int y=0;y<size;y++)for(int x=0;x<size;x++){
+                uint count=0,r=0,g=0,b=0;
+                for(int j=0;j<taps;j++){
+                    uint* row=(uint*)(src+index[y*taps+j]*pitch)+start;
+                    for(int i=0;i<taps;i++){
+                        uint c=row[index[x*taps+i]];
+                        if((c&0x80000000u)==0)continue;
+                        count++;r+=c&255;g+=(c>>8)&255;b+=(c>>16)&255;
+                    }
+                }
+                *dest++=count==0?0:((count*255/(uint)(taps*taps))<<24)|((r/count)<<16)|((g/count)<<8)|(b/count);
+            }
+        }
+    }
+
     public double Step(int iterations){
         if(queue==null){
             frame=previous=checked((uint)report.Results.GetValueOrDefault("dxFrames"));
@@ -129,12 +171,31 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         !r.Plan.DxProbe&&!r.Plan.Combined&&
         (r.Resume==null||r.Resume.Values.GetValueOrDefault("dxFlowVersion")==1||
          r.Resume.Values.GetValueOrDefault("dxFrames")==0&&r.Resume.Values.GetValueOrDefault("dxWarmupSec")==0);
+    bool Ring=>report.Plan.FixedFlow;
+    void PrepareMaterial(){
+            string material=Ring?RingScene.Source:FlowScene;
+            flowVs=Shader("VS","vs_5_0",12,material);
+            flowPs=Shader("PS","ps_5_0",15,material);
+            if(Ring){
+                var seeds=RingScene.Seeds();
+                nint table=0;
+                BufferDesc fibers=new(){ByteWidth=(uint)seeds.Length*4,BindFlags=4};
+                Check(((delegate* unmanaged[Stdcall]<nint,BufferDesc*,nint,nint*,int>)Slot(device,3))
+                    (device,&fibers,0,&table),"Параметры нитей Flow");
+                Keep(table);
+                fixed(float* ptr=seeds)
+                    ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
+                        (ctx,table,0,0,ptr,0,0);
+                ((delegate* unmanaged[Stdcall]<nint,uint,uint,nint*,void>)Slot(ctx,7))(ctx,1,1,&table);
+            }
+    }
     void BindSurface(bool flow){
         ((delegate* unmanaged[Stdcall]<nint,nint,nint,uint,void>)Slot(ctx,11))(ctx,flow?flowVs:referenceVs,0,0);
         ((delegate* unmanaged[Stdcall]<nint,nint,nint,uint,void>)Slot(ctx,9))(ctx,flow?flowPs:referencePs,0,0);
+        ((delegate* unmanaged[Stdcall]<nint,uint,void>)Slot(ctx,24))(ctx,flow&&Ring?5u:4u);
         flowBound=flow;
     }
-    void SetScene(uint scene,int iterations,bool reference=false) {
+    uint SetScene(uint scene,int iterations,bool reference=false) {
         if(iterations is <96 or >576)throw new ArgumentOutOfRangeException(nameof(iterations));
         ObjectDisposedException.ThrowIf(ctx==0,this);
         bool flow=!reference&&UseFlow(report);
@@ -142,7 +203,8 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             BindSurface(flow);
             if(flow){
                 report.Results["dxFlowVersion"]=1;
-                report.Field("Direct3D · стресс-тест","ByteBridge Flow 1 · металлические нити и частицы");
+                report.Field("Direct3D · стресс-тест",Ring?"ByteBridge Flow · 730 нитей":report.Plan.DxOnly?"ByteBridge Flow · полёт в пространстве":"ByteBridge Flow 1 · металлические нити и частицы");
+                if(report.Plan.DxOnly)report.Results["dxFlightVersion"]=Ring?2:1;
             }
         }
         uint* values=stackalloc uint[4]{scene,(uint)iterations,0,0};
@@ -150,11 +212,15 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         // Capture once, so both renders receive bit-identical constants.
         if(flow){
             if(!animationClock.IsRunning)animationClock.Start();
-            values[2]=BitConverter.SingleToUInt32Bits((float)(animationClock.Elapsed.TotalSeconds%8*(Math.Tau/8)));
+            double now=animationClock.Elapsed.TotalSeconds;
+            float phase=(float)(now%8*(Math.Tau/8));
+            if(report.Plan.DxOnly)values[3]=Ring?RingScene.Pose(phase):FlightPose(now);
+            values[2]=BitConverter.SingleToUInt32Bits(phase);
         }
         // UpdateSubresource: one 16-byte constant buffer, identical for both renders.
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,nint,void*,uint,uint,void>)Slot(ctx,48))
             (ctx,constants,0,0,values,0,0);
+        return values[3];
     }
     Pair SubmitReference(uint scene,int iterations) {
         ObjectDisposedException.ThrowIf(ctx==0,this);
@@ -164,7 +230,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     Pair Submit(uint scene,int slot,int iterations,int extra)=>SubmitPair(scene,slot,iterations,extra,false);
     Pair SubmitPair(uint scene,int slot,int iterations,int extra,bool reference) {
         long start=Stopwatch.GetTimestamp();
-        SetScene(scene,iterations,reference);
+        uint pose=SetScene(scene,iterations,reference);
         // Keep the command stream busy between CPU checks. Every bounded
         // batch ends with two independent copies and full pixel verification.
         for(int i=0;i<extra;i++)Render(0);
@@ -172,7 +238,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         Render(second[slot]);
         ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx); // Flush
 
-        return new Pair(scene,slot,extra,start);
+        return new Pair(scene,slot,extra,start,Pose:pose);
     }
     void Retire(Pair pair) {
         Verify(pair,false);
@@ -203,7 +269,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             var b=Read(bTex,pair,benchmark);
             try {
                 long inspectStart=Stopwatch.GetTimestamp();
-                check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch,Width,Height);
+                check=Inspect(scene,a.Data,a.RowPitch,b.Data,b.RowPitch,Width,Height,pair.Pose);
                 if(!benchmark&&!preheating) {
                     cpuCheck+=Stopwatch.GetElapsedTime(inspectStart).TotalSeconds;
                     report.Results["dxCpuCheckSec"]=Math.Round(cpuCheck,6);
@@ -238,7 +304,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         float* clear=stackalloc float[4]{0,0,0,0};
         ((delegate* unmanaged[Stdcall]<nint,nint,float*,void>)Slot(ctx,50))(ctx,color,clear);
         ((delegate* unmanaged[Stdcall]<nint,nint,uint,float,byte,void>)Slot(ctx,53))(ctx,depth,1,1,0);
-        ((delegate* unmanaged[Stdcall]<nint,uint,uint,void>)Slot(ctx,13))(ctx,flowBound?FlowVertices:Vertices,0); // Draw
+        ((delegate* unmanaged[Stdcall]<nint,uint,uint,void>)Slot(ctx,13))(ctx,flowBound?(Ring?RingScene.Vertices:FlowVertices):Vertices,0); // Draw
         if(staging!=0)((delegate* unmanaged[Stdcall]<nint,nint,nint,void>)Slot(ctx,47))(ctx,staging,target); // CopyResource
     }
 
@@ -291,8 +357,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         referenceVs=Shader("VS","vs_5_0",12,Scene);
         referencePs=Shader("PS","ps_5_0",15,Scene);
         if(!report.Plan.DxProbe&&!report.Plan.Combined){
-            flowVs=Shader("VS","vs_5_0",12,FlowScene);
-            flowPs=Shader("PS","ps_5_0",15,FlowScene);
+            PrepareMaterial();
         }
         BindSurface(false);
         ((delegate* unmanaged[Stdcall]<nint,uint,void>)Slot(ctx,24))(ctx,4); // TRIANGLELIST
@@ -372,6 +437,12 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         if(ctx!=0) ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,110))(ctx); // ClearState
         for(int i=resources.Count-1;i>=0;i--) Release(resources[i]);
         resources.Clear();
+        // D3D11 defers destruction. Flush after removing bindings and
+        // releasing the views, before the next API measures free memory.
+        if(ctx!=0&&Ring&&StreamEmpty)
+            ((delegate* unmanaged[Stdcall]<nint,void>)Slot(ctx,111))(ctx);
+        preview=null;
+        Present=null;
         Release(ctx); ctx=0;
         Release(device); device=0;
         Release(adapter3); adapter3=0;

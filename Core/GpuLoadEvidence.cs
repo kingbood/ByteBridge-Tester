@@ -1,6 +1,6 @@
 namespace ByteBridge;
 
-// Duration evidence for the scheduled DirectX phase. Keep the existing
+// Duration evidence for the scheduled 3D phase. Keep the existing
 // sample mean (dxLoad) separate. Neither an isolated peak nor the requested
 // profile says how long the card actually stayed busy.
 public static class GpuLoadEvidence {
@@ -74,19 +74,27 @@ public static class GpuLoadEvidence {
         }
     }
 
+    // Flow99 remains the wire identifier. Only the fixed-queue beta uses
+    // a 95% profile. Keep the independent 99% evidence for comparisons.
+    public static int SaturationTarget(Plan plan)=>plan.FixedFlow?95:99;
     public static void Summarize(Report report) => Measure(report);
     public static bool ProfileReached(Report report) => Measure(report);
     static bool Measure(Report report) {
         var plan=report.Plan;
         if(plan.Kind!="gpu"||plan.DxProbe||plan.Combined||!plan.Valid())return false;
-        MinuteLoads(report);
+        if(!plan.DxOnly)MinuteLoads(report);
         var (low,high)=plan.SelectedMode switch {
             1=>(40,60), 2=>(70,85), 3=>(90,report.Results.GetValueOrDefault("dxAdaptive")==1?100:95),
             _=>throw new InvalidOperationException("Неизвестный режим GPU.")
         };
         var values=report.Results;
         bool saturation=values.GetValueOrDefault("dxFlow99")==1;
-        if(saturation)(low,high)=(99,100);
+        int minimum=SaturationTarget(plan);
+        bool shortBeta=minimum==95;
+        if(saturation)(low,high)=(minimum,100);
+        if(shortBeta)values["dxTargetMin"]=minimum;
+        values.Remove("dx95Sec");
+        values.Remove("dx95LongestSec");
         values.Remove("dxProfileSec");
         values.Remove("dxProfileLongestSec");
         values.Remove("dxObservedSec");
@@ -105,10 +113,11 @@ public static class GpuLoadEvidence {
         double previousLoad=0;
         var warmup=GpuTiming.Warmup(report);
         bool timed=values.TryGetValue("dxWarmupSec",out var offset);
-        // Legacy reports may have an unanchored render window. Flow 99
-        // must never use that fallback to count an arbitrary 600 seconds.
+        // A beta report must never use the legacy unanchored window or
+        // fall back to a normal load profile if preflight did not finish.
+        if(shortBeta&&!saturation)return false;
         if(saturation&&(!timed||!GpuTiming.ValidWarmup(offset)||plan.SelectedMode is not (2 or 3)))return false;
-        long begin=plan.Seconds*300L+(long)Math.Round(warmup*1000),end=begin+plan.Seconds*500L;
+        long begin=(plan.DxOnly?0:plan.Seconds*300L)+(long)Math.Round(warmup*1000),end=begin+plan.Seconds*(plan.DxOnly?1000L:500L);
         foreach(var sample in report.Samples) {
             // Samples use millisecond timestamps. Subtract integer ticks so
             // that a gap of precisely two seconds is handled consistently.
@@ -119,7 +128,7 @@ public static class GpuLoadEvidence {
             long now=(long)Math.Round(sample.Sec*1000,MidpointRounding.AwayFromZero);
             bool rewind=now<latest;
             latest=Math.Max(latest,now);
-            if(rewind||sample.GpuCooling||sample.Phase!="render"||sample.Load is not (>=0 and <=100)) {
+            if(rewind||sample.GpuCooling||sample.GpuTelemetryGap||sample.Phase!="render"||sample.Load is not (>=0 and <=100)) {
                 previous=-1;streak=run=maxLoadRun=0;
                 continue;
             }
@@ -163,14 +172,20 @@ public static class GpuLoadEvidence {
         }
         values["dxProfileSec"]=Seconds(adaptive);
         values["dxProfileLongestSec"]=Seconds(best);
+        if(shortBeta){
+            // The profile counters already use both endpoints, the exact
+            // render window and all gap/hold exclusions at this threshold.
+            values["dx95Sec"]=Seconds(adaptive);
+            values["dx95LongestSec"]=Seconds(best);
+        }
         values["dxObservedSec"]=Seconds(observed);
         values["dxHighSec"]=Seconds(busy);
         values["dx99Sec"]=Seconds(maxLoadTime);
         values["dx99LongestSec"]=Seconds(maxLoadBest);
         values["dxTargetSec"]=Seconds(target);
         values["dxLongestHighSec"]=Seconds(longest);
-        long duration=RenderControl.Schedule(plan.Seconds).Render*1000L;
-        if(saturation)return maxLoadBest==duration&&observed==duration;
+        long duration=end-begin;
+        if(saturation)return best==duration&&observed==duration;
         return observed>=duration*.9 && observed<=duration+2000 &&
             adaptive>=duration*.8 && best>=60000;
     }
