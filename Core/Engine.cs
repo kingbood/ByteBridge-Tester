@@ -37,6 +37,10 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         double previousPulses=report.Results.GetValueOrDefault("dxPulseCount");
         var pacing=new RenderPacing();
         double paceSeconds=report.Results.GetValueOrDefault("dxPacingSec");
+        // Both memory passes already return to this watchdog after at most
+        // one bounded sweep. Never pace these dispatches with a duty timer.
+        bool DirectMemory(string phase)=>report.Plan.Kind=="gpu" && !gentle &&
+            !report.Plan.Combined && !report.Plan.DxProbe && phase is "vram" or "warmVram";
         var adaptive=report.Plan.Kind=="cpu" || control!=null ? new AdaptiveDuty(control!=null):null;
         if(control!=null && report.Plan.SelectedMode==3)report.Results["dxAdaptive"]=1;
         report.Samples.Add(last); notify(last); checkPower();
@@ -191,7 +195,13 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     var margin=gpuLimits?.Margin(current)??Math.Min(limit-current.Temp!.Value,
                         Math.Min(92-(current.Hotspot??0),88-(current.MemoryC??0)));
                     adaptive.Observe(sec-offset,margin,phase=="render",warmMemory:phase=="warmVram");
-                    report.Results["thermalBackoff"]=adaptive.Cooling?1:0;
+                    // Keep the temperature history for subsequent compute and
+                    // benchmark work. It does not gate memory dispatch.
+                    report.Results["thermalBackoff"]=!DirectMemory(phase)&&adaptive.Cooling?1:0;
+                    if(DirectMemory(phase)){
+                        waitCredit=0;
+                        if(phase=="warmVram")report.Results.TryAdd("warmVramWaitSec",0);
+                    }
                 }
                 if(continuous&&Graphics(phase)){
                     // Log ordinary power capping separately. Hardware
@@ -368,6 +378,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     continue;
                 }
                 activity+=cost;
+                if(DirectMemory(measuredPhase)){waitCredit=0;continue;}
                 // CPU verification may overlap GPU work; never subtract it from the duty budget.
                 waitCredit+=Math.Max(gentle?.020:0,Math.Max(cost,.0001)*(1/duty-1));
                 if(measuredPhase=="render" && control!=null) {
