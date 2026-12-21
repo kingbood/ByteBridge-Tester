@@ -151,7 +151,7 @@ function viewer(canvas){
  canvas.onlostpointercapture=()=>drag=null
  canvas.onpointermove=e=>{if(drag){angle="orbit";yaw+=(e.clientX-drag.clientX)*.013;pitch=Math.max(-1.5,Math.min(1.5,pitch+(e.clientY-drag.clientY)*.012));drag=e;draw()}}
  new ResizeObserver(draw).observe(canvas)
- const select=p=>{angle='front';yaw=-.48;pitch=.38;camera.zoom=1;clear();if(p){const model=build(p)
+ const select=p=>{select.warning.clear();angle='front';yaw=-.48;pitch=.38;camera.zoom=1;clear();if(p){const model=build(p)
   item=new T.Group()
   model.position.copy(new T.Box3().setFromObject(model,true).getCenter(new T.Vector3())).negate()
   item.add(model);scene.add(item)

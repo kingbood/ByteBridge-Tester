@@ -51,6 +51,63 @@ function letters(){
  return points
 }
 
+// The same front cuts through the visible metal and releases surface samples.
+// Evaluate in viewport coordinates so rotors, labels and housing share the cut.
+const fracture=`
+ float grain(vec2 cell){
+  vec3 p=fract(vec3(cell.xyx)*vec3(.1031,.1030,.0973));
+  p+=dot(p,p.yzx+33.33);
+  return fract((p.x+p.y)*p.z);
+ }
+ float detachAt(vec2 xy){
+  vec2 p=floor(xy*vec2(180.,106.));
+  float fleck=grain(p)-.5;
+  float chip=grain(floor(p*.33))-.5;
+  float wave=.12*sin(xy.y*9.+xy.x*4.)+.06*sin(xy.y*19.-xy.x*12.);
+  return clamp(1.86-1.83*xy.x+.24*xy.y+wave+.44*fleck+.28*chip,.06,3.98);
+ }
+`
+
+// Scope the effect to this rig. The original materials and label textures
+// may also be used by other previews, and must survive cancellation.
+function erode(root,uniforms){
+ const saved=new Map(),copies=new Map()
+ function restore(){
+  for(const [mesh,material] of saved)mesh.material=material
+  for(const copy of copies.values())copy.dispose()
+ }
+ function cut(material){
+  if(copies.has(material))return copies.get(material)
+  const copy=material.clone()
+  copies.set(material,copy)
+  copy.onBeforeCompile=shader=>{
+   shader.uniforms.bbTime=uniforms.clock
+   shader.uniforms.bbDay=uniforms.light
+   shader.uniforms.bbSize=uniforms.size
+   const body=shader.fragmentShader
+   shader.fragmentShader=`
+    uniform float bbTime,bbDay;
+    uniform vec2 bbSize;
+    ${fracture}
+    ${body.slice(0,body.lastIndexOf('}'))}
+    float ahead=detachAt(gl_FragCoord.xy/bbSize*2.-1.)-bbTime;
+    if(ahead<0.)discard;
+    vec3 spark=mix(vec3(.44,.8,1.),vec3(.95,.55,.16),bbDay);
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,spark,1.-smoothstep(0.,.14,ahead));
+   }`
+  }
+  return copy
+ }
+ try{
+  root.traverseVisible(mesh=>{
+   if(!mesh.isMesh)return
+   saved.set(mesh,mesh.material)
+   mesh.material=Array.isArray(mesh.material)?mesh.material.map(cut):cut(mesh.material)
+  })
+ }catch(e){restore();throw e}
+ return restore
+}
+
 function cloud(root,camera){
  let seed=762
  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -65,29 +122,44 @@ function cloud(root,camera){
  }
  geo.setAttribute('target',new T.BufferAttribute(target,3))
  const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,
-  uniforms:{clock:{value:0},light:{value:0},density:{value:1},box:{value:new T.Vector4()}},
+  uniforms:{size:{value:new T.Vector2()},clock:{value:0},light:{value:0},density:{value:1},box:{value:new T.Vector4()}},
   vertexShader:`
    attribute vec3 target;
    uniform float clock,light,density;
    uniform vec4 box;
    varying vec3 tint; varying float alpha;
+   ${fracture}
    void main(){
     float s=target.z, a=6.283185*fract(171.2*s);
-    float t=smoothstep(.22,3.8,clock-s*.85);
+    float when=detachAt(position.xy);
+    float age=clock-when;
+    if(age<0.){
+     gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;
+    }
+    float t=clamp(age/(4.8-.74*when+1.1*s),0.,1.);
+    float settle=smoothstep(.22,1.,t);
     float burst=sin(3.141593*t);
-    float depth=position.z + .55*burst*sin(27.*s);
+    float depth=mix(position.z,1.,settle);
     vec2 destination=box.xy+target.xy*box.zw;
-    vec2 p=mix(position.xy,destination,t);
-    p+=burst*vec2(cos(a+t*3.1),sin(a+t*3.1))*(.13+.47*s);
-    p+=.002*t*vec2(cos(clock+65.*s),sin(clock+42.*s));
-    gl_Position=vec4(p/max(.35,mix(depth,1.,1.-burst)),0.,1.);
+    vec2 p=mix(position.xy,destination,settle);
+    // Initial momentum carries chips away from the fracture. They roll
+    // through the dust stream in depth before settling into the type.
+    float swirl=a+3.4*t;
+    vec2 wind=vec2(.16-.31*position.x,.065+.19*sin(position.x*5.+t*4.));
+    p+=burst*(wind+vec2(.56*cos(swirl),sin(swirl))*(.11+.37*s));
+    p*=depth/max(.35,depth-burst*.19*sin(27.*s));
+    // Round the flight path back into the viewport, away from the countdown.
+    p.x-=burst*.22*smoothstep(.72,1.22,p.x);
+    p.y+=burst*.19*(1.-smoothstep(-.77,-.32,p.y))*smoothstep(-.08,.32,p.x);
+    p+=.002*settle*vec2(cos(clock+65.*s),sin(clock+42.*s));
+    gl_Position=vec4(p,0.,1.);
     float pulse=.5+.5*sin(clock*1.6+s*187.);
     vec3 moon=mix(vec3(.40,.69,1.),vec3(.95,.98,1.),pulse);
     vec3 ink=mix(vec3(.04,.052,.075),vec3(.31,.325,.35),pulse);
     vec3 bronze=mix(vec3(.52,.265,.045),vec3(.8,.45,.12),pulse);
     tint=mix(moon,mix(ink,bronze,step(.86,fract(s*337.))),light);
-    alpha=mix(.42+.24*pulse,.95,t);
-    gl_PointSize=clamp((3.0+1.2*pulse+2.2*burst)*density,2.,9.);
+    alpha=mix(.52+.28*pulse,.95,settle)+.27*(1.-smoothstep(0.,.22,age));
+    gl_PointSize=clamp((3.0+1.2*pulse+burst*1.6+4.*s*(1.-smoothstep(0.,.8,age)))*density,2.,9.);
    }`,
   fragmentShader:`
    varying vec3 tint; varying float alpha;
@@ -105,7 +177,7 @@ function cloud(root,camera){
 // stress renderer or delays the handoff to the first real preview frame.
 export function noiseWarning(canvas,renderer,world,camera,model,redraw){
  const host=canvas.closest('.scene')
- let overlay,particles,root,start,frame,remaining,previous=0,timer
+ let overlay,particles,root,restore,start,frame,remaining,previous=0,timer
  function clear(){
   clearTimeout(timer)
   if(!overlay)return
@@ -116,6 +188,7 @@ export function noiseWarning(canvas,renderer,world,camera,model,redraw){
    particles.geometry.dispose();particles.material.dispose()
    particles=null
   }
+  restore?.();restore=null
   if(root)root.visible=true
   root=null;redraw()
  }
@@ -132,6 +205,8 @@ export function noiseWarning(canvas,renderer,world,camera,model,redraw){
   const width=overlay.clientWidth
   u.box.value.set(1-width/w,0,Math.min(width*.91,h*.86)/w,Math.min(width*.91,h*.86)/h)
   u.density.value=canvas.width/w
+  u.size.value.set(canvas.width,canvas.height)
+  root.visible=u.clock.value<4
   renderer.render(world,camera)
  }
  function update(seconds,still=false){
@@ -147,10 +222,13 @@ export function noiseWarning(canvas,renderer,world,camera,model,redraw){
    if(root&&renderer&&!still){
     try{
      particles=cloud(root,camera)
+     restore=erode(root,particles.material.uniforms)
      world.add(particles);overlay.classList.add('particles')
-    }catch{particles=null}
+    }catch{
+     particles?.geometry.dispose();particles?.material.dispose();particles=null
+    }
    }
-   if(root)root.visible=false
+   if(root)root.visible=!!particles
    redraw()
    if(particles)paint(performance.now())
   }
@@ -169,5 +247,5 @@ export function noiseWarning(canvas,renderer,world,camera,model,redraw){
   }
   tick()
  }
- return {sync,clear}
+ return {sync,clear,get active(){return !!overlay}}
 }

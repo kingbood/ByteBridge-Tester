@@ -155,6 +155,7 @@ function create(host){
   let profile
   function select(key,item=null){
     if(key===kind&&profile===item){reset();return}
+    warning.clear()
     const built=assembly(key,mark,item)
     kind=key;profile=item
     rig.traverse(o=>{
@@ -182,6 +183,10 @@ function create(host){
     time+=dt;energy+=(load-energy)*Math.min(1,dt*2.7)
     spin+=dt*(.54+energy*6.6)
     for(const {mesh,speed} of rotors)mesh.rotation.z=spin*speed
+    dust.material.uniforms.clock.value=time
+    // The warning renders this scene at its own cadence. Hold the housing
+    // at its sampled pose while the remaining fan blades keep spinning.
+    if(warning.active)return
     const wide=['gpu','ssd','ram'].includes(kind),ang=wide?.175:.34
     const base=wide?[.328,-.421,ang]:[.535,-.28,ang]
     const height=profile&&kind==='hdd'?Math.max(7.5,6.6/camera.aspect):profile&&kind==='mb'?Math.max(7,6.7/camera.aspect):wide?Math.max(5.25,8.52/camera.aspect):Math.max(6.11,5.8/camera.aspect)
@@ -191,7 +196,6 @@ function create(host){
     else rig.rotation.set(base[0]+tilt+.049*Math.sin(time*.49),base[1]+turn+(.115+.24*energy)*Math.sin(time*.382),base[2]+.025*Math.sin(time*.32),'YXZ')
     if(fixed)rig.position.set(0,0,0)
     else rig.position.set(.085,-.146+.046*Math.sin(time*.83),0)
-    dust.material.uniforms.clock.value=time
     if(renderer){if(rig.visible)renderer.render(world,camera)}
     else fallback(rig,camera)
   }
