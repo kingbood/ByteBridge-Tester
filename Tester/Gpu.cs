@@ -155,7 +155,7 @@ internal sealed partial class Worker {
                 dx.CheckDevice();
                 var sample=monitor.Read();
                 CheckSpace();
-                return sample;
+                return limits.MonitoredCycle?sample with{CoreSources=null}:sample;
             }
             void DuringAllocation() {
                 Power();
@@ -279,6 +279,13 @@ internal sealed partial class Worker {
                 return;
             }
             Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,bios}));
+            bool dual=!saturation&&DualEvidence.Eligible(r);
+            if(dual){
+                limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,dualCycle:true);
+                monitor.CrossCheck=limits.CoreReadings;
+                r.Field("Автоматическая нагрузка","DirectX 11 → OpenGL · непрерывная подача кадров. Фактическая загрузка измеряется отдельно.");
+                r.Results["dualApi"]=1;
+            }
             // Server attachment can wait on a network round trip. Always take
             // the allocation snapshot afterwards. Release temporary inventory
             // data before retrying a tight estimate, not during the timed run.
@@ -288,7 +295,7 @@ internal sealed partial class Worker {
             if(budget.Size<budget.Required||budget.Probe){
                 GC.Collect(GC.MaxGeneration,GCCollectionMode.Forced,true,true);
                 Power();
-                limits.Check(Read(),true);
+                limits.Check(Read(),!dual);
                 current=SystemMemory.Read();
                 free=Free();
                 budget=Estimate(current,free);
@@ -314,12 +321,23 @@ internal sealed partial class Worker {
                 current.AvailableMiB,current.CommitMiB,free,shared).Size;
             var poll=System.Diagnostics.Stopwatch.StartNew();
             Sample? previous=null;
+            var pageWatch=dual?new GpuSensorWindow():null;
             void ObservePage(int touched) {
                 r.Results["vramProbeMiB"]=touched;
                 Power();
-                if(previous!=null&&poll.ElapsedMilliseconds>=1500)
+                if(pageWatch!=null){
+                    // The allocation probe writes a page at a time. Recheck
+                    // before returning permission to fill another page.
+                    if(touched==requested||poll.Elapsed.TotalSeconds>=pageWatch.SubmitUntil){
+                        do{
+                            double at=poll.Elapsed.TotalSeconds;
+                            limits.Check(Read());
+                            pageWatch.Validate(at,poll.Elapsed.TotalSeconds,double.MaxValue);
+                        }while(pageWatch.Stale);
+                    }
+                }else if(previous!=null&&poll.ElapsedMilliseconds>=1500)
                     throw new Stop("Нет свежей температуры при выделении видеопамяти.",protection:true);
-                if(previous==null||poll.ElapsedMilliseconds>=250||touched==requested){
+                else if(previous==null||poll.ElapsedMilliseconds>=250||touched==requested){
                     var reading=Read();
                     limits.Check(reading,true);
                     if(previous!=null)limits.CheckRise(previous,reading);
@@ -339,16 +357,11 @@ internal sealed partial class Worker {
             GpuMemoryBudget.Observe(r,allocated.AvailableMiB,allocated.CommitMiB);
             r.Results["vramLimit"]=workload.MiB<budget.Size?6:budget.Reason;
             WarmSensors(comp);
-            bool dual=!saturation&&DualEvidence.Eligible(r);
             bool allowPulses=!dual&&(automatic||cycle&&!restoring||restoring&&r.Results.ContainsKey("dxPulseCount")) &&
                 !shared && r.Plan.SelectedMode==2 && (idle.Hotspot==null||idle.MemoryC==null);
             if(allowPulses&&!saturation){
                 r.Results.TryAdd("dxPulseCount",0);
                 r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
-            }
-            if(dual){
-                r.Field("Автоматическая нагрузка","DirectX 11 → OpenGL · непрерывная подача кадров. Фактическая загрузка измеряется отдельно.");
-                r.Results["dualApi"]=1;
             }
             Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n,
                 enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark,dx.Pump,dx.Warmup,

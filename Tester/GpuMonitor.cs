@@ -18,7 +18,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
     readonly HashSet<string> loadSources=[];
     long lastDisplayPoll;
     public GpuLink? Link {get;init;}
-    public GpuCoreReadings? CrossCheck {get;init;}
+    public GpuCoreReadings? CrossCheck {get;set;}
     public bool Dedicated {get;init;}
 
     public GpuThermals? Limits {get;init;}

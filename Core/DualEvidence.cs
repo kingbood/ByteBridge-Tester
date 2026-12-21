@@ -10,6 +10,11 @@ public static class DualEvidence {
         Level=1,GpuMode=p.SelectedMode,RenderWidth=p.Width,Flow99=true,FlowTenMinutes=true};
     public static bool Complete(Dictionary<string,double> v){
         double Get(string key)=>v.GetValueOrDefault(key,-1);
+        if(Get("gpuEmergencyC")==GpuThermals.BetaEmergencyC||Get("computeStopC")>80){
+            if(!(Get("gpuEmergencyC")==GpuThermals.BetaEmergencyC&&Get("computeStopC")==Get("gpuTrackedStopC")&&
+                 Get("computeStopC")<=Get("dxStopC")&&Get("dxStopC")<=GpuThermals.BetaStopC&&
+                 Get("computePeakC")>=5&&Get("computePeakC")<Get("computeStopC")))return false;
+        }
         return Get("dualApi")==1&&Get("renderSec")>=600&&Get("dxObservedSec")>=Get("renderSec")*.9-.01&&
             Get("dxHighSec")>=Math.Floor(Get("renderSec"))*.8&&Get("dxLongestHighSec")>=60&&
             Get("glExtensionSec") is >=600 and <=720&&Get("glSec") is >=600 and <=603&&Get("glFrames")>=60&&
@@ -37,7 +42,7 @@ public static class DualEvidence {
             if(v.TryGetValue("dxActiveSec",out var active)&&v.TryGetValue("renderSec",out var wall))
                 v["dxActiveSec"]=Math.Min(active,wall);
             v["computeStopC"]=v["stopC"];
-            v["computePeakC"]=parent.Samples.Where(s=>s.Phase is "stress" or "vram").Max(s=>s.Temp)??0;
+            v["computePeakC"]=Math.Max(v.GetValueOrDefault("computePeakC"),parent.Samples.Where(s=>s.Phase is "stress" or "vram").Max(s=>s.Temp)??0);
             v["stopC"]=Math.Max(v["stopC"],source["stopC"]);
             v["dxStopC"]=source["stopC"];
             parent.Field("Direct3D · стресс-тест","ByteBridge Flow · 730 нитей");

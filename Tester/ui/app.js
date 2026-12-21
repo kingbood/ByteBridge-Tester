@@ -272,8 +272,7 @@ const modeRanges=[null,[40,60],[70,85],[90,100]]
 const modeTargets=modeRanges.map(range=>range?range.join('–')+'%':'')
 let renderWidth=1920,gpuMode=1,probing=false,level=0,flow99Selected=false
 const flow99Available=()=>conf.flow99===true&&kind==='gpu'&&local()&&!conf.buyer&&!conf.laptopId&&!series&&!probing
-const flowOption=()=>conf.flowOption===true&&kind==='gpu'&&local()&&!conf.buyer&&!conf.laptopId&&!series&&!probing
-const flow99Plan=()=>(flow99Available()||flowOption()&&$('useFlow99')?.checked)&&level===1&&seconds===1200
+const flow99Plan=()=>flow99Available()&&level===1&&seconds===1200
 // The native worker owns mode selection. A requested profile is not a measured result.
 const isFlow99Run=()=>kind==='gpu'&&!dualCycle()&&!probing&&(flow99Selected||gpuStats.dxFlow99===1||result?.results?.dxFlow99===1)
 const gpuTargetLabel=()=>dualCycle()?'до 100%':isFlow99Run()?'99–100%':modeTargets[gpuMode]
@@ -463,10 +462,9 @@ function gpuSettings(){
  return `<section class="gpuPlan"><b>Нагрузка на видеокарту</b>
  <div>${level?'':'<label>Весь цикл<select id="gpuMinutes">'+[1200,1800].map(t=>'<option value="'+t+'" '+(t===seconds?'selected':'')+'>'+(t/60+10)+' мин</option>').join('')+'</select></label>'}
  <label>Разрешение 3D<select id="gpuSize">${gpuSizeOptions(renderWidth)}</select></label></div>
- ${flowOption()?'<label><input id="useFlow99" type="checkbox">Flow 99 · Basic · 99–100% на 10 минут · только JSON без паспорта</label>':''}
  <p id="modeHint">${gpuModeHint()}</p>
  <output aria-live="polite" id="gpuHint"></output>
- <p>Фактическая загрузка может отличаться от цели. При полосах или мерцании нажмите ${flow99Available()||flowOption()?'«Остановить»':'Esc'}.</p></section>`
+ <p>Фактическая загрузка может отличаться от цели. При полосах или мерцании нажмите «Остановить тест».</p></section>`
 }
 function chooseScope(){
  if(!local()||!conf.notebookDetected||conf.laptopId||series)return consent()
@@ -520,13 +518,6 @@ function consent(){
  if(kind==='gpu'&&!conf.buyer){
    const hint=()=>{
      const w=+$('gpuSize').value,t=$('gpuMinutes')?+$('gpuMinutes').value:seconds
-     const opt=$('useFlow99')
-     if(opt){
-       opt.disabled=level!==1
-       if(opt.disabled)opt.checked=false
-       if($('saveHistory')){ $('saveHistory').disabled=opt.checked;if(opt.checked)$('saveHistory').checked=false }
-       setText('levelHint',levelHint())
-     }
      setText('modeHint',gpuModeHint())
      setText('gpuHint','Память '+lengthText(t/10)+' · Вычисления '+lengthText(t/5)+' · DirectX 11 '+lengthText(t/2)+(flow99Plan()?'':' · OpenGL 10 мин')+' · Горячая память '+lengthText(t/10)+' · Скорость '+lengthText(t/10)+'. '+(w>=2560?'Больше расход памяти. Если её мало, выберите Full HD.':'Разрешение монитора не изменится.'))
      resetApproval()
@@ -536,21 +527,18 @@ function consent(){
    $('gpuSize').onchange=hint;hint()
  }
  for(const box of $('content').querySelectorAll('input[type=checkbox]'))box.onchange=refresh
- if($('useFlow99'))$('useFlow99').onchange=()=>$('gpuSize').onchange()
  refresh()
 }
 function start() {
- const diagnostic=flowOption()&&flow99Plan()
  if(kind==='gpu'&&!demo)FlowHUD.begin($('dxLive'),seconds,plansOpenGL()?glWindowSeconds:0)
- const archive=!diagnostic&&conf.history&&level&&$('saveHistory')?.checked
+ const archive=conf.history&&level&&$('saveHistory')?.checked
  write=!demo&&!level&&kind==='ssd'&&!extended()&&!!$('allowWrite')?.checked
  componentClock.stop();clockSec=0;gpuStats={};state='running';samples=[];result=null;idx=0;render()
  if(!demo){
    const plan=level?{kind,seconds,level}:{kind,seconds,write}
    if(kind==='gpu'){plan.renderWidth=renderWidth;plan.gpuMode=gpuMode}
-   if(diagnostic)plan.flow99=true
    if(extended())plan.extended=true
-   send('start',{plan,consent:true,...(diagnostic?{flowConsent:true}:{}),share:!!conf.online,...(archive?{archive:true}:{}),...(sequential()?{extendedConsent:true}:{})})
+   send('start',{plan,consent:true,share:!!conf.online,...(archive?{archive:true}:{}),...(sequential()?{extendedConsent:true}:{})})
    return
  }
  const names={gpu:'NVIDIA GeForce RTX 4070',cpu:'AMD Ryzen 7 7700',ram:'ОЗУ · 32 ГиБ',ssd:'NVMe SSD · 1 ТБ',hdd:'HDD · 2 ТБ',mb:'Системная плата B650'}

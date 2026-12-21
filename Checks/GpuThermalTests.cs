@@ -15,6 +15,101 @@ static class GpuThermalTests {
             return policy;
         }
         var mobile=Profile("GT 720M",GpuPlatform.Mobile);
+        {
+            var plan=new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920};
+            var cycle=new Report(plan){Model="GT 720M"};
+            var guard=new GpuThermals(cycle,GpuPlatform.Mobile,dualCycle:true);
+            Require(guard.Core==100&&guard.TrackedStopC==100&&cycle.Results["gpuEmergencyC"]==105,"cycle thresholds");
+            Sample Reading(double t)=>new(49.198,"vram",t,Mhz:936.56,Load:84);
+            Protected(()=>guard.Check(Reading(73),true),"cold preflight preserved");
+            guard.CoreReadings!.Observe(73,null,null);
+            guard.Check(Reading(73));
+            guard.CoreReadings.Observe(80,null,null);
+            guard.Check(Reading(80));
+            foreach(double t in new[]{47,54,60,67,73,77,83,89,99.9}){
+                guard.CoreReadings.Observe(t,t,null);
+                guard.Check(Reading(t));
+            }
+            Protected(()=>guard.Check(Reading(100)),"core stop");
+            GpuThermals.CheckSupervisor(104.9,dualCycle:true);
+            Protected(()=>GpuThermals.CheckSupervisor(105,dualCycle:true),"independent supervisor cutoff");
+            Protected(()=>guard.Check(Reading(73) with{Temp=null}),"lost sensor");
+            Protected(()=>guard.Check(Reading(83) with{Load=null}),"lost load");
+            Protected(()=>guard.Check(Reading(83) with{Mhz=null}),"lost clock");
+            Protected(()=>guard.Check(Reading(69) with{Hotspot=guard.Hotspot-5}),"hotspot reserve");
+            Protected(()=>guard.Check(Reading(69) with{MemoryC=guard.Memory-5}),"memory reserve");
+            guard.CheckRise(Reading(70),Reading(90));
+            var board=new GpuThermals(new(plan),GpuPlatform.Mobile,warning:89,dualCycle:true);
+            Require(board.Core==73,"respect a lower driver guard even at 73");
+            Protected(()=>board.Check(Reading(73)),"device limit");
+            guard.CoreReadings.Observe(88,80,null);
+            Protected(()=>guard.Check(Reading(88)),"disagreement");
+            foreach(double t in new[]{79,82,84})guard.CoreReadings.Observe(t,t,null);
+            cycle.Samples.Add(Reading(84) with{Phase="stress",Sec=359});
+            GpuThermals Handoff(){
+                var dx=new Report(DualEvidence.Window(plan,600)){GraphicsApi="DirectX 11",Model=cycle.Model};
+                var active=new GpuThermals(dx,GpuPlatform.Mobile,localSaturation:true){CoreReadings=new(dx)};
+                active.ContinueCompute(guard,cycle);
+                return active;
+            }
+            var warm=Handoff();
+            var sample=Reading(84) with{CoreSources=new(84,84,null),Phase="gpuWarmup"};
+            for(int i=0;i<3;i++){
+                warm.CoreReadings!.Observe(84,84,null);
+                warm.CheckDirectXStart(sample);
+            }
+            warm.BeginFullQueue();
+            warm.CheckDirectXStart(sample);
+            warm.ObserveRest(sample);
+            Require(warm.Tracked&&!warm.Resting,"warm OpenCL to DirectX without repeating cold preflight");
+            var lost=Handoff();
+            lost.CoreReadings!.Observe(84,null,null);
+            Protected(()=>lost.CheckDirectXStart(sample),"handoff lost a sensor");
+            foreach(var phase in new[]{"vram","stress","warmVram","bench"}){
+                var result=new Report(plan);
+                var limits=new GpuThermals(result,GpuPlatform.Mobile,dualCycle:true);
+                int reads=0,steps=0;
+                var engine=new Engine(result,_=>{},()=>{},limits);
+                try{
+                    engine.Run(()=>{
+                        double c=reads++==0?60:73;
+                        limits.CoreReadings!.Observe(c,c,null);
+                        return Reading(c);
+                    },limits.Core,_=>phase,_=>{
+                        if(++steps==1){Thread.Sleep(40);return null;}
+                        throw new OperationCanceledException();
+                    });
+                    throw new Exception("ignored cancellation");
+                }catch(OperationCanceledException){}
+                Require(steps==2&&reads==2&&result.Results["thermalBackoff"]==0&&
+                    result.Results["computePeakC"]==73,"unpaced "+phase);
+            }
+        }
+        {
+            var profile=new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920};
+            foreach(int delay in new[]{225,675}){
+                var result=new Report(profile);
+                var limits=new GpuThermals(result,GpuPlatform.Mobile,dualCycle:true);
+                int polls=0,steps=0;
+                var engine=new Engine(result,_=>{},()=>{},limits);
+                Sample Read(){
+                    if(++polls==2)Thread.Sleep(delay);
+                    limits.CoreReadings!.Observe(55,55,null);
+                    return new(0,"",55,Mhz:936,Load:88);
+                }
+                try{
+                    engine.Run(Read,limits.Core,_=>"vram",_=>{
+                        steps++;
+                        throw new OperationCanceledException();
+                    });
+                    throw new Exception("unexpected completion");
+                }catch(OperationCanceledException)when(delay==225){
+                    Require(steps==1&&polls>=3&&result.Samples.Count==2,"no dispatch on stale poll, no duplicate sample");
+                }catch(Stop e)when(delay==675&&e.Protection){
+                    Require(steps==0&&e.Message.Contains("650"),"OpenCL watchdog timeout");
+                }
+            }
+        }
         Sample probeSample=new(0,"idle",40);
         NotebookGuard.Check(probeSample,probeSample,mobile,true,true);
         var ready=probeSample with{Load=20,MemoryC=50,Hotspot=50};

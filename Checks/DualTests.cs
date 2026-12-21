@@ -19,6 +19,11 @@ static class DualTests {
             {"glObservedSec",599.77},{"glHighSec",599.77},{"glLongestHighSec",501},{"glSec",600},{"glErrors",0},
             {"glPeakC",88},{"glStopC",100},{"renderSec",600},{"dxObservedSec",599},{"dxHighSec",599},{"dxLongestHighSec",372},{"glExtensionSec",609}};
         Require(DualEvidence.Complete(values));
+        var hot=new Dictionary<string,double>(values){{"gpuEmergencyC",105},{"gpuTrackedStopC",100},
+            {"computeStopC",100},{"computePeakC",88},{"dxStopC",100}};
+        Require(DualEvidence.Complete(hot));
+        foreach(var (key,value) in new Dictionary<string,double>{{"computePeakC",100},{"computeStopC",101},{"gpuEmergencyC",100},{"dxStopC",90}})
+            Require(!DualEvidence.Complete(new(hot){[key]=value}));
         foreach(var k in values.Keys)Require(!DualEvidence.Complete(values.Where(x=>x.Key!=k).ToDictionary()));
         foreach(var (k,n) in new Dictionary<string,double>{{"glErrors",1},{"glPeakC",100},{"glHighSec",479},{"glLongestHighSec",59},{"dxHighSec",5},{"glSec",599}})
             Require(!DualEvidence.Complete(new(values){[k]=n}));

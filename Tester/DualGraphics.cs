@@ -69,9 +69,13 @@ internal sealed partial class Worker {
                 },guard);
                 Power();
                 if(!gl){
+                    guard.ContinueCompute(outer,r);
+                    var transition=new GpuSensorWindow();
                     for(int i=0;i<3;i++){
                         if(i>0)Thread.Sleep(100);
-                        RenderControl.CheckStart(plan.SelectedMode,Read(),guard.Core,guard);
+                        double at=timer.Elapsed.TotalSeconds;
+                        guard.CheckDirectXStart(Read());
+                        transition.Validate(at,timer.Elapsed.TotalSeconds,double.MaxValue);
                     }
                     dx.UseRenderReport(frames);
                     session.Sustained(frames,Read,dx.Pump,dx.Warmup);

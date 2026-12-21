@@ -295,7 +295,7 @@ sealed partial class MainForm : Form {
                     inspector?.Cancel();
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
                     if(plan==null||plan.Scenario||plan.LocalSensors||!MatchesOrder(plan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
-                        (plan.Flow99&&(!LocalOnly||launch.Notebook!=null||Buyer||!m.TryGetProperty("flowConsent",out var optIn)||optIn.ValueKind!=JsonValueKind.True))||
+                        plan.Flow99||
                         (plan.DxProbe&&(!LocalOnly||!m.TryGetProperty("probeConsent",out var probe)||probe.ValueKind!=JsonValueKind.True))||
                         ((plan.Extended||plan.Level==3&&(plan.Kind is "ssd" or "hdd"))&&((plan.Extended&&!LocalOnly)||!m.TryGetProperty("extendedConsent",out var consent)||consent.ValueKind!=JsonValueKind.True))||
                         (launch.Local!=null&&plan.Kind!=launch.Local)||
@@ -494,8 +494,9 @@ sealed partial class MainForm : Form {
                     loading=true;
                     if(plan.Kind=="gpu"&&message.GetProperty("sample").TryGetProperty("temp",out var coreTemp)
                         &&coreTemp.ValueKind==JsonValueKind.Number)
-                        GpuThermals.CheckSupervisor(coreTemp.GetDouble(),message.TryGetProperty("counters",out var watch)&&
-                            (watch.TryGetProperty("apiDuration",out _)||watch.TryGetProperty("handoff",out _))?DualEvidence.Window(plan,600):null);
+                        GpuThermals.CheckSupervisor(coreTemp.GetDouble(),dualCycle:message.TryGetProperty("counters",out var watch)&&
+                            (watch.TryGetProperty("apiDuration",out _)||watch.TryGetProperty("handoff",out _)||
+                             watch.TryGetProperty("dualApi",out var dual)&&dual.GetDouble()==1));
                     if(assignment!=null){
                         var point=message.GetProperty("sample");
                         if(message.TryGetProperty("counters",out var stats)&&stats.TryGetProperty("glExtensionSec",out var extension)&&extension.GetDouble()>0){

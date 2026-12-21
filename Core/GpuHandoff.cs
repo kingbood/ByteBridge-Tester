@@ -9,6 +9,36 @@ public sealed partial class GpuThermals {
     int handoffReads;
     internal bool Continuing=>dxEnd!=null;
 
+    // This handoff is before the first DX draw. Keep the existing warm-up
+    // and GL continuation independent of it. Never transfer draw permits.
+    internal bool FromCompute {get;private set;}
+    public void ContinueCompute(GpuThermals outer,Report cycle){
+        if(!outer.MonitoredCycle||!DualEvidence.Eligible(cycle)||FromCompute||Continuing||fixedSession||
+           fullQueueReport is not {GraphicsApi:"DirectX 11"} pass||pass.Samples.Count!=0||
+           pass.UnitHash!=cycle.UnitHash||pass.Model!=cycle.Model||pass.Vendor!=cycle.Vendor||
+           pass.Plan.Width!=cycle.Plan.Width||pass.Plan.SelectedMode!=cycle.Plan.SelectedMode||
+           Platform!=outer.Platform||TrackedStopC>outer.Core||Hotspot>outer.Hotspot||Memory>outer.Memory||
+           outer.CoreReadings is not {Channels:>0,Spread:<=4} live||CoreReadings==null||
+           cycle.Samples.LastOrDefault() is not {Phase:"stress",Temp:not null} last)
+            throw new Stop("Не удалось подтвердить переход с OpenCL на DirectX 11.",protection:true);
+        outer.Check(last);
+        FromCompute=true;
+        handoffMask=live.Mask;
+        requireTracking=live.Consistent;
+        if(requireTracking)CoreReadings.ContinueWindow(live);
+        mostRecent=last;
+    }
+
+    public void CheckDirectXStart(Sample s){
+        if(!FromCompute||FullQueueActive||Resting||fixedSession&&handoffReads<3)
+            throw new Stop("Недостаточно свежих замеров перед DirectX 11.",protection:true);
+        Check(s);
+        if(s.Temp>=TransitionLimit||s.Hotspot>=Hotspot-Reserve||s.MemoryC>=Memory-Reserve)
+            throw new Stop("Достигнут температурный предел перед DirectX 11. Нагрузка снята.",protection:true);
+        RequireHandoffSensors(s,fullQueueReport!.Plan.SelectedMode);
+        handoffReads++;
+    }
+
     public int ContinueFrom(GpuThermals dx){
         var prior=dx.fullQueueReport;
         var next=fullQueueReport;

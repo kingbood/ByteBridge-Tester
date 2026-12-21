@@ -16,6 +16,7 @@ public sealed partial class GpuThermals {
     readonly int? normalRest;
     readonly bool flight;
     public bool ShortFlight {get;}
+    public bool MonitoredCycle {get;}
     bool sustained;
     readonly Report? fullQueueReport;
     public bool FullQueueActive {get;private set;}
@@ -63,8 +64,8 @@ public sealed partial class GpuThermals {
     public const int BetaStopC=100, BetaEmergencyC=105;
     public static int SupervisorLimit(Plan? plan)=>plan is {FixedFlow:true,FlowTenMinutes:true,Seconds:>=600}
         ?BetaEmergencyC:EmergencyC;
-    public static void CheckSupervisor(double core,Plan? plan=null) {
-        int cutoff=SupervisorLimit(plan);
+    public static void CheckSupervisor(double core,Plan? plan=null,bool dualCycle=false) {
+        int cutoff=dualCycle?BetaEmergencyC:SupervisorLimit(plan);
         if(!double.IsFinite(core)||core>=cutoff)
             throw new Stop($"Аварийная остановка GPU · температура ядра {core:0.#} °C, предел {cutoff} °C.",protection:true);
     }
@@ -80,7 +81,10 @@ public sealed partial class GpuThermals {
     public static int? DeciC(uint raw)=>raw is >=400 and <=1450?(int)(raw/10):null;
 
     public GpuThermals(Report r,GpuPlatform platform,int? warning=null,int? damage=null,
-        uint? nvCore=null,uint? nvMemory=null,bool localSaturation=false) {
+        uint? nvCore=null,uint? nvMemory=null,bool localSaturation=false,bool dualCycle=false) {
+        if(dualCycle&&(localSaturation||!DualEvidence.Eligible(r)))throw new ArgumentException("Expected a dual GPU profile");
+        MonitoredCycle=dualCycle;
+        if(dualCycle)CoreReadings=new GpuCoreReadings(r);
         if(localSaturation&&(r.Plan is not {Kind:"gpu",Level:1,Seconds:1200 or 600 or 120 or 900 or 1350 or 2700,Combined:false,Scenario:false,DxProbe:false}
            ||r.Resume!=null))throw new ArgumentException("Only a new standalone Basic diagnostic");
         Platform=platform;
@@ -110,20 +114,20 @@ public sealed partial class GpuThermals {
             memory=Math.Min(memory,(int)nvMemory-(compact?10:7));
         }
         Memory=memory;
-        // Preserve the cold-start envelope. Only the separate portable
-        // diagnostic uses a cooling band instead of a fixed fallback trip.
+        // The cold-start margin still applies before the first workload.
         bool fallback=!bounds.Any(x=>x.source!="Предельная температура WDDM");
         startLimit=Math.Min(cap,fallback?(compact?73:76):cap);
         // Preserve the six-degree guard below each device-specific bound.
         // The global stop and the supervisor cutoff are independent.
-        bool beta=ShortFlight&&SupervisorLimit(r.Plan)==BetaEmergencyC;
+        bool beta=dualCycle||ShortFlight&&SupervisorLimit(r.Plan)==BetaEmergencyC;
         int deviceGuard=bounds.Count==0?int.MaxValue:bounds.Min(x=>x.stop)-6;
-        if(localSaturation){
+        if(localSaturation||dualCycle){
             cap=beta?BetaStopC:EmergencyC;
             bounds.Add((cap,beta?"Защитная остановка ядра":"Аварийный предел ядра"));
         }else if(fallback)bounds.Add((compact?73:76,"Резервный порог"));
         var lowest=bounds.MinBy(x=>x.stop);
         Core=Math.Min(cap,lowest.stop);
+        if(dualCycle)Core=Math.Min(Core,deviceGuard);
         TrackedStopC=beta?Math.Min(Core,deviceGuard):Math.Min(Core-6,EmergencyC-10);
         if(beta){
             r.Results["gpuTrackedStopC"]=TrackedStopC;
@@ -132,6 +136,10 @@ public sealed partial class GpuThermals {
         }
         Source=lowest.stop<=cap?lowest.source:"Ограничение ByteBridge";
         conservativeControl=localSaturation?Math.Min(Core,compact?81:84):Core;
+        if(dualCycle){
+            r.Results["computeStopC"]=Core;
+            r.Field("Контроль температуры GPU","VRAM и OpenCL · контроль показаний ядра без регулирования нагрузки");
+        }
         if(localSaturation){
             // The fan and clock controllers remain entirely under the OEM.
             // Back off before this point and stop dispatching work here.
@@ -212,7 +220,7 @@ public sealed partial class GpuThermals {
         bool nowGraphics=s.Phase is "render" or "gpuWarmup";
         if(nowGraphics&&!graphics){
             if(Continuing)CheckMonitorStart(s,fullQueueReport!.Plan.SelectedMode);
-            else CoreReadings?.ResetWindow();
+            else if(!FromCompute)CoreReadings?.ResetWindow();
         }
         graphics=nowGraphics;
         ChannelRecovered=false;
@@ -331,12 +339,19 @@ public sealed partial class GpuThermals {
             if(value>=limit)
                 throw new Stop($"Достигнут температурный предел {name} · {value:0.#} °C при пороге {limit} °C.",protection:true);
         }
-        if(fullQueueReport is {} session&&s.Temp is double core)
-            CheckSupervisor(core,session.Plan);
+        if((fullQueueReport!=null||MonitoredCycle)&&s.Temp is double core)
+            CheckSupervisor(core,fullQueueReport?.Plan,MonitoredCycle);
         Verify("GPU",s.Temp,Core);
         Verify("Hotspot",s.Hotspot,Hotspot);
         Verify("VRAM",s.MemoryC,Memory);
         Guard.Check(s,Core,idle);
+        if(MonitoredCycle){
+            if(CoreReadings is not {Channels:>0,Spread:<=4}||
+               s.Load is not (>=0 and <=100)||s.Mhz is not (>0 and <=30000))
+                throw new Stop("Не удалось подтвердить показания GPU при полной подаче.",protection:true);
+            if(s.Hotspot>=Hotspot-Reserve||s.MemoryC>=Memory-Reserve)
+                throw new Stop("Достигнут температурный предел полной подачи Hotspot или VRAM. Нагрузка снята.",protection:true);
+        }
         if(idle&&!HasStartMargin(s))throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }
 
@@ -378,6 +393,9 @@ public sealed partial class GpuThermals {
             Confirmed(a,2)&&Confirmed(b,2)&&Confirmed(before,1)&&Confirmed(now,1);
     }
     public void CheckRise(Sample before,Sample now) {
+        // Every live OpenCL poll has passed the absolute, device and
+        // channel checks. A rise alone is not a new temperature limit.
+        if(MonitoredCycle)return;
         if(Margin(now)>12&&RestC==null)return;
         void Verify(string name,double? from,double? to){
             if(to-from>=12)
