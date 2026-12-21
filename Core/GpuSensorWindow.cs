@@ -4,7 +4,9 @@ namespace ByteBridge;
 // starts aging before the driver call; its completion never renews its age.
 // The renderer can drain submitted commands while waiting for fresh data.
 public sealed class GpuSensorWindow {
-    public const double MaxAge=.200,Timeout=.650,PollPeriod=.070;
+    // A longer recovery window never extends the permission to submit GPU work.
+    public const double MaxAge=.200,Timeout=2,PollPeriod=.070;
+    public const string TimeoutMessage="Нет свежей температуры GPU за 2 с. Нагрузка снята.";
     double? lastFresh;
     double lastDecision;
     public double SubmitUntil {get;private set;}
@@ -17,7 +19,7 @@ public sealed class GpuSensorWindow {
         double previous=lastFresh??at;
         if(!double.IsFinite(at)||!double.IsFinite(now)||!double.IsFinite(deadline)||
            at<lastDecision||now<at||now>=previous+Timeout)
-            throw new Stop("Нет свежей температуры GPU за 650 мс. Нагрузка снята.",protection:true);
+            throw new Stop(TimeoutMessage,protection:true);
         RefreshAge=now-previous;
         // Count only the uncovered part of the window, once, even if
         // several polls in a row return data older than the submission cap.

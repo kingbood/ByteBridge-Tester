@@ -48,15 +48,58 @@ static class GpuRestTests {
                 ms=0;
                 Trip(()=>GpuRest.Run(new(plan),360,outer,()=>{
                     var s=Read();
-                    if(failure=="timeout")ms+=650;
+                    if(failure=="timeout")ms+=2000;
                     if(failure=="disagree")outer.CoreReadings!.Observe(88,78,null);
                     return failure switch{
                         "missing"=>s with{Temp=null},"hot"=>s with{Temp=100},
                         "hotspot"=>s with{Hotspot=outer.Hotspot},"memory"=>s with{MemoryC=outer.Memory},_=>s};
                 },()=>{if(failure=="power")throw new Stop("AC");},_=>throw new Exception("unsafe sample"),()=>ms/1000d,t=>ms+=t));
-                Require(ms<=650);
+                Require(ms<=2000);
             }
         }
-        Console.WriteLine("60 s idle, warm DX11 handoff, single-channel GPU stops, loss, AC and timeout passed");
+        List<Sample> Delay(int when,int delay,bool repeat=false,int offset=0){
+            const double start=360;
+            var report=new Report(plan);
+            var limits=new GpuThermals(report,GpuPlatform.Mobile,dualCycle:true);
+            int now=offset,reads=0;
+            bool retry=false;
+            var sent=new List<Sample>();
+            var fresh=new Dictionary<double,double>();
+            Sample Poll(){
+                int at=now;
+                bool late=repeat?++reads%2==0:at==when;
+                retry=late;
+                if(late)now+=delay;
+                double temp=late?87:70+at%3;
+                if(!late)fresh[Math.Round(start+at/1000d,3)]=temp;
+                limits.CoreReadings!.Observe(temp,null,null);
+                return new Sample(0,"",temp,Mhz:824,Load:0);
+            }
+            GpuRest.Run(report,start,limits,Poll,()=>{},sent.Add,()=>now/1000d,t=>{
+                Require(!retry);
+                now+=t;
+            });
+            Require(sent.SequenceEqual(report.GpuRestSamples!)&&report.Results["gpuRestSec"]==60);
+            Require(sent.Count is >=30 and <=85&&sent[^1].Sec is >=418 and <=422);
+            double previous=360-.005;
+            foreach(var s in sent){
+                Require(s.Sec>previous&&s.Sec-previous<=2&&fresh[s.Sec]==s.Temp);
+                previous=s.Sec;
+            }
+            Require(sent.Any(s=>s.GpuTelemetryGap));
+            return sent;
+        }
+        var recovered=Delay(2125,1550);
+        Require(recovered.Any(s=>s.Sec==362)&&recovered.Any(s=>s.Sec==363.675&&s.GpuTelemetryGap));
+        Delay(2125,1874);
+        Delay(0,1874,repeat:true);
+        Require(Delay(58250,1800)[^1] is {Sec:420.05,GpuTelemetryGap:true});
+        Require(Delay(58700,1260,offset:200)[^1] is {Sec:419.96,GpuTelemetryGap:true});
+        Require(Delay(60000,1800)[^1] is {Sec:421.8,GpuTelemetryGap:true});
+        Trip(()=>Delay(2125,1875),GpuSensorWindow.TimeoutMessage);
+        Trip(()=>Delay(60000,1875),GpuSensorWindow.TimeoutMessage);
+        try{Delay(0,1996);throw new Exception("Missing rest coverage check");}
+        catch(Stop e)when(!e.Fault&&!e.Protection&&e.Message.Contains("Недостаточно свежих замеров")){}
+        Console.WriteLine("60 s idle, warm DX11 handoff, single-channel GPU stops, gap recovery, AC and timeout passed");
     }
 }

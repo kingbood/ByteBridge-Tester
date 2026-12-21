@@ -79,7 +79,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  assert(await p.isHidden('#inspector'))
  await click('#action');await p.check('#allowTest');await click('#dialogActions .primary')
  assert.equal((await action()).action,'start')
- assert(await p.isHidden('#systemInfo'))
+ assert(await p.isDisabled('#systemInfo'))
  const s=(sec,phase,load,rate)=>deliver({type:'sample',sample:{sec,phase,temp:60,load,rate}})
  await s(1,'stress',5,96);await s(2,'render',57,6)
  await click('#history')

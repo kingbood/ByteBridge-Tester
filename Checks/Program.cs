@@ -8,6 +8,12 @@ static byte[] Decode(byte[] plain) {
     gzip.CopyTo(decoded);
     return decoded.ToArray();
 }
+if(args is ["--verify-stable",var envelopePath,var expectedVersion]){
+    var manifest=Updates.Verify(File.ReadAllBytes(envelopePath),"http://127.0.0.1:39141/","stable");
+    if(manifest.Version!=expectedVersion)throw new InvalidDataException("Unexpected signed release "+manifest.Version);
+    Console.WriteLine($"Verified signed stable {manifest.Version} ({manifest.Files.Length} files)");
+    return;
+}
 Beta120Tests.Run();
 Beta126Tests.Run();
 Beta127Tests.Run();

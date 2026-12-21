@@ -338,13 +338,15 @@ function updateHud(live,s){
 
 function render(){
  const run=state==='running',end=state==='done',last=samples.at(-1),pass=result?.state==='completed'||flow99Finished(result)
- updateHud(run,last)
+ const studio=document.body.classList.contains('studio')
+ updateHud(run&&!studio,last)
  const in3d=run&&!demo&&kind==='gpu'&&last?.phase==='render'
  const calibrating=run&&!demo&&kind==='gpu'&&isWarmup()
  document.body.classList.toggle('dxScene',in3d||calibrating&&!$('dxLive').hidden)
  if(!in3d&&!calibrating)clearPreview($('dxLive'))
  const secs=(end&&result?result.elapsed+(result.results?.glExtensionSec||0)+(result.results?.gpuRestSec||0):null)??Math.max(clockSec,last?.sec||0)
- $('notebook').hidden=$('builder').hidden=$('systemInfo').hidden=!local()||run
+ $('notebook').hidden=$('builder').hidden=$('systemInfo').hidden=!local()||run&&!studio
+ $('builder').disabled=$('systemInfo').disabled=run
  $('history').hidden=demo||kind==='mb'||!samples.length
  $('watch').disabled=run
  $('manual').disabled=$('logs').disabled=run
@@ -371,8 +373,12 @@ function render(){
  setText('percent',percent+'%')
  $('bar').style.width=percent+'%'
  document.querySelector('.track').setAttribute('aria-valuenow',percent)
- setText('stepTitle',end?(pass?'Проверка завершена':result?.state==='fault'?'Обнаружена ошибка':'Неполная проверка'):run?'Идёт проверка':'Этапы проверки')
+ setText('stepTitle',end?(pass?'Проверка завершена':result?.state==='fault'?'Обнаружена ошибка':'Неполная проверка'):studio?'Проверка GPU':run?'Идёт проверка':'Этапы проверки')
  const stages=[...profiles[kind][3]]
+ if(studio&&dualCycle()){
+   stages[0]='Проверка OpenCL'
+   stages[5]='Бенчмарк'
+ }
  if(dualCycle()){
    stages.splice(3,1,'DirectX 11','OpenGL')
    if(last?.phase==='gpuRest')stages[3]='Отдых перед DirectX 11'
@@ -391,7 +397,7 @@ function render(){
  $('sceneInfo').innerHTML=icon('time',15)+' '+(seconds?(run||end?time(secs)+' / ':'')+time(seconds+gpuExtra()):duration())
  let button=$('action')
  button.disabled=false; button.classList.toggle('danger',run)
- button.innerHTML=run?icon('stop',16)+'Остановить':end?icon('file')+'Открыть отчёт':icon('play',17)+(demo?'Запустить демо':'Начать проверку')
+ button.innerHTML=run?icon('stop',16)+(studio?'Остановить тест':'Остановить'):end?icon('file')+'Открыть отчёт':icon('play',17)+(demo?'Запустить демо':'Начать проверку')
  button.onclick=run?cancel:end?report:chooseScope
  const remaining=clockStatus(secs)
  setText('status',run?(last?remaining:'Чтение сведений об устройстве…'):end?(transfer==='waitingTab'?'Ожидаем исходную вкладку сайта…':transfer==='manualTab'?'Откройте ссылку в исходном браузере.':transfer==='browser'?'Сводка передана во вкладку сайта.':transfer==='copied'?'Ссылка скопирована':transfer==='sent'?'Отчёт принят сервером':transfer==='retry'?'Не удалось отправить отчёт':transfer==='sending'?'Отправка отчёта…':result.reason.slice(0,125)):demo?'Демонстрация без нагрузки на оборудование':conf.online?(conf.buyer?'Заказ № ':'Объявление № ')+conf.listing:'Устройство определится при запуске')
@@ -1181,7 +1187,7 @@ function receive(m){
    if(flow99Selected)setText('model',device.model||'GPU')
    else if(m.mode<2)setText('model',(device.model||'GPU')+' · нагрузка ограничена по показаниям датчиков')
    break
-  case 'identified':if(!demo&&!probing&&state==='running')componentClock.sync(0);device=m;visuals(m);setText('model',m.model||profiles[kind][2]);break
+  case 'identified':if(!demo&&!probing&&state==='running')componentClock.sync(0);device=m;FlowHUD.identify(m.model);visuals(m);setText('model',m.model||profiles[kind][2]);break
   case 'phase':idx=phaseIndex(m.phase);render();break
   case 'heartbeat':if((kind==='mb'||disk())&&state==='running'&&Number.isFinite(m.sec)){componentClock.sync(m.sec)}break
   case 'sample':

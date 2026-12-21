@@ -1,0 +1,117 @@
+body.studio{
+ --cyan:#7adfff;--amber:#ffaf63;--line:#c5d6e833;--blue:var(--cyan);--bg:#090b0d;--ink:#f7f3ed;--muted:#bfbfbe;
+ --pad:clamp(20px,3.2vw,80px);--side:clamp(216px,20vw,560px);
+ --head:clamp(55px,7.8vh,105px);--tabs:clamp(44px,6.35vh,80px);--chart:clamp(99px,16vh,280px);
+ --size:clamp(13px,min(1.13vw,2.1vh),28px);--tall:clamp(22px,min(2.25vw,4.35vh),60px);
+ background:radial-gradient(ellipse at 50% 45%,#132331 0,#0a1219 26%,#090b0d 57%,#090a0b 82%);
+ min-height:100vh; color:var(--ink);font-size:var(--size);
+}
+html:not(.dark) body.studio{--cyan:#1069a0;--amber:#bc5100;--ink:#162634;--muted:#4b6170;--line:#25395433;--bg:#fff;background:radial-gradient(ellipse at 50% 46%,#d1e8f4,white 59%)}
+body.studio header,.studio #tabs{padding-inline:var(--pad);background:color-mix(in srgb,var(--bg) 72%,transparent);border-bottom:1px solid var(--line);height:var(--head)}
+.studio header .brand b{font-size:clamp(23px,2vw,54px);letter-spacing:-.05em}
+.studio header .brand img{height:clamp(30px,2.65vw,65px)}
+.studio header .brand .software{--mark:clamp(27px,2.3vw,63px);color:var(--ink)}
+.studio #tabs{height:var(--tabs);gap:8px}
+.studio #tabs button{padding:0 2px;color:var(--ink);font-size:1em;font-weight:650;opacity:.83;height:100%}
+.studio #tabs .active{color:var(--ink);opacity:1;font-weight:800}
+.studio #tabs .active:after{background:var(--cyan)}
+.studio #tabs button svg{width:1.28em;height:1.28em}
+.studio #builder,.studio #systemInfo{font-size:.92em;height:2.4em;padding:0 1.05em;color:var(--ink);border:1px solid var(--line);border-radius:.7em}
+.studio #builder{color:var(--bg);background:var(--ink)}
+.studio .tools{gap:.82em}
+.studio #mode{color:var(--ink);font-size:.97em}
+.studio #mode:before{background:var(--cyan)}
+.studio #watch{display:none}
+.studio main{width:100%;margin:0;padding:0}
+.studio :is(.head,.monitor,.foot,.scenebottom,#gpuHud,.scenehead>div:first-child,.step small){display:none}
+.studio .grid{grid-template-rows:minmax(0,1fr);min-height:320px;height:calc(100vh - var(--head) - var(--tabs) - var(--chart) - 3.2vh);position:relative;grid-template-columns:var(--side) minmax(0,1fr) var(--side);gap:0;padding:3.4vh var(--pad) 2.45vh}
+.studio .control,.studio .scene{border:none;background:none;box-shadow:none;padding:0;min-height:0;border-radius:0;overflow:visible;position:relative}
+.studio .control{z-index:2;display:flex;flex-direction:column}
+body.studio .grid>.scene:has(#picture){z-index:1;background:none;min-height:0}
+.studio.dxScene #picture{display:block!important}
+.studio.dxScene .scene-tools{display:flex!important}
+.studio .scene>#dxLive{visibility:hidden}
+.studio #builder:disabled,.studio #systemInfo:disabled{opacity:.82}
+.studio .grid>#flowData{
+ position:relative;left:auto;z-index:2;min-height:0;overflow:auto;overflow-wrap:anywhere;line-height:1.45;
+ font-size:clamp(12px,min(1.05vw,1.76vh),24px);font-variant-numeric:tabular-nums;
+ --tone:#1464a4;--heat:#ac4700
+}
+.dark .studio .grid>#flowData{--tone:#88c8ff;--heat:#ffaf60}
+.studio .grid #flowModel{margin:.32em 0;font:400 1.65em/1.2 var(--display);letter-spacing:0;text-transform:uppercase}
+.studio .grid :is(#flowData,#flowScroll){overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
+.studio .grid .historyLinks{display:flex;justify-content:space-between;margin-top:.3em;padding-right:.7em}
+.studio .grid .historyLinks button{font-size:.94em;padding:.35em 0;color:var(--tone)}
+.studio .grid #steps{overflow:auto;scrollbar-width:thin}
+.studio .grid .step>span:first-child,.studio #status:before{flex:none}
+.studio .grid #steps .step{flex:1 0 auto;min-height:1.64em}
+.studio .grid .step>span:first-child{align-self:center}
+.studio .scene-tools button:hover,.studio #action:hover{background:var(--soft)}
+
+.studio #picture{inset:-4% -4.5% 1%;mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent),linear-gradient(to bottom,transparent,#000 6%,#000 91%,transparent);mask-composite:intersect}
+.studio .scene:before{content:'';position:absolute;inset:2% 1% 4%;background:radial-gradient(ellipse at center,#78cfff40,transparent 58%);transform:rotate(-15deg)}
+.studio .scenehead{position:absolute;inset:auto 0 0;padding:0;background:none;justify-content:center}
+.studio .scene-tools{gap:1em}
+.studio .scene-tools button{width:2.58em;height:2.58em;background:color-mix(in srgb,var(--bg) 72%,transparent);border:1px solid color-mix(in srgb,var(--ink) 54%,transparent);color:var(--ink);font-size:1em}
+.studio .scene-tools button svg{width:1.22em;height:1.22em}
+.studio #stepTitle{font:400 var(--tall)/1.22 var(--display);letter-spacing:.002em;text-transform:uppercase;overflow-wrap:anywhere}
+.studio .control .line{display:block}
+.studio #percent{display:block;font:800 2em/1.26 Manrope;color:var(--cyan);margin-top:.15em}
+.studio .track{height:.64em;margin:.55em 0 .76em;background:color-mix(in srgb,var(--ink) 21%,transparent)}
+.studio #bar{background:var(--cyan);border-radius:1em}
+.studio #steps{flex:1;min-height:0}
+.studio #steps .step{gap:.83em;min-height:0;font-size:1em;padding-left:1.2em;line-height:1.25}
+.studio #steps .step>span:first-child{width:1.52em;height:1.52em;font-size:.95em;font-weight:700;background:var(--bg);color:var(--muted);border:1.6px solid currentColor}
+.studio #steps .step:not(:last-child):before{left:1.92em;background:var(--muted);width:1px;border:0}
+.studio #steps .step.ok:not(:last-child):before{background:var(--cyan)}
+.studio #steps .step:is(.ok,.live)>span:first-child{color:var(--cyan);box-shadow:none}
+.studio #steps .step.live{font-weight:850}
+.studio #status{font-size:1.02em;color:var(--ink);margin:1.12em 0;min-height:1.4em;display:flex;align-items:center;gap:.66em}
+.studio #status:before{content:'';width:1em;height:1em;border-radius:50%;border:1.5px solid var(--muted);background:linear-gradient(var(--muted),var(--muted)) 50% 26% / 1px 28% no-repeat,linear-gradient(32deg,transparent 39%,var(--muted) 40% 54%,transparent 55%) 75% 65% / 34% 30% no-repeat}
+.studio #action{font:760 1.04em/1.22 Manrope;border:1.4px solid currentColor;height:2.82em;min-height:2.62em;border-radius:.64em;color:var(--ink);padding:0 .5em;background:none}
+.studio #action svg{fill:var(--red);color:var(--red);height:1.5em;width:1.5em}
+.studio main>#flowChart{margin:2.4vh var(--pad) 0;padding:0 .5em 0 0;height:calc(var(--chart) - 2vh);gap:2.4em;font-size:.96em;background:none;border:0;--util:var(--cyan);--heat:var(--amber)}
+.studio main #flowPlot{margin-bottom:1.85em;font-size:.94em}
+.studio main #flowLegend{gap:.95em}
+.studio main #flowLegend div{gap:.61em;color:var(--ink)}
+.studio main #flowLegend b{font-size:1.22em;min-width:3.4em}
+.studio main .flowHeat b{color:var(--amber)}
+.studio main .flowUtil b{color:var(--cyan)}
+.studio main .flowHeat:before{background:var(--amber)!important}
+.studio main .flowUtil:before{background:var(--cyan)!important}
+.studio main #flowNow:before{content:'';position:absolute;inset:-.2em auto auto -.2em;width:.47em;height:.47em;background:var(--ink);border-radius:50%}
+.studio main #flowPlot .flowGrid{opacity:.25}
+.studio main #flowAxis span{top:.45em}
+.studio main #flowMarks span{opacity:.4}
+@media(max-height:650px),(max-width:980px){
+
+
+ .studio .grid{padding-block:1.9vh}
+ .studio #status{margin:.5em 0}
+ .studio #tabs button{font-size:.91em;gap:.34em}
+}
+@media(max-width:1050px){
+ .studio header .brand .software{display:none}
+ .studio .tools{gap:.44em}
+ .studio #tabs button{font-size:.88em}
+}
+@media(max-width:860px){
+ .studio header #mode{display:none}
+ .studio #tabs{display:flex;gap:4px}
+ .studio #tabs button{font-size:11px}
+ .studio #tabs button svg{display:none}
+ .studio #tabs button.active:after{display:block}
+}
+@media(max-width:730px){
+ .studio header :is(#builder,#systemInfo){display:none}
+ .studio #tabs{overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
+ .studio .grid{grid-template-columns:1fr 1fr;grid-template-rows:minmax(300px,1fr) 240px;min-height:580px;column-gap:1em}
+ .studio .grid>.scene{grid-row:2;grid-column:1/-1}
+ .studio main>#flowChart{gap:.75em}
+}
+.studio .grid .flowRow{padding-block:.15em}
+@media(max-height:650px){
+ .studio .grid .flowRow{padding-block:.065em}
+ .studio .grid #flowSwitch{margin-block:.45em}
+ .studio .grid .control #percent{font-size:1.55em}
+}

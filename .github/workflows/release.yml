@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.405'
+          cache: true
+          cache-dependency-path: Tester/packages.lock.json
       - name: Check Windows inventory and sensors without stress
         shell: pwsh
         run: |
@@ -38,12 +40,16 @@ jobs:
           if ($LASTEXITCODE) { throw 'Checkpoint recovery failed' }
           node Checks/inspect-windows.cjs out/app/ByteBridge.exe
   release:
-    needs: inspect
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+      published: ${{ steps.publish.outputs.published || steps.version.outputs.recheck }}
     if: github.ref == 'refs/heads/main' && github.repository == 'kingbood/ByteBridge-Tester'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write
+      actions: read
       id-token: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -52,6 +58,8 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.405'
+          cache: true
+          cache-dependency-path: Tester/packages.lock.json
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         with:
           cosign-release: 'v3.1.6'
@@ -59,6 +67,7 @@ jobs:
         id: version
         env:
           PILOT_DOMAIN: ${{ inputs.pilot_domain }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's|.*<Version>\([0-9.]*\)</Version>.*|\1|p' Tester/Tester.csproj)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -71,9 +80,33 @@ jobs:
           echo "BB_VERIFY_ORIGIN=http://127.0.0.1:39141/" >> "$GITHUB_ENV"
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           if git ls-remote --heads "$remote" > branches && grep -q 'refs/heads/updates$' branches; then
-            git clone -b updates --depth 1 "$remote" out/feed
+            git clone -b updates --depth 2 "$remote" out/feed
             previous=$(jq -r '.payload|@base64d|fromjson|.version' out/feed/stable.json)
-            if [[ "$previous" == "$version" ]]; then echo "Already published $version"; echo "skip=yes" >> "$GITHUB_OUTPUT"; fi
+            [[ "$previous" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            if [[ "$previous" == "$version" ]]; then
+              # A feed push can succeed even when uploading the installer fails.
+              # Only replay Windows tests for the original, complete release.
+              if ! release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version"); then
+                echo "::error::Signed feed already at $version but release v$version is unavailable"
+                exit 1
+              fi
+              if [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/v$version" --jq .sha) != "$GITHUB_SHA" ]]; then
+                echo "::error::Version $version belongs to another commit. Increase the version."
+                exit 1
+              fi
+              jq -e --arg tag "v$version" '
+                def complete($name): [.assets[] | select(.name==$name and .state=="uploaded" and .size>0
+                  and (.digest | test("^sha256:[0-9a-f]{64}$")))] | length==1;
+                .tag_name==$tag and .draft==false and .prerelease==false and
+                complete("ByteBridge-Setup.exe") and complete("tester-release.json")
+              ' <<<"$release" >/dev/null || { echo "::error::Incomplete release v$version"; exit 1; }
+              dotnet run --project Checks -c Release -- --verify-stable out/feed/stable.json "$version"
+              previous=$(git -C out/feed show HEAD^:stable.json | jq -er '.payload|@base64d|fromjson|.version')
+              [[ "$previous" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$version" ]]
+              echo "skip=yes" >> "$GITHUB_OUTPUT"
+              echo "recheck=yes" >> "$GITHUB_OUTPUT"
+            fi
+            echo "previous=$previous" >> "$GITHUB_OUTPUT"
           else
             git init -b updates out/feed
             git -C out/feed remote add origin "$remote"
@@ -85,7 +118,8 @@ jobs:
           dotnet run --project Checks -c Release
           dotnet run --project GraphicsChecks -c Release
           node Checks/recovery.cjs
-          node --test Adapter/test.mjs
+          node --test Adapter/test.mjs Checks/sync-pages.test.mjs
+          bash -n Installer/ship.sh
           dotnet publish Tester -c Release --no-restore -o out/app -p:DebugType=None "-p:BridgeOrigin=$BB_VERIFY_ORIGIN"
           cp -r Licenses out/app/
           # NSIS is in Ubuntu universe. Unrelated third-party feeds can be unavailable.
@@ -100,6 +134,13 @@ jobs:
           node Installer/manifest.mjs
           makensis -V2 Installer/setup.nsi
           node Installer/release.mjs "$BB_VERIFY_ORIGIN"
+      # Keep the signer and its output on this runner. Only the unsigned
+      # build can overlap Windows inspection. Fail closed on missing status.
+      - name: Require successful Windows inspection before signing
+        if: steps.version.outputs.skip != 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash Installer/require-inspect.sh
       - name: Sign, verify with the actual updater and test every object
         if: steps.version.outputs.skip != 'yes'
         run: |
@@ -119,6 +160,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Publish only after all checks pass
+        id: publish
         if: steps.version.outputs.skip != 'yes' && inputs.pilot_domain == ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -128,4 +170,28 @@ jobs:
           git -C out/feed add stable.json objects
           git -C out/feed -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Windows $VERSION from $GITHUB_SHA"
           git -C out/feed -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/updates
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "ByteBridge Hardware Tester $VERSION" --notes-file Installer/release-notes.txt out/ByteBridge-Setup.exe out/tester-release.json
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "ByteBridge Hardware Tester $VERSION" --notes-file Installer/release-notes.txt out/ByteBridge-Setup.exe out/tester-release.json --latest
+          echo "published=yes" >> "$GITHUB_OUTPUT"
+  installed:
+    needs: [inspect, release]
+    if: needs.release.outputs.published == 'yes'
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [ "${{ needs.release.outputs.previous || needs.release.outputs.version }}", "${{ needs.release.outputs.version }}" ]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: Checks
+      - name: Verify installed version and both Windows links
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM_VERSION: ${{ matrix.version }}
+          TARGET: ${{ needs.release.outputs.version }}
+        run: ./Checks/installed-update.ps1 -FromVersion $env:FROM_VERSION -ExpectedVersion $env:TARGET

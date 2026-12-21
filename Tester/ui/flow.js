@@ -44,6 +44,30 @@ window.FlowHUD=(()=>{
  </div>`
  document.body.append(root)
  const timeline=window.flowTimeline(root)
+ // Move the existing panel with the inspected frame. Both views keep one
+ // sensor history, one set of warnings and the user's current detail mode.
+ const panel=el('flowData'),grid=document.querySelector('main>.grid')
+ const links=document.querySelector('.monitor .historyLinks'),linkSlot=links.parentElement
+ let dashboard=null
+ function dock(on){
+  if(on){
+   grid.prepend(panel)
+   panel.append(links)
+  }else{
+   linkSlot.append(links)
+   el('flowCycle').before(panel)
+  }
+ }
+ function overview(){
+  if(!dashboard||active)return
+  const {s,v,name,width}=dashboard
+  const stage={vram:'VRAM до прогрева',stress:'Вычисления OpenCL',gpuRest:'Отдых перед DirectX 11',
+   afterGl:'Подготовка к VRAM',warmVram:'VRAM после прогрева',bench:'Бенчмарк'}
+  const api=v.handoff?'Переход к OpenGL':v.glRunning?'OpenGL':'DirectX 11'
+  text('flowModel',name||'Видеокарта')
+  text('flowMode',last?api+' · '+width+' × '+width*9/16:stage[s.phase]||'Первичная проверка')
+  telemetry(dashboard)
+ }
  const expand=document.createElement('button')
  expand.id='flowExpand'
  expand.textContent='Открыть сцену'
@@ -117,8 +141,7 @@ window.FlowHUD=(()=>{
   put(status,main.label)
   text('flowWarnings',warnings.slice(1).map(w=>w.label).join(' · '))
  }
- function telemetry(){
-  const {s,v}=last
+ function telemetry({s,v}=last){
   const measuring=s.phase==='render'
   const pairs=measuring?v.dxFrames:null
   const checked=measuring&&(pairs>0||v.dxErrors>0)
@@ -127,7 +150,11 @@ window.FlowHUD=(()=>{
   const fan=(x,y,u)=>[unit(x,u),unit(y,u)].filter(Boolean).join(' / ')||null
   const rpm=fan(v.fan0Rpm??s.rpm,v.fan1Rpm,' об/мин')
   const pct=fan(v.fan0Pct,v.fan1Pct,'%')
-  health(s,v,total)
+  if(!s.phase){
+   el('flowHealth').dataset.tone='wait'
+   text('flowHealth','Ожидание данных')
+   text('flowWarnings','')
+  }else health(s,v,total)
   row('Загрузка GPU',unit(s.load,'%'),false,true)
   row('Температура GPU',celsius(s.temp),false,true)
   row('Hotspot',celsius(s.hotspot))
@@ -172,6 +199,7 @@ window.FlowHUD=(()=>{
   el('flowDetails').hidden=!value
   el('flowScroll').scrollTop=0
   if(active)telemetry()
+  else overview()
  }
  el('flowAdvanced').onclick=()=>mode(true)
  el('flowSimple').onclick=()=>mode(false)
@@ -184,6 +212,7 @@ window.FlowHUD=(()=>{
   if(!canvas||!last||active||document.querySelector('dialog[open]'))return
   active=true
   focus=document.activeElement
+  if(dashboard)dock(false)
   expand.hidden=true
   el('flowFrame').append(canvas)
   root.hidden=false
@@ -204,6 +233,7 @@ window.FlowHUD=(()=>{
   slot.after(canvas)
   expand.hidden=false
   timeline.overlay(false)
+  if(dashboard){dock(true);overview()}
   if(focus?.isConnected&&document.hasFocus())focus.focus({preventScroll:true})
   focus=null
  }
@@ -292,6 +322,11 @@ window.FlowHUD=(()=>{
   tick()
  }
  function finish(){
+  if(dashboard){
+   dashboard=null
+   dock(false)
+   document.body.classList.remove('studio')
+  }
   release()
   running=false
   windowMode(false)
@@ -307,9 +342,16 @@ window.FlowHUD=(()=>{
  }
  return {
   tick,windowMode,refresh,
+  identify(name){if(dashboard){dashboard.name=name;overview()}},
   begin(node,seconds,extra){
    reset()
    target=node;running=true
+   if(node.id==='dxLive'){
+    document.body.classList.add('studio')
+    dashboard={s:{},v:{}}
+    dock(true)
+    overview()
+   }
    timeline.start(node.id==='nbLive',seconds,extra)
   },
   sample(node,s,v,width,name){
@@ -320,8 +362,9 @@ window.FlowHUD=(()=>{
    if(timeline.empty)timeline.resolve(laptop,v.dualApi===1?glWindowSeconds+(v.gpuRestPlanSec||0):0)
    remember(s,v)
    timeline.add(s,v)
-   if(s.phase!=='gpuWarmup'&&s.phase!=='render'){last=null;return}
-   last={s,v,laptop,width,name}
+   const packet={s,v,laptop,width,name}
+   last=s.phase==='gpuWarmup'||s.phase==='render'?packet:null
+   if(dashboard){dashboard=packet;overview()}
   },
   frame(node){
    if(canvas||!last||node!==target)return

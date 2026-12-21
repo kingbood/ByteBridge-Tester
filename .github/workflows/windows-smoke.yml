@@ -1,18 +1,14 @@
-name: Verify installed Windows update
+name: Legacy Windows upgrade from 0.11.7
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/windows-smoke.yml']
-  workflow_run:
-    workflows: ['ByteBridge Windows release']
-    types: [completed]
-    branches: [main]
+  # Background compatibility check, independent of stable publishing.
+  schedule:
+    - cron: '17 4 * * 1'
 permissions:
   contents: read
 jobs:
   update:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    if: github.ref == 'refs/heads/main' && github.repository == 'kingbood/ByteBridge-Tester'
     runs-on: windows-2025
     timeout-minutes: 18
     steps:

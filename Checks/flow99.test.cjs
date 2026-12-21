@@ -62,7 +62,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   const sample={phase:'render',sec:462,temp:62,load:98,mhz:740}
   const results={dxFlow99:1,dxMode:2,dxLoad:98.52,dxLoadPeak:100,dx99RequestedSec:600,dxObservedSec:600,dx99Sec:599.99,dx99LongestSec:497.99,dxCoolingSamples:1}
   await msg({type:'sample',sample,counters:{dxFlow99:1}})
-  assert.match(await p.innerText('#gpuReadings'),/99–100%/)
+  assert.match(await p.innerText('#flowStats'),/98%/)
   await p.click('#history')
   assert.match(await p.innerText('#insp-note'),/99–100%/)
   await msg({type:'done',report:{model:'GT 720M',state:'diagnostic',plan:{...plan,gpuMode:2},elapsed:1240,samples:[sample],reason:'Диагностика завершена',results}})

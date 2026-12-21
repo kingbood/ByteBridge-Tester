@@ -212,9 +212,9 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  const limits={stopC:73,hotspotStopC:86,vramStopC:82,dxCooling:1}
  for(const sample of samples)await deliver({type:'sample',sample:{...sample,temp:68},counters:limits})
  assert.equal(await n.locator('#gpuHud button').count(),0)
- assert(await n.isVisible('#gpuReadings'))
- assert.match(await n.innerText('#gpuReadings'),/68 °C/)
- assert.equal(await n.locator('#gpuReadings').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)')
+ assert(await n.isVisible('#flowStats'))
+ assert.match(await n.innerText('#flowStats'),/68 °C/)
+ assert.equal(await n.locator('#flowStats').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)')
  assert.match(await n.innerText('#safety'),/Снижаем нагрузку.*GPU 73 °C.*Hotspot 86 °C.*VRAM 82 °C/)
  assert.match(await n.innerText('.step.live'),/DirectX 11/)
  assert.match(await n.innerText('#metrics'),/пар\/с/)
