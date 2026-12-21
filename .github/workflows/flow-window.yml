@@ -1,0 +1,22 @@
+name: Flow native window checks
+on:
+  push:
+    branches: [feature/flow-window-telemetry]
+permissions:
+  contents: read
+jobs:
+  window:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      BB_WINDOW_CHECK: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - run: dotnet restore Tester --locked-mode
+      - run: dotnet publish Tester -c Release --no-restore -o out/app -p:DebugType=None
+      - run: dotnet run --project ResumeChecks -c Release
