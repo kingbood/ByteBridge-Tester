@@ -133,7 +133,8 @@ sealed partial class MainForm : Form {
     RunJournal? currentLog;
     public MainForm(Launch param) {
         launch=param;
-        Text="ByteBridge Hardware Tester";
+        Text="ByteBridge Tester";
+        FormBorderStyle=FormBorderStyle.Sizable;
         using var iconData=typeof(MainForm).Assembly.GetManifestResourceStream("ByteBridge.BB.ico")!;
         Icon=new System.Drawing.Icon(iconData);
         StartPosition=FormStartPosition.CenterScreen;
@@ -141,8 +142,23 @@ sealed partial class MainForm : Form {
         ClientSize=new Size(1192,788);
         MinimumSize=new Size(800,610);
         Controls.Add(web);
+        string placement=Path.Combine(Root,"window.json");
+        Load+=(_,_)=>LoadPlacement(placement);
         Shown+=Setup;
-        FormClosing+=(_,closing)=>{if(activating){closing.Cancel=true;return;}updateCancel.Cancel();StopWorker();currentLog?.Interrupt("window_closed");};
+        FormClosing+=(_,closing)=>{
+            if(activating){closing.Cancel=true;return;}
+            if(closing.CloseReason==CloseReason.UserClosing&&Visible&&busy&&
+               (worker!=null||scenarioCancel!=null||inspectorDrain!=null)){
+                using var prompt=ExitPrompt();
+                if(prompt.ShowDialog(this)!=DialogResult.OK){closing.Cancel=true;return;}
+            }
+            SavePlacement(placement);
+            updateCancel.Cancel();
+            scenarioCancel?.Cancel();
+            inspectorDrain?.Cancel();
+            StopWorker();
+            currentLog?.Interrupt("window_closed");
+        };
         FormClosed+=(_,_)=>bridge.Dispose();
     }
     async void Setup(object? sender,EventArgs args) {
@@ -408,6 +424,7 @@ sealed partial class MainForm : Form {
                 command=$"progress:{key}:{(resume?"yes":"no")}:{command}";
             }
             else if(automatic)command="automatic:"+command;
+            flowAvailable=plan.Kind=="gpu"&&!plan.Combined&&!plan.DxProbe;
             p.StandardInput.WriteLine(command);
             while(true) {
                 string? line;
@@ -457,7 +474,6 @@ sealed partial class MainForm : Form {
                     // Never queue previews behind a slow or suspended WebView.
                     // Keep consuming worker output so checks and safety can run.
                     if(plan.Kind=="gpu"&&!previewPending&&!IsDisposed&&Visible&&WindowState!=FormWindowState.Minimized&&web.CoreWebView2!=null){
-                        flowAvailable=!plan.Combined&&!plan.DxProbe;
                         previewPending=true;
                         web.CoreWebView2.PostWebMessageAsJson(line);
                     }
