@@ -98,7 +98,7 @@
   setText('nbPercent',n+'%');$('nbBar').style.width=n+'%'
   $('nbBar').parentElement.setAttribute('aria-valuenow',n)
  }
- let warmup=0,resumeWarmup=0,preparing=false
+ let warmup=0,resumeWarmup=0,preparing=false,graphicsStart=0
  const stageClock=displayClock(t=>{
   const measured=secondsFor(sequence[i]),limit=measured+warmup,sec=Math.min(t,limit)
   setText('nbElapsed',clock(sec))
@@ -237,6 +237,7 @@
  $('nbReset').onclick=()=>{zoom=false;render?.view('front')}
  $('nbZoom').onclick=()=>{render?.zoom(zoom?1/1.35:1.35);zoom=!zoom}
  function hideFrame(){
+  render?.warning?.clear()
   const wasHidden=$('nbLive').hidden
   clearPreview($('nbLive'))
   if(wasHidden)return
@@ -525,6 +526,7 @@
    }
    case 'previewFrame':
     if(running&&sequence[i]==='gpu'){
+     render?.warning?.clear()
      drawPreview($('nbLive'),m.bitmap)
      if($('nbLive').hidden){
       $('nbLive').hidden=false
@@ -535,6 +537,7 @@
     }
     break
    case 'laptopStep':
+    graphicsStart=m.plan?.kind==='gpu'?m.plan.seconds*.3:0
     status('');$('nbPick').replaceChildren()
     hideFrame()
     stopClocks();i=m.index;warmup=warmupSeconds(m.counters?.profileWarmup??m.dxWarmupSec);preparing=false
@@ -547,6 +550,9 @@
     m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();stageClock.start();send('choose',{index})};$('nbPick').append(b)});break
    case 'laptopTick':if(running)stageClock.sync(m.sec);break
    case 'laptopSample':
+    if(running&&graphicsStart&&m.sample.phase==='stress')
+     render?.warning?.sync(graphicsStart-m.sample.sec,matchMedia('(prefers-reduced-motion: reduce)').matches)
+    else if(m.sample.phase!=='gpuWarmup')render?.warning?.clear()
     if(m.sample.phase==='handoff')m.sample={...m.sample,phase:'gpuWarmup'}
     preparing=m.sample.phase==='gpuWarmup'
     warmup=warmupSeconds(m.counters?.profileWarmup??m.dxWarmupSec)
@@ -554,7 +560,7 @@
     else if(m.counters?.glRunning)setText('nbPhase',preparing?'OpenGL · проверка стабильности':m.sample.phase==='afterGl'?'Подготовка к VRAM':'OpenGL · сверка кадров')
     else if(preparing)setText('nbPhase','Прогрев 3D · вне зачёта')
     else if(m.sample.phase==='render')setText('nbPhase',Number.isFinite(m.sceneFps)?'DirectX 11 · '+Math.round(m.sceneFps)+' FPS':'DirectX 11 · сверка кадров')
-    else {hideFrame();setText('nbPhase','Измерение показателей')}
+    else {if(!$('nbLive').hidden)hideFrame();setText('nbPhase','Измерение показателей')}
     if(running)stageClock.sync(m.sample.sec+(m.counters?.glExtensionSec||0))
     if(running&&sequence[i]==='gpu')FlowHUD.sample($('nbLive'),m.sample,m.counters||{sceneFps:m.sceneFps},+$('nbSize').value,graphicsName)
     setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');break

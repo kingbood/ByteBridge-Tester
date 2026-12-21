@@ -131,7 +131,7 @@ public sealed class PagesJob {
             finished=r.GetProperty("finished").GetDateTimeOffset().ToUnixTimeMilliseconds(),
             model=Trim(r.GetProperty("model").GetString(),98),errors=r.GetProperty("errors").GetInt64(),
             passes=r.GetProperty("passes").GetInt64(),elapsed=r.GetProperty("elapsed").GetDouble(),
-            peaks,values,facts,missingCount=r.GetProperty("missing").GetArrayLength()};
+            peaks,values,facts,gpuChart=plan.Kind=="gpu"?GpuTimeline.Pack(r):null,missingCount=r.GetProperty("missing").GetArrayLength()};
     }
     static (Dictionary<string,double>,Dictionary<string,double>) Measurements(JsonElement r) {
         var peaks=new Dictionary<string,double>();
@@ -181,14 +181,15 @@ public sealed class PagesJob {
         // Modern GPU graphs and provenance use the local listener, with the
         // short original route as the shell destination. Other profiles and
         // older clients keep their original self-contained URL budget.
-        int maxBytes=Kind=="gpu"&&values.ContainsKey("gpuProof")?11900:1280;
+        var gpuChart=Kind=="gpu"?GpuTimeline.Pack(r):null;
+        int maxBytes=gpuChart!=null?38000:Kind=="gpu"&&values.ContainsKey("gpuProof")?11900:1280;
         while(true){
             plain=Pack(JsonSerializer.SerializeToUtf8Bytes(new{
                 v=2,version=r.GetProperty("version").GetString(),truncated,unit,buyer=Buyer,kind=Kind,level=plan.Level,seconds=plan.Seconds,model,state,reason=state=="completed"?"":reason,
                 finished=r.GetProperty("finished").GetDateTimeOffset().ToUnixTimeMilliseconds(),
                 elapsed=Math.Round(r.GetProperty("elapsed").GetDouble(),values.ContainsKey("dxWarmupSec")?2:1),
                 errors=r.GetProperty("errors").GetInt64(),passes=r.GetProperty("passes").GetInt64(),
-                values,packed,peaks,facts,absent,missingCount
+                values,packed,peaks,facts,absent,missingCount,gpuChart
             },Compact));
             if(plain.Length<=maxBytes && facts.Count<=96 && absent.Count<=128)break;
             truncated=true;

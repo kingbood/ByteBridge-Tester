@@ -1,3 +1,4 @@
+import {noiseWarning} from './noise.js'
 import {stream} from './stream.js'
 import {decal,keyboard,lidArt,sockets,wallpaper} from './notebook-art.js'
 import * as T from 'three'
@@ -180,6 +181,7 @@ function viewer(canvas){
  select.zoom=factor=>{camera.zoom=Math.max(.65,Math.min(2.4,camera.zoom*factor));draw()}
  canvas.onwheel=e=>{if(item){e.preventDefault();select.zoom(e.deltaY<0?1.12:1/1.12)}}
  canvas.ondblclick=()=>select.view('front')
+ select.warning=noiseWarning(canvas,renderer,scene,camera,()=>item,draw)
  return select
 }
 window.Laptop3D={models,identify,viewer,build}

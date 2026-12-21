@@ -78,6 +78,36 @@ static class PassportTests {
             if(link.Length<=1900||link.Length>16100||target.BrowserDestination(link)!=PagesJob.Site+"#"+route+"/"+Guid.Parse(id).ToString("D"))
                 throw new Exception("GPU loopback size or fallback route");
         }
+        // Basic and Pro use the same timeline codec. Include a reading with no
+        // load, a true zero and a short gap while switching graphics APIs.
+        var dual=new Report(new Plan("gpu",5400){Level=3,GpuMode=2,RenderWidth=1920}){Finished=DateTimeOffset.UtcNow};
+        dual.Results["dualApi"]=dual.Results["gpuProof"]=1;
+        dual.Samples.Add(new(100,"vram",42));
+        dual.Samples.Add(new(1620,"gpuWarmup",50,Load:0));
+        var rng=new Random(35);
+        for(int i=0;i<3601;i++)dual.Samples.Add(new(1630+.75*i,"render",rng.Next(500,900)/10d,Load:rng.Next(1001)/10d));
+        dual.Samples.Add(new(4331,"warmVram",60));
+        dual.GlSamples=[new(4330.25,"handoff",76.5){GpuTelemetryGap=true},new(4330.5,"gpuWarmup",76,Load:7)];
+        for(int i=0;i<801;i++)dual.GlSamples.Add(new(4334+.75*i,"render",rng.Next(500,900)/10d,Load:rng.Next(1001)/10d));
+        dual.GlSamples.Add(new(4935,"afterGl",65));
+        var rawDual=JsonSerializer.SerializeToElement(dual,Wire.Opt);
+        var stage=JsonSerializer.SerializeToElement(PagesJob.LaptopStage(rawDual),Wire.Opt);
+        string chart=stage.GetProperty("gpuChart").GetString()!;
+        var binary=Convert.FromBase64String(chart[2..]);
+        if(binary.Length!=4405*5||binary[2]!=244||binary[3]!=0||binary[4]!=1||
+           binary[3602*5]!=250||binary[3602*5+3]!=255||binary[3602*5+4]!=174||
+           binary[^1]>>4!=4)throw new Exception("GPU timeline loss");
+        var dualLink=PagesJob.Parse($"bytebridge://pages/gpu/{id}/{Convert.ToHexStringLower(key)}")!.ReturnLink(rawDual);
+        if(dualLink.Length>52100||dualLink.Length<16000)throw new Exception("GPU timeline packet size");
+        var encoded=dualLink.Split('.').Last().Replace('-','+').Replace('_','/');
+        var data=Convert.FromBase64String(encoded.PadRight((encoded.Length+3)/4*4,'='));
+        var compressed=new byte[data.Length-28];
+        using(var cipher=new AesGcm(key,16))
+            cipher.Decrypt(data.AsSpan(0,12),data.AsSpan(12,compressed.Length),data.AsSpan(data.Length-16),compressed,Encoding.ASCII.GetBytes("bb1/"+id+"/gpu"));
+        using(var unzip=new GZipStream(new MemoryStream(compressed),CompressionMode.Decompress))
+        using(var doc=JsonDocument.Parse(unzip))
+            if(doc.RootElement.GetProperty("gpuChart").GetString()!=chart)throw new Exception("GPU timeline mismatch");
+        Console.WriteLine($"GPU timeline in both passport formats, {binary.Length/5} points, {dualLink.Length} chars");
         // The 32-row cap applies to the summary only. All other metrics are
         // delivered as expandable groups in the same authenticated packet.
         var buyer=PagesJob.Parse($"bytebridge://order/gpu/{id}/{Convert.ToHexStringLower(key)}/1800/3/3840")!;

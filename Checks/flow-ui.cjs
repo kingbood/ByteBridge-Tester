@@ -141,8 +141,15 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   await approve()
   const sendPoint=(phase,sec,more={})=>msg({type:'sample',sample:{...sample(phase,sec),load:phase==='handoff'?7:98},
     counters:{dualApi:1,apiDuration:600,apiSec:sec-360,glRunning:sec>=971?1:0,dxWarmupSec:10,...more}})
+  const cue=p.locator('.bb-noise')
+  await sendPoint('stress',346)
+  assert.equal(await cue.count(),0)
+  await sendPoint('stress',350)
+  assert.match(await cue.innerText(),/щас будет шумно!/i)
+  assert(!await cue.evaluate(el=>el.classList.contains('particles')),'reduced motion')
   await sendPoint('gpuWarmup',360)
   await frame()
+  assert.equal(await cue.count(),0)
   await sendPoint('gpuWarmup',361)
   await sendPoint('render',362)
   assert.match(await p.getAttribute('#flowUsageLine','d'),/L/)
@@ -151,6 +158,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   assert.equal(await p.textContent('#flowUsage'),'7%')
   assert.match(await p.textContent('#flowPhase'),/Переход/)
   await sendPoint('gpuWarmup',972)
+  assert.equal(await cue.count(),0)
   await sendPoint('render',973)
   assert.equal(await p.textContent('#flowAxis span:first-child'),'00:00')
   assert.match(await p.textContent('#flowMarks'),/DX11OpenGL/)
@@ -191,7 +199,12 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    assert.equal(request.renderWidth,resume?640:3840)
    await msg({type:'laptopStep',index:4,plan:{...plan,renderWidth:request.renderWidth},at:resume?540:0,dxWarmupSec:resume?60:0})
 
+   if(!resume){
+    await msg({type:'laptopSample',sample:sample('stress',355),counters:{}})
+    assert.match(await cue.innerText(),/щас будет шумно!/i)
+   }
    await checkFlow(true)
+   assert.equal(await cue.count(),0)
   }
   assert.deepEqual(failures,[])
   console.log('Flow UI passed on desktop and laptop, including stop, escape, both palettes, warm-up, checked frame, exit and resume')

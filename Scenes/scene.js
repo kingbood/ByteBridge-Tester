@@ -1,3 +1,4 @@
+import {noiseWarning} from './noise.js'
 import {stream} from './stream.js'
 import {models,resolve} from './catalog.js'
 window.bbModels={models,resolve}
@@ -191,7 +192,7 @@ function create(host){
     if(fixed)rig.position.set(0,0,0)
     else rig.position.set(.085,-.146+.046*Math.sin(time*.83),0)
     dust.material.uniforms.clock.value=time
-    if(renderer)renderer.render(world,camera)
+    if(renderer){if(rig.visible)renderer.render(world,camera)}
     else fallback(rig,camera)
   }
   function schedule(){
@@ -246,7 +247,8 @@ function create(host){
     invalidate()
   }
   setTheme(document.documentElement.classList.contains('dark'))
-  return {select,reset,view,setTheme,lowMemory:()=>{
+  const warning=noiseWarning(canvas,renderer,world,camera,()=>rig,invalidate)
+  return {warning,select,reset,view,setTheme,lowMemory:()=>{
     constrained=true;fit();invalidate()
   },zoom:()=>{zoom=zoom>1?1:1.34;invalidate()},update(stop,active,value){
     const changed=paused!==stop||!!load!==!!active

@@ -1,0 +1,173 @@
+import * as T from 'three'
+
+// Capture the actual transformed meshes, including fan rotation, once. Sampling
+// triangle area avoids turning dense bevels into solid lines of particles.
+function surface(root,camera,count,random){
+ root.updateWorldMatrix(true,true)
+ camera.updateMatrixWorld()
+ const faces=[],a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),normal=new T.Vector3()
+ let total=0
+ root.traverseVisible(o=>{
+  if(!o.isMesh)return
+  const p=o.geometry.attributes.position,index=o.geometry.index
+  const read=(i,v)=>v.fromBufferAttribute(p,index?index.getX(i):i).applyMatrix4(o.matrixWorld)
+  for(let i=0;i<(index?.count??p.count)-2;i+=3){
+   read(i,a);read(i+1,b).sub(a);read(i+2,c).sub(a)
+   const area=normal.crossVectors(b,c).length()
+   if(!area||normal.z<0)continue
+   total+=area
+   faces.push([total,a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z])
+  }
+ })
+ if(!faces.length)throw Error('No visible surfaces')
+ const out=new Float32Array(count*3)
+ for(let i=0,j=0;i<count;i++){
+  const at=total*(i+random())/count
+  while(j<faces.length-1&&faces[j][0]<at)j++
+  const f=faces[j],u=Math.sqrt(random()),v=u*random()
+  a.set(f[1]+(u-v)*f[4]+v*f[7],f[2]+(u-v)*f[5]+v*f[8],f[3]+(u-v)*f[6]+v*f[9])
+  a.applyMatrix4(camera.matrixWorldInverse)
+  // Camera-relative depth drives the expansion and parallax of each point.
+  const depth=-a.z/camera.position.z
+  a.applyMatrix4(camera.projectionMatrix)
+  out.set([a.x,a.y,depth],3*i)
+ }
+ return out
+}
+
+function letters(){
+ const canvas=document.createElement('canvas')
+ canvas.width=480;canvas.height=224
+ const ctx=canvas.getContext('2d',{willReadFrequently:true})
+ ctx.textAlign='center';ctx.textBaseline='middle'
+ for(const [text,y,width] of [['ЩАС БУДЕТ',46,410],['ШУМНО!',153,452]]){
+  ctx.font='700 100px Oswald, sans-serif'
+  ctx.font='700 '+Math.min(132,100*width/ctx.measureText(text).width)+'px Oswald, sans-serif'
+  ctx.fillText(text,240,y)
+ }
+ const pixels=ctx.getImageData(0,0,480,224).data,points=[]
+ for(let y=0;y<224;y+=2)for(let x=0;x<480;x+=2)
+  if(pixels[(y*480+x)*4+3]>80)points.push((x-240)/240,(112-y)/240)
+ return points
+}
+
+function cloud(root,camera){
+ let seed=762
+ const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+ const points=letters(),count=points.length/2
+ if(!count)throw Error('No glyphs')
+ const geo=new T.BufferGeometry(),target=new Float32Array(count*3)
+ geo.setAttribute('position',new T.BufferAttribute(surface(root,camera,count,random),3))
+ for(let i=0;i<count;i++){
+  const j=i+Math.floor(random()*(count-i))
+  target.set([points[2*j]+(random()-.5)*.003,points[2*j+1]+(random()-.5)*.003,random()],3*i)
+  points[2*j]=points[2*i];points[2*j+1]=points[2*i+1]
+ }
+ geo.setAttribute('target',new T.BufferAttribute(target,3))
+ const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,
+  uniforms:{clock:{value:0},light:{value:0},density:{value:1},box:{value:new T.Vector4()}},
+  vertexShader:`
+   attribute vec3 target;
+   uniform float clock,light,density;
+   uniform vec4 box;
+   varying vec3 tint; varying float alpha;
+   void main(){
+    float s=target.z, a=6.283185*fract(171.2*s);
+    float t=smoothstep(.22,3.8,clock-s*.85);
+    float burst=sin(3.141593*t);
+    float depth=position.z + .55*burst*sin(27.*s);
+    vec2 destination=box.xy+target.xy*box.zw;
+    vec2 p=mix(position.xy,destination,t);
+    p+=burst*vec2(cos(a+t*3.1),sin(a+t*3.1))*(.13+.47*s);
+    p+=.002*t*vec2(cos(clock+65.*s),sin(clock+42.*s));
+    gl_Position=vec4(p/max(.35,mix(depth,1.,1.-burst)),0.,1.);
+    float pulse=.5+.5*sin(clock*1.6+s*187.);
+    vec3 moon=mix(vec3(.40,.69,1.),vec3(.95,.98,1.),pulse);
+    vec3 ink=mix(vec3(.04,.052,.075),vec3(.31,.325,.35),pulse);
+    vec3 bronze=mix(vec3(.52,.265,.045),vec3(.8,.45,.12),pulse);
+    tint=mix(moon,mix(ink,bronze,step(.86,fract(s*337.))),light);
+    alpha=mix(.42+.24*pulse,.95,t);
+    gl_PointSize=clamp((3.0+1.2*pulse+2.2*burst)*density,2.,9.);
+   }`,
+  fragmentShader:`
+   varying vec3 tint; varying float alpha;
+   void main(){
+    float r=length(gl_PointCoord-.5);
+    float core=1.-smoothstep(.06,.25,r),halo=1.-smoothstep(.09,.5,r);
+    gl_FragColor=vec4(tint,alpha*(.78*core+.22*halo));
+   }`})
+ const obj=new T.Points(geo,mat)
+ obj.frustumCulled=false;obj.renderOrder=10
+ return obj
+}
+
+// The diagnostic clock owns this cue. It never schedules a draw in the
+// stress renderer or delays the handoff to the first real preview frame.
+export function noiseWarning(canvas,renderer,world,camera,model,redraw){
+ const host=canvas.closest('.scene')
+ let overlay,particles,root,start,frame,remaining,previous=0,timer
+ function clear(){
+  clearTimeout(timer)
+  if(!overlay)return
+  cancelAnimationFrame(frame)
+  overlay.remove();overlay=null
+  if(particles){
+   world.remove(particles)
+   particles.geometry.dispose();particles.material.dispose()
+   particles=null
+  }
+  if(root)root.visible=true
+  root=null;redraw()
+ }
+ function paint(now){
+  if(!overlay||!particles)return
+  frame=requestAnimationFrame(paint)
+  if(now-previous<40||document.hidden)return
+  previous=now
+  const u=particles.material.uniforms
+  u.clock.value=(now-start)/1000
+  u.light.value=document.documentElement.classList.contains('dark')?0:1
+  const w=canvas.clientWidth,h=canvas.clientHeight
+  if(!w||!h)return
+  const width=overlay.clientWidth
+  u.box.value.set(1-width/w,0,Math.min(width*.91,h*.86)/w,Math.min(width*.91,h*.86)/h)
+  u.density.value=canvas.width/w
+  renderer.render(world,camera)
+ }
+ function update(seconds,still=false){
+  if(!host||!Number.isFinite(seconds)||seconds>10||seconds<0){clear();return}
+  if(!overlay){
+   overlay=document.createElement('div')
+   overlay.className='bb-noise'
+   overlay.setAttribute('role','status')
+   overlay.innerHTML='<strong>Щас будет шумно!</strong><span aria-live="off"></span>'
+   host.append(overlay)
+   start=performance.now()-(10-seconds)*1000
+   root=model()
+   if(root&&renderer&&!still){
+    try{
+     particles=cloud(root,camera)
+     world.add(particles);overlay.classList.add('particles')
+    }catch{particles=null}
+   }
+   if(root)root.visible=false
+   redraw()
+   if(particles)paint(performance.now())
+  }
+  remaining=Math.ceil(seconds)
+  overlay.lastElementChild.textContent=remaining?'До 3D · '+remaining+' с':'Запускаем 3D'
+  overlay.style.setProperty('--until',remaining/10)
+ }
+ function sync(left,still=false){
+  clearTimeout(timer)
+  if(!Number.isFinite(left)||left>12||left<0){clear();return}
+  const deadline=performance.now()+left*1000
+  function tick(){
+   const rest=Math.max(0,(deadline-performance.now())/1000)
+   if(rest<=10)update(rest,still)
+   if(rest>0)timer=setTimeout(tick,Math.max(20,(rest-Math.min(10,Math.ceil(rest)-1))*1000))
+  }
+  tick()
+ }
+ return {sync,clear}
+}

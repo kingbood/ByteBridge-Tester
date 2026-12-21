@@ -1118,6 +1118,7 @@ function receive(m){
  if(m.type==='resumeOffers')return offerRecovery(m.items)
  if(window.notebookMessage?.(m))return
  if(m.type.startsWith('scenario')&&(!series||series.finish))return
+ if(['done','problem','cancelled','scenarioResult','scenarioDone'].includes(m.type))scene?.warning?.clear()
  if(['done','problem','cancelled'].includes(m.type))InspectorUI.close()
  switch(m.type) {
   case 'scenarioStep':
@@ -1129,6 +1130,7 @@ function receive(m){
   case 'inspection':InspectorUI.packet(m);break
   case 'previewFrame':
    if(state==='running'&&(document.body.classList.contains('dxScene')||isWarmup())){
+     scene?.warning?.clear()
      drawPreview($('dxLive'),m.bitmap)
      $('dxLive').hidden=false
      document.body.classList.add('dxScene')
@@ -1187,6 +1189,9 @@ function receive(m){
   case 'heartbeat':if((kind==='mb'||disk())&&state==='running'&&Number.isFinite(m.sec)){componentClock.sync(m.sec)}break
   case 'sample':
    gpuStats=m.counters||{}
+   if(kind==='gpu'&&!demo&&!probing&&state==='running'&&m.sample.phase==='stress')
+     scene?.warning?.sync(seconds*.3-m.sample.sec,paused)
+   else if(m.sample.phase!=='gpuWarmup')scene?.warning?.clear()
    if(m.sample.phase==='handoff')m.sample={...m.sample,phase:'gpuWarmup'}
    if(gpuStats.glExtensionSec)m.sample.sec+=gpuStats.glExtensionSec
    samples.push(m.sample)
