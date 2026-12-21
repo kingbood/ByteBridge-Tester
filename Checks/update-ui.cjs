@@ -83,7 +83,7 @@ const assert=require('node:assert/strict')
  const plan={kind:'gpu',seconds:5400,gpuMode:2,renderWidth:1920,level:3}
  await send({type:'init',levels:{gpu:[1200,2700,5400]},options:{gpu:[1200,1800]},kind:'gpu',online:true,pages:true,buyer:true,listing:'test',sellerPlan:plan})
  assert.equal(await p.locator('#duration,#gpuSize,#gpuMinutes,input[name=gpuMode],input[name=testLevel]').count(),0)
- assert.match(await p.innerText('.fixedLevel'),/Pro · 1 ч 30 мин/)
+ assert.match(await p.innerText('.fixedLevel'),/Pro · 1 ч 40 мин .*DirectX 11 \+ OpenGL/)
  await p.check('#allowTest');await p.check('#allowSend')
  await p.click('#dialogActions .primary')
  assert.deepEqual(await p.evaluate(()=>actions.at(-1).plan),plan)

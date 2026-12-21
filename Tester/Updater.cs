@@ -88,8 +88,11 @@ internal static partial class Slots {
         return false;
     }
     public static void Prune(){
+        var handler=RegisteredCommand();
+        if(handler==null)return;
         foreach(string path in Directory.GetDirectories(Root)){
             var id=Path.GetFileName(path);
+            if(handler.Contains(path+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))continue;
             if(!Guid.TryParseExact(id,"N",out _)||id==Read(Active)||id==Read(Previous)||id==Here.Name)continue;
             try{
                 if(new DirectoryInfo(path).LinkTarget==null)Directory.Delete(path,true);
@@ -111,12 +114,21 @@ sealed partial class MainForm {
     bool booting=true,checking,activating;
     TaskCompletionSource<bool>? choice;
     string? updateStatus;
+    void ShowJob(){
+        if(launch.Pages==null&&launch.Notebook==null&&launch.Ticket==null)return;
+        Text="ByteBridge Hardware Tester · "+(Buyer?"Проверка из заказа":"Проверка из объявления");
+        if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+        Activate();
+        if(!ContainsFocus)FlashWindow(Handle,true);
+    }
     async Task Begin(){
         bool candidate=Slots.Candidate;
         if(!Slots.Portable&&!Slots.Acknowledge()){Close();return;}
-        if(restartKey==null&&!Slots.RepairProtocol())updateStatus="Не удалось обновить обработчик ссылок ByteBridge. Проверьте приложение по умолчанию для bytebridge.";
+        ShowJob();
+        bool protocolReady=restartKey!=null||Slots.RepairProtocol();
         if(restartKey==null&&!Slots.Portable&&!candidate&&await CheckUpdates(false))return;
         if(IsDisposed)return;
+        if(!protocolReady)updateStatus="Не удалось обновить обработчик ссылок ByteBridge. Проверьте приложение по умолчанию для bytebridge.";
         if(restartKey==null&&LocalOnly&&launch.Notebook==null&&!Slots.Portable)await OfferRecovery();
         if(IsDisposed)return;
         if(launch.Ticket!=null&&assignment==null)assignment=await bridge.Claim(launch.Ticket);
@@ -127,12 +139,7 @@ sealed partial class MainForm {
         if(IsDisposed)return;
         if(!SignalRestart()){Close();return;}
         booting=false;
-        if(launch.Pages!=null||launch.Notebook!=null||launch.Ticket!=null){
-            Text="ByteBridge Hardware Tester · "+(Buyer?"Проверка из заказа":"Проверка из объявления");
-            if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
-            Activate();
-            if(!ContainsFocus)FlashWindow(Handle,true);
-        }
+        if(restoredDraft||assignment!=null)ShowJob();
         if(!restoredDraft&&(launch.Pages??launch.Notebook) is {Buyer:false} draft)connection=ConnectTab(draft);
         else if(launch.Pages is {Buyer:true} order)connection=ConnectTab(order);
         Send(new{type="init",resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,flow99=Slots.Flow99,flowOption=!Slots.Portable&&LocalOnly&&launch.Notebook==null,updateStatus,build=Slots.Current,automatic=Slots.Auto,
@@ -142,6 +149,14 @@ sealed partial class MainForm {
             listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,levels=Plan.Levels,renderWidths=Plan.SelectableRenderWidths,
             maxCpuThreads=CpuProfiles.MaxThreads,cpuProfiles=TestScenario.AvailableProfiles(),
             lowMemory=SystemMemory.Read() is var memory&&(memory.TotalMiB<=4608||memory.AvailableMiB<1536)});
+    }
+    // Only the original tab can read this temporary status. Release its port
+    // before starting the updated process, which will confirm the actual job.
+    async Task NotifyUpdating(CancellationToken token){
+        if(launch.Pages is not {} job)return;
+        try{
+            await TabReturn.SendAsync(job,PagesJob.Site+"#bb-updating",token);
+        }catch(Exception e) when(e is IOException or OperationCanceledException or System.Net.Sockets.SocketException){}
     }
     async Task<bool> CheckUpdates(bool manual){
         checking=true;
@@ -189,16 +204,23 @@ sealed partial class MainForm {
                     if(!checking||last==percent||IsDisposed)return;
                     last=percent;Send(new{type="updating",percent});
                 }
-                Progress(0);
-                var progress=new Progress<int>(Progress);
-                await Task.Run(async ()=>{
-                    Directory.CreateDirectory(Slots.Root);
-                    Slots.Prune();
-                    await Updates.Stage(manifest,AppContext.BaseDirectory,folder,
-                        (hash,token)=>feed.GetStreamAsync("objects/"+hash+".bin",token),
-                        value=>((IProgress<int>)progress).Report(value),limit.Token);
-                    File.WriteAllBytes(Path.Combine(folder,"release.json"),raw);
-                },limit.Token);
+                using var notice=CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+                var notifying=NotifyUpdating(notice.Token);
+                try{
+                    Progress(0);
+                    var progress=new Progress<int>(Progress);
+                    await Task.Run(async ()=>{
+                        Directory.CreateDirectory(Slots.Root);
+                        Slots.Prune();
+                        await Updates.Stage(manifest,AppContext.BaseDirectory,folder,
+                            (hash,token)=>feed.GetStreamAsync("objects/"+hash+".bin",token),
+                            value=>((IProgress<int>)progress).Report(value),limit.Token);
+                        File.WriteAllBytes(Path.Combine(folder,"release.json"),raw);
+                    },limit.Token);
+                }finally{
+                    notice.Cancel();
+                    await notifying;
+                }
                 ct.ThrowIfCancellationRequested();
                 Slots.Store(high,manifest.Version);
                 // Pump WebView messages while the new process starts.

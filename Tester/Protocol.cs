@@ -52,23 +52,31 @@ internal static partial class Slots {
         }catch(Exception e) when(e is IOException or UnauthorizedAccessException or System.Security.SecurityException){return false;}
     }
 
-    // A shell invocation of a migrated handler must still validate the signed
-    // active slot. The verified child carries the ordinary Ready/Go handshake.
-    public static bool RouteProtocol(string[] args){
+    // A previous launcher can point straight into bb-versions. Keep that
+    // slot until Windows actually points elsewhere, even if repair failed.
+    static string? RegisteredCommand(){
+        try{
+            using var registration=Registry.CurrentUser.OpenSubKey(CommandKey);
+            return registration?.GetValue(null) as string??"";
+        }catch(Exception e) when(e is IOException or UnauthorizedAccessException or System.Security.SecurityException){return null;}
+    }
+
+    // Route before parsing so an old launcher can delegate newer URI formats.
+    // If the slot is missing, older than the installer or fails verification,
+    // the installed copy can still validate this exact job and check for updates.
+    public static bool RouteProtocol(string[] args,out bool useInstaller){
+        useInstaller=false;
         if(Portable||Token!=null||args is not [string uri]||uri.Length>240||
             !uri.StartsWith("bytebridge://",StringComparison.Ordinal))return false;
         var active=Read(Active);
         if(active=="")return false;
-        // An in-place reinstall can leave a pointer to a missing/older slot.
-        // On the installed launcher, let normal startup validate the URI and
-        // use the rescue copy instead of treating a stale pointer as a bad URL.
-        if(!InSlot && Guid.TryParseExact(active,"N",out _) &&
-           (!File.Exists(Path.Combine(FileAt(active),"release.json"))||
-            !File.Exists(Path.Combine(FileAt(active),"ByteBridge.exe"))))return false;
         try{
             if(LaunchSlot(active,false))return true;
         }catch(Exception e) when(e is not OutOfMemoryException){}
-        // A bad URI must never change the active or previous pointer.
-        throw new ArgumentException();
+        // Never start an unverified slot, retry the same child, or roll back
+        // active/previous on the strength of an external URL. Main parses next.
+        if(InSlot)throw new ArgumentException();
+        useInstaller=true;
+        return false;
     }
 }

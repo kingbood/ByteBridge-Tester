@@ -38,9 +38,9 @@ static class Program {
         if(Slots.Portable&&args.Length!=0&&args is not ["--sensor-restart",_])return;
         try {
             if(args is ["--sensor-restart",var key]){MainForm.OpenSensorRestart(key);return;}
-            if(Slots.RouteProtocol(args))return;
+            if(Slots.RouteProtocol(args,out bool useInstaller))return;
             var launch=Launch.Parse(args);
-            if(Slots.Portable||!Slots.Dispatch())Application.Run(new MainForm(launch));
+            if(Slots.Portable||useInstaller||!Slots.Dispatch())Application.Run(new MainForm(launch));
         }
         catch(ArgumentException) {if(Environment.GetEnvironmentVariable("BB_START_TOKEN")!=null)return;StartupHelp("Ссылка не распознана.", "BB-LINK","1. Откройте исходное объявление или заказ.\n2. Нажмите «Проверить» и разрешите браузеру открыть ByteBridge.\n3. Если ошибка повторяется, обновите тестер с сайта и запросите новое задание. Не пересылайте ссылки на проверку.");}
     }
