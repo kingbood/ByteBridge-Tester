@@ -222,7 +222,7 @@ public class Report(Plan plan) {
         if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
         if(state=="completed" && Errors==0 && Plan.Kind=="gpu" && !Plan.DxProbe && !Plan.Combined && Plan.Valid()) {
             string? missing=Results.GetValueOrDefault("gpuIncompleteStages")!=0?"Недостаточно данных об одном из этапов проверки GPU. Подробности в отчёте.":
-                Results.ContainsKey("dualApi")&&!DualEvidence.Complete(Results)?"Не подтверждена длительная нагрузка обоих движков или сверка кадров.":!GpuTiming.Complete(this)?"Не подтверждена полная длительность проверки после прогрева.":
+                Results.ContainsKey("dualApi")&&DualEvidence.Missing(Results) is {} issue?issue:!GpuTiming.Complete(this)?"Не подтверждена полная длительность проверки после прогрева.":
                 Results.ContainsKey("gpuProof")?GraphicsBenchmark.Missing(this):null;
             if(missing!=null){
                 state="incomplete";

@@ -8,22 +8,48 @@ public static class DualEvidence {
         (r.Resume==null||r.Resume.Seconds<r.Plan.Seconds*.3&&r.Resume.Values.GetValueOrDefault("dxFrames")==0);
     public static Plan Window(Plan p,int seconds)=>new("gpu",seconds){
         Level=1,GpuMode=p.SelectedMode,RenderWidth=p.Width,Flow99=true,FlowTenMinutes=true};
-    public static bool Complete(Dictionary<string,double> v){
+    public static bool Complete(Dictionary<string,double> v)=>Missing(v)==null;
+
+    // One set of predicates for both the decision and the user-facing reason.
+    public static string? Missing(Dictionary<string,double> v){
         double Get(string key)=>v.GetValueOrDefault(key,-1);
+        var issues=new List<string>();
+        void Minimum(string key,double need,string label){
+            double actual=Get(key);
+            if(actual>=need)return;
+            string amount=actual>=0?$"{actual:0.##} с":"нет данных";
+            issues.Add($"{label} — {amount}, нужно {Math.Ceiling(need*100)/100:0.##} с.");
+        }
         if(Get("gpuEmergencyC")==GpuThermals.BetaEmergencyC||Get("computeStopC")>80){
             if(!(Get("gpuEmergencyC")==GpuThermals.BetaEmergencyC&&Get("computeStopC")==Get("gpuTrackedStopC")&&
                  Get("computeStopC")<=Get("dxStopC")&&Get("dxStopC")<=GpuThermals.BetaStopC&&
-                 Get("computePeakC")>=5&&Get("computePeakC")<Get("computeStopC")))return false;
+                 Get("computePeakC")>=5&&Get("computePeakC")<Get("computeStopC")))
+                issues.Add("Не подтверждены температурные пределы OpenCL и DirectX 11.");
         }
         if((v.ContainsKey("gpuRestPlanSec")||v.ContainsKey("gpuRestSec"))&&
-           (Get("gpuRestPlanSec")!=GpuRest.Seconds||Get("gpuRestSec")!=GpuRest.Seconds))return false;
-        return Get("dualApi")==1&&Get("renderSec")>=600&&Get("dxObservedSec")>=Get("renderSec")*.9-.01&&
-            Get("dxHighSec")>=Math.Floor(Get("renderSec"))*.8&&Get("dxLongestHighSec")>=60&&
-            Get("glExtensionSec") is >=600 and <=720&&Get("glSec") is >=600 and <=603&&Get("glFrames")>=60&&
-            Get("glErrors")==0&&Get("glVerified")==1&&Get("glLoad") is >=0 and <=100&&
-            Get("glObservedSec") is >=540 and <=600&&Get("glHighSec")>=480&&Get("glHighSec")<=Get("glObservedSec")&&
-            Get("glLongestHighSec")>=60&&Get("glLongestHighSec")<=Get("glHighSec")&&
-            Get("glPeakC")>=5&&Get("glPeakC")<Get("glStopC")&&Get("glStopC")<=100;
+           (Get("gpuRestPlanSec")!=GpuRest.Seconds||Get("gpuRestSec")!=GpuRest.Seconds))
+            issues.Add("Не подтверждена минута отдыха перед DirectX 11.");
+        if(Get("dualApi")!=1)issues.Add("Нет записи о проверке обоими движками.");
+        var dx=Get("renderSec");
+        Minimum("renderSec",600,"DirectX 11 · длительность");
+        if(dx>=600){
+            Minimum("dxObservedSec",dx*.9-.01,"DirectX 11 · время с замерами");
+            Minimum("dxHighSec",Math.Floor(dx)*.8,"DirectX 11 · загрузка от 90%");
+            Minimum("dxLongestHighSec",60,"DirectX 11 · от 90% подряд");
+        }
+        if(!(Get("glExtensionSec") is >=600 and <=720&&Get("glSec") is >=600 and <=603))
+            issues.Add("OpenGL · не подтверждён десятиминутный замер.");
+        if(!(Get("glFrames")>=60&&Get("glErrors")==0&&Get("glVerified")==1))
+            issues.Add("OpenGL · не подтверждена сверка 60 пар кадров без ошибок.");
+        Minimum("glObservedSec",540,"OpenGL · время с замерами");
+        Minimum("glHighSec",480,"OpenGL · загрузка от 90%");
+        Minimum("glLongestHighSec",60,"OpenGL · от 90% подряд");
+        if(!(Get("glLoad") is >=0 and <=100&&Get("glObservedSec")<=600&&
+             Get("glHighSec")<=Get("glObservedSec")&&Get("glLongestHighSec")<=Get("glHighSec")))
+            issues.Add("OpenGL · показания загрузки и длительность не согласуются.");
+        if(!(Get("glPeakC")>=5&&Get("glPeakC")<Get("glStopC")&&Get("glStopC")<=100))
+            issues.Add("OpenGL · не подтверждена температура ниже предела.");
+        return issues.Count==0?null:string.Join(" ",issues);
     }
     public static void Merge(Report parent,Report pass,double start){
         bool gl=pass.GraphicsApi=="OpenGL";
@@ -39,7 +65,7 @@ public static class DualEvidence {
         foreach(string name in new[]{"SensorRetries","SensorAligned","ReviewReadSec"})
             if(source.TryGetValue("dx"+name,out var value))v[prefix+name]=value;
         if(!gl){
-            parent.CaptureDirectX(pass.GpuTelemetry);
+            parent.CaptureDirectX(GpuTrace.ForCycle(pass));
             foreach(var (name,text) in pass.Facts)
                 if(name.StartsWith("DX · ",StringComparison.Ordinal)||name=="Direct3D · первое расхождение")
                     parent.Field(name,text);
@@ -62,7 +88,7 @@ public static class DualEvidence {
             parent.Field("Термозащита GPU",$"3D до {source["stopC"]} °C · OpenCL {v["computeStopC"]} °C");
             return;
         }
-        parent.GlTelemetry=pass.GpuTelemetry;
+        parent.GlTelemetry=GpuTrace.ForCycle(pass);
         foreach(var (key,name) in new Dictionary<string,string>{
             ["renderSec"]="glSec",["dxLoad"]="glLoad",["dxLoadPeak"]="glLoadPeak",["dx99Sec"]="gl99Sec",
             ["dxObservedSec"]="glObservedSec",["dxHighSec"]="glHighSec",["dxLongestHighSec"]="glLongestHighSec",

@@ -8,6 +8,17 @@ public sealed record GpuTrace(
     double? CheckedPairs, double? FrameErrors, double? MismatchedPixels,
     double? InvalidPixels, double? ComputeErrors, double? DisplayResets,
     double? DxHresult, string[] Unavailable) {
+    // Keep API-local timestamps (including warm-up) to reproduce load
+    // evidence without mixing in the much sparser chart or its clock.
+    public readonly record struct LoadPoint(double Sec,double? Load,bool Gap){
+        internal static LoadPoint From(Sample s)=>new(s.Sec,s.Load,
+            s.Phase!="render"||s.GpuTelemetryGap||s.GpuCooling);
+    }
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LoadPoint[]? LoadPoints {get;init;}
+    internal static GpuTrace? ForCycle(Report pass)=>pass.GpuTelemetry is {} trace
+        ?trace with{LoadPoints=pass.Samples.SkipWhile(s=>s.Phase!="render").Select(LoadPoint.From).ToArray()}:null;
+
     public sealed record Metric(double? Average,double? Max,int Count);
     public sealed record Metrics(Metric LoadPct,Metric TempC,Metric HotspotC,Metric MemoryC,
         Metric Watts,Metric CoreMHz,Metric MemoryMHz,Metric FanRpm,Metric Fan0Rpm,Metric Fan1Rpm,

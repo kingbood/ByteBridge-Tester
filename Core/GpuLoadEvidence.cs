@@ -117,8 +117,12 @@ public static class GpuLoadEvidence {
         // fall back to a normal load profile if preflight did not finish.
         if(shortBeta&&!saturation)return false;
         if(saturation&&(!timed||!GpuTiming.ValidWarmup(offset)||plan.SelectedMode is not (2 or 3)))return false;
-        long begin=(plan.DxOnly?0:plan.Seconds*300L)+(long)Math.Round(warmup*1000),end=begin+plan.Seconds*(plan.DxOnly?1000L:500L);
-        foreach(var sample in report.Samples) {
+        // For a dual cycle, use the original DX pass with its own time
+        // origin but the outer plan's thresholds, never the beta profile.
+        var raw=report.GpuTelemetry?.LoadPoints;
+        long begin=(plan.DxOnly||raw!=null?0:plan.Seconds*300L)+(long)Math.Round(warmup*1000),end=begin+plan.Seconds*(plan.DxOnly?1000L:500L);
+        IEnumerable<GpuTrace.LoadPoint> points=raw??report.Samples.Select(GpuTrace.LoadPoint.From);
+        foreach(var sample in points) {
             // Samples use millisecond timestamps. Subtract integer ticks so
             // that a gap of precisely two seconds is handled consistently.
             if(!double.IsFinite(sample.Sec)||sample.Sec<0||sample.Sec>plan.Seconds+warmup+3){
@@ -128,7 +132,7 @@ public static class GpuLoadEvidence {
             long now=(long)Math.Round(sample.Sec*1000,MidpointRounding.AwayFromZero);
             bool rewind=now<latest;
             latest=Math.Max(latest,now);
-            if(rewind||sample.GpuCooling||sample.GpuTelemetryGap||sample.Phase!="render"||sample.Load is not (>=0 and <=100)) {
+            if(rewind||sample.Gap||sample.Load is not (>=0 and <=100)) {
                 previous=-1;streak=run=maxLoadRun=0;
                 continue;
             }

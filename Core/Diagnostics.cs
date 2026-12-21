@@ -36,7 +36,8 @@ public static class Diagnostics {
         }
         var renderLoad=rows.Where(x=>x.Phase=="render").Select(x=>x.Load)
             .OfType<double>().Where(double.IsFinite).ToArray();
-        if(renderLoad.Length>0)values["dxLoad"]=Math.Round(renderLoad.Average(),2);
+        if(r.GpuTelemetry?.Summary.LoadPct.Average is double average)values["dxLoad"]=Math.Round(average,2);
+        else if(renderLoad.Length>0)values["dxLoad"]=Math.Round(renderLoad.Average(),2);
         Mean("stressLoad",s=>s.Load);
         Mean("stressMhz",s=>s.Mhz);
         Mean("stressWatts",s=>s.Watts);

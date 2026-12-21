@@ -19,6 +19,8 @@ Beta126Tests.Run();
 Beta127Tests.Run();
 Beta127Tests.Interlocks();
 DualTests.Run();
+DualLoadTests.Run();
+if(args is ["--check-evidence",var evidence])DualLoadTests.Replay(evidence);
 if(args is ["--dual-replay",var recordedDual])Beta127Tests.ReplayDual(recordedDual);
 InventoryTests.Run();
 ProgressTests.Run();
