@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['1.6.38','1.6.39','1.6.40']
+        version: ['1.6.38','1.6.39','1.6.40','1.6.41']
     steps:
       - name: Install checked public package and open a seller job
         shell: pwsh
@@ -19,7 +19,7 @@ jobs:
           FROM_VERSION: ${{ matrix.version }}
         run: |
           $v=$env:FROM_VERSION
-          $digest=@{'1.6.40'='277ce99cd00898fbf39dbfe7f34efdea373154b1dc5c76412268a9ebc7b7185b';'1.6.38'='0666157cce8323fe64330ffab5be4b13d3833d91b56d9ddc75bb47b8953d2e56';'1.6.39'='3bc5e477150cbbc84b1cf3394bea8ea882bdc5b013b122eb851fcecc99b1599e'}
+          $digest=@{'1.6.40'='277ce99cd00898fbf39dbfe7f34efdea373154b1dc5c76412268a9ebc7b7185b';'1.6.41'='f5482972d1b744bef4fcb6e428130cd1c0d340b28aa15f66a39c96947b6ec693';'1.6.38'='0666157cce8323fe64330ffab5be4b13d3833d91b56d9ddc75bb47b8953d2e56';'1.6.39'='3bc5e477150cbbc84b1cf3394bea8ea882bdc5b013b122eb851fcecc99b1599e'}
           $setup=Join-Path $env:RUNNER_TEMP 'ByteBridge-Setup.exe'
           Invoke-WebRequest "https://github.com/kingbood/ByteBridge-Tester/releases/download/v$v/ByteBridge-Setup.exe" -OutFile $setup
           if ((Get-FileHash $setup).Hash -ne $digest[$v]) {throw 'Installer hash mismatch'}
@@ -35,11 +35,11 @@ jobs:
           foreach($wait in 1..30){
             $envelope=Invoke-RestMethod $url -TimeoutSec 15
             $published=([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.payload))|ConvertFrom-Json).version
-            if ($published -eq '1.6.40') { break }
+            if ($published -eq '1.6.41') { break }
             Write-Host "CDN still returns $published"
             Start-Sleep 10
           }
-          if ($published -ne '1.6.40') { throw 'Stale feed' }
+          if ($published -ne '1.6.41') { throw 'Stale feed' }
           function Confirm-Job($job,$secret,$role) {
             $port=40000+([Convert]::ToInt32($job.Substring(0,4),16)%8000)
             $proof=[Convert]::ToHexString([Security.Cryptography.HMACSHA256]::HashData([Convert]::FromHexString($secret),[Text.Encoding]::ASCII.GetBytes("bb-tab-v1/$job"))).ToLowerInvariant()
@@ -61,7 +61,7 @@ jobs:
           $parent=[Diagnostics.Process]::Start($start)
           if (!$parent) { throw 'Seller link did not start the installed tester' }
           try {
-            $expected="1.6.40"
+            $expected="1.6.41"
             $updated=$exe
             if ($v -ne $expected) {
               for ($n=0; $n -lt 65; $n++) {
