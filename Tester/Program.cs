@@ -30,11 +30,42 @@ static class Program {
         form.Controls.Add(panel);
         form.ShowDialog();
     }
+    // WebView2 cannot attach a controller to an already open profile
+    // with a different process DPI mode (0x8007139F). Activation requires
+    // both windows to be alive until the new page acknowledges readiness.
+    // Reuse the running tester's mode for this process only. No profile
+    // copies, settings reset or change to the signed update handshake.
+    [DllImport("user32.dll")]
+    static extern nint GetWindowDpiAwarenessContext(nint window);
+    [DllImport("user32.dll")]
+    static extern bool AreDpiAwarenessContextsEqual(nint first,nint second);
+    static bool SharedSystemDpi(){
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,14393))return false;
+        using var self=Process.GetCurrentProcess();
+        Process[] peers;
+        try{peers=Process.GetProcessesByName(self.ProcessName);}
+        catch(Exception e) when(e is InvalidOperationException or System.ComponentModel.Win32Exception){return false;}
+        try{
+            foreach(var peer in peers){
+                try{
+                    if(peer.Id==self.Id || peer.SessionId!=self.SessionId)continue;
+                    var host=peer.MainWindowHandle;
+                    if(host!=0 && AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(host),-2))
+                        return true; // DPI_AWARENESS_CONTEXT_SYSTEM_AWARE
+                }catch(Exception e) when(e is InvalidOperationException or System.ComponentModel.Win32Exception){}
+            }
+            return false;
+        }finally{foreach(var peer in peers)peer.Dispose();}
+    }
     [STAThread] static void Main(string[] args) {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
         if(args is ["--inspect"]) {Inspector.Run();return;}
         if(args is ["--worker"]) {Worker.MainLoop();return;}
-        ApplicationConfiguration.Initialize();
+        if(SharedSystemDpi()){
+            Application.SetHighDpiMode(HighDpiMode.SystemAware);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+        }else ApplicationConfiguration.Initialize();
         if(Slots.Portable&&args.Length!=0&&args is not ["--sensor-restart",_])return;
         try {
             if(args is ["--sensor-restart",var key]){MainForm.OpenSensorRestart(key);return;}
