@@ -43,7 +43,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    await msg({type:'preview',png})
    await p.waitForFunction(n=>window.actions.filter(m=>m.action==='previewRead').length>n,before)
   }
-  async function checkFlow(nb=false){
+  async function checkFlow(nb=false,resumeCycle=false){
    const type=nb?'laptopSample':'sample'
    const counters={dxFlowVersion:1,stopC:73,dxWarmupSec:30,dxCalReady:0,dxFrames:122,sceneFrames:244,sceneFps:23,sceneMs:42,sceneAvg:22,sceneMin:21,sceneMax:23,gpuUsedMiB:720,gpuTotalMiB:2048}
    await msg({type,sample:sample('gpuWarmup',390),counters})
@@ -61,16 +61,17 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    assert.match(await p.innerText('#flowSteps'),nb?/Видеокарта|Графика/:/DirectX 11/)
    assert.equal(await p.textContent('#flowUsage'),'74%')
    assert.equal(await p.textContent('#flowCelsius'),'58 °C')
-   const path=field=>p.getAttribute('#flow'+field+'Line','d')
-   assert(!/L/.test(await path('Usage')),'warm-up excluded')
+   const path=field=>p.locator('#flow'+field+'Line path').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')).join(''))
+   assert.equal((await path('Usage')).match(/M/g).length,nb&&!resumeCycle?3:2,'retain warm-up, break gaps')
    await msg({type,sample:{...sample('render',424),load:null},counters})
    assert.equal(await p.textContent('#flowUsage'),'—')
    await msg({type,sample:sample('render',425),counters})
-   assert.equal((await path('Usage')).match(/M/g).length,2)
-   assert.equal((await path('Temp')).match(/M/g).length,1)
+   const breaks=nb&&!resumeCycle?1:0
+   assert.equal((await path('Usage')).match(/M/g).length,3+breaks)
+   assert.equal((await path('Temp')).match(/M/g).length,2+breaks)
    await msg({type,sample:sample('render',429),counters})
-   assert.equal((await path('Temp')).match(/M/g).length,2)
-   assert.equal((await path('Usage')).match(/M/g).length,3)
+   assert.equal((await path('Temp')).match(/M/g).length,3+breaks)
+   assert.equal((await path('Usage')).match(/M/g).length,4+breaks)
    await p.evaluate(({nb,v})=>{
     const canvas=document.getElementById(nb?'nbLive':'dxLive')
     for(let i=0;i<164;i++){
@@ -78,8 +79,8 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
      FlowHUD.sample(canvas,sample,v,2560,'Пример показателей')
     }
    },{nb,v:counters})
-   assert.equal((await path('Temp')).match(/L/g).length,160)
-   assert.equal(await p.textContent('#flowAxis span:last-child'),'02:09')
+   assert.equal((await path('Temp')).match(/L/g).length,166)
+   assert.equal(await p.textContent('#flowAxis span:last-child'),'20:00')
    for(const [width,height] of [[1440,900],[360,720],[800,610],[1366,768]]){
     await p.setViewportSize({width,height})
     const data=await p.locator('#flowData').boundingBox(),cycle=await p.locator('#flowCycle').boundingBox(),stop=await p.locator('#flowStop').boundingBox()
@@ -89,7 +90,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
     const plot=await p.locator('#flowPlot').boundingBox()
     assert(plot.width>120&&plot.height>15)
     assert(chart.y+chart.height<=height&&chart.x>=0&&chart.x+chart.width<=width)
-    for(const id of ['#flowExit','#flowStop','#flowTheme','#flowCycle','#flowData']){
+    for(const id of ['#flowFull','#flowStop','#flowTheme','#flowCycle','#flowData']){
      const box=await p.locator(id).boundingBox()
      assert(chart.x>=box.x+box.width||chart.x+chart.width<=box.x||chart.y>=box.y+box.height||chart.y+chart.height<=box.y,'chart overlaps '+id+' at '+width)
     }
@@ -102,9 +103,18 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    }
    if(!nb) {
     await msg({type,sample:sample('render',554),counters:{...counters,dxFlow99:1,gpuRestC:75,gpuResting:1,stopC:100}})
-    assert.match(await p.innerText('#flowStats'),/75 \/ 69 °C/)
+    await p.click('#flowAdvanced')
+    assert.match(await p.innerText('#flowExtra'),/75 \/ 69 °C/)
     assert.match(await p.innerText('#flowState'),/Пауза охлаждения.*69 °C/)
    }
+   assert.equal(await p.evaluate(()=>window.actions.filter(m=>m.action==='flowFullscreen').length),0)
+   await p.keyboard.press('F11')
+   assert.deepEqual(await action(),{action:'flowFullscreen',active:true})
+   await msg({type:'flowWindow',fullscreen:true})
+   await p.keyboard.press('Escape')
+   assert.deepEqual(await action(),{action:'flowFullscreen',active:false})
+   await msg({type:'flowWindow',fullscreen:false})
+   assert(await visible())
    const beforeExit=await path('Temp')
    await p.keyboard.down('Escape');await p.keyboard.down('Escape');await p.keyboard.up('Escape')
    assert(!(await visible()))
@@ -114,10 +124,10 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    await p.click('#flowExpand')
    assert(await visible())
    assert.equal(beforeExit,await path('Temp'))
+   await p.click('#flowFull')
    assert.deepEqual(await action(),{action:'flowFullscreen',active:true})
-   await msg({type:'flowClose'})
-   assert(!(await visible()))
-   await p.click('#flowExpand')
+   await msg({type:'flowWindow',fullscreen:false})
+   assert(await visible(),'refused fullscreen must leave the windowed scene running')
    if(nb){
     await p.click('#flowStop')
     assert.equal((await action()).action,'cancel')
@@ -152,7 +162,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   assert.equal(await cue.count(),0)
   await sendPoint('gpuWarmup',361)
   await sendPoint('render',362)
-  assert.match(await p.getAttribute('#flowUsageLine','d'),/L/)
+  assert.match(await p.getAttribute('#flowUsageLine path','d'),/L/)
   await sendPoint('render',970)
   await sendPoint('handoff',971,{handoff:1})
   assert.equal(await p.textContent('#flowUsage'),'7%')
@@ -161,8 +171,8 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   assert.equal(await cue.count(),0)
   await sendPoint('render',973)
   assert.equal(await p.textContent('#flowAxis span:first-child'),'00:00')
-  assert.match(await p.textContent('#flowMarks'),/DX11OpenGL/)
-  assert.equal((await p.getAttribute('#flowUsageLine','d')).match(/L/g).length,5)
+  assert.deepEqual(await p.locator('#flowMarks span').evaluateAll(ns=>ns.map(n=>n.title).slice(-4)),['DirectX 11','Переход к OpenGL','OpenGL · подготовка','OpenGL'])
+  assert.equal((await p.getAttribute('#flowUsageLine path','d')).match(/L/g).length,5)
   await sendPoint('render',1573)
   assert.equal(await p.textContent('#flowAxis span:first-child'),'00:00')
   assert.match(await p.textContent('#flowMode'),/OpenGL/)
@@ -203,7 +213,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
     await msg({type:'laptopSample',sample:sample('stress',355),counters:{}})
     assert.match(await cue.innerText(),/щас будет шумно!/i)
    }
-   await checkFlow(true)
+   await checkFlow(true,resume)
    assert.equal(await cue.count(),0)
   }
   assert.deepEqual(failures,[])

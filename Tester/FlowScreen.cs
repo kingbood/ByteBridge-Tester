@@ -9,6 +9,10 @@ sealed partial class MainForm {
     (FormWindowState state, FormBorderStyle border, Rectangle bounds)? priorWindow;
     sealed record Placement(int X,int Y,int Width,int Height,int Dpi,bool Maximized);
 
+    void LimitWindow(Rectangle area,int dpi=0){
+        double scale=(dpi==0?DeviceDpi:dpi)/96d;
+        MinimumSize=new Size(Math.Min(area.Width,(int)(800*scale)),Math.Min(area.Height,(int)(610*scale)));
+    }
     Rectangle Fit(Rectangle area,Rectangle rect) {
         int w=Math.Clamp(rect.Width,Math.Min(MinimumSize.Width,area.Width),area.Width);
         int h=Math.Clamp(rect.Height,Math.Min(MinimumSize.Height,area.Height),area.Height);

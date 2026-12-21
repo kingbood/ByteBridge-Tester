@@ -109,7 +109,9 @@ const lengthText=n=>{
  const h=Math.floor(n/3600),m=Math.floor(n%3600/60),s=n%60
  return [h&&h+' ч',m&&m+' мин',s&&s+' с'].filter(Boolean).join(' ')||'Без нагрузки'
 }
-const levelTime=(n,i)=>kind==='gpu'&&!probing&&!demo&&renderWidth>=1920&&!flow99Plan()&&(!conf.buyer||gpuMode>1)?lengthText(n+600):((disk()&&(i===3||!i))?'до ':'')+lengthText(n)
+const glWindowSeconds=600
+const plansOpenGL=()=>kind==='gpu'&&!probing&&!demo&&renderWidth>=1920&&!flow99Plan()&&(!conf.buyer||gpuMode>1)
+const levelTime=(n,i)=>plansOpenGL()?lengthText(n+glWindowSeconds):((disk()&&(i===3||!i))?'до ':'')+lengthText(n)
 const duration=()=>levelTime(seconds,level)
 function completedLevel(r){
  const p=r?.plan
@@ -178,7 +180,7 @@ function displayClock(tick){
 let clockSec=0
 const gpuValues=()=>state==='done'?result?.results:gpuStats
 const dualCycle=()=>kind==='gpu'&&gpuValues()?.dualApi===1
-const extraGL=()=>dualCycle()?(gpuValues().glExtensionSec||600):0
+const extraGL=()=>dualCycle()?(gpuValues().glExtensionSec||glWindowSeconds):0
 const gpuExtra=()=>kind==='gpu'?warmupSeconds(gpuValues()?.profileWarmup??gpuValues()?.dxWarmupSec)+extraGL():0
 const isWarmup=()=>kind==='gpu'&&state==='running'&&samples.at(-1)?.phase==='gpuWarmup'
 const clockStatus=sec=>isWarmup()?'Прогрев 3D · до 1 мин':(disk()?'До лимита ':'Осталось ')+time(Math.max(0,seconds+gpuExtra()-sec))
@@ -192,7 +194,7 @@ const componentClock=displayClock(sec=>{
  const phase=$('steps').querySelector('.live small')
  if(phase)phase.textContent=time(Math.max(0,clockSec-Number(phase.dataset.start)))
  if(samples.length)setText('status',clockStatus(clockSec))
- const pct=Math.min(99,Math.floor(Math.max(0,clockSec-gpuExtra()+extraGL())/(seconds+extraGL())*100))
+ const pct=Math.min(99,Math.floor((FlowHUD.progress($('dxLive'))??Math.max(0,clockSec-gpuExtra()+extraGL())/(seconds+extraGL()))*100))
  setText('percent',pct+'%');$('bar').style.width=pct+'%'
  $('bar').parentElement.setAttribute('aria-valuenow',pct)
  FlowHUD.tick()
@@ -277,6 +279,7 @@ const isFlow99Run=()=>kind==='gpu'&&!dualCycle()&&!probing&&(flow99Selected||gpu
 const gpuTargetLabel=()=>dualCycle()?'до 100%':isFlow99Run()?'99–100%':modeTargets[gpuMode]
 const flow99Finished=r=>r?.state==='diagnostic'&&r.results?.dxFlow99===1
 function setup(k,preferred=null,keepSeries=false) {
+ FlowHUD.reset($('dxLive'))
  componentClock.stop()
  if(!keepSeries)resetSeries()
  probing=false;renderWidth=1920;gpuMode=1;gpuStats={};flow99Selected=false
@@ -362,7 +365,7 @@ function render(){
  $('tabs').querySelectorAll('button').forEach(b=>b.disabled=locked||run)
  if((run||end)&&$('options').dataset.state!==state)optionsView()
  $('options').dataset.state=state
- let percent=pass?100:seconds?Math.min(99,Math.floor(Math.max(0,secs-gpuExtra()+extraGL())/(seconds+extraGL())*100)):run?25:0
+ let percent=pass?100:seconds?Math.min(99,Math.floor((FlowHUD.progress($('dxLive'))??Math.max(0,secs-gpuExtra()+extraGL())/(seconds+extraGL()))*100)):run?25:0
  setText('percent',percent+'%')
  $('bar').style.width=percent+'%'
  document.querySelector('.track').setAttribute('aria-valuenow',percent)
@@ -378,7 +381,7 @@ function render(){
  const outcomes=end&&!demo?stageEvidence(result):null
  $('steps').innerHTML=stages.map((s,i)=>{
    const outcome=outcomes?.[i],done=outcome?outcome.ok:(pass||i<idx),active=run&&i===idx
-   const phaseStart=active&&last?samples.find(sample=>sample.phase===last.phase)?.sec:0
+   const phaseStart=active&&last?(gpuStats.glRunning&&Number.isFinite(gpuStats.apiSec)?last.sec-gpuStats.apiSec+(isWarmup()?0:gpuStats.dxWarmupSec||0):samples.find(sample=>sample.phase===last.phase)?.sec):0
    return `<div class="step ${done?'ok':active?'live':outcome?.fault?'failed':''}"><span>${done?icon('check',15):outcome?.fault?'!':i+1}</span>${s}${active&&seconds?'<small title="Время этапа" data-start="'+(phaseStart??secs)+'">'+time(Math.max(0,secs-(phaseStart??secs)))+'</small>':''}</div>`
  }).join('')
  setText('sceneStatus',end?(pass?'Завершено':'Остановлено'):run?(isWarmup()?'Прогрев · вне зачёта':last?.phase==='render'?(gpuStats.glRunning?'OpenGL':'DirectX 11')+' · сверка кадров':last?'Измерение показателей':'Инициализация'):'Ожидание запуска')
@@ -401,7 +404,7 @@ function render(){
    setText('steps','Только сверка кадров. Без оценки и паспорта.')
  }
  metrics()
- if((in3d||calibrating)&&!probing)FlowHUD.sample($('dxLive'),last,gpuStats,renderWidth,device.model)
+ if((in3d||calibrating)&&!probing)FlowHUD.refresh()
  if(end&&series?.finish){
    button.textContent='Итоги сценария';button.onclick=scenarioSummary
    setText('status',series.finish.state==='completed'?'Сценарий завершён':'Сценарий остановлен')
@@ -538,6 +541,7 @@ function consent(){
 }
 function start() {
  const diagnostic=flowOption()&&flow99Plan()
+ if(kind==='gpu'&&!demo)FlowHUD.begin($('dxLive'),seconds,plansOpenGL()?glWindowSeconds:0)
  const archive=!diagnostic&&conf.history&&level&&$('saveHistory')?.checked
  write=!demo&&!level&&kind==='ssd'&&!extended()&&!!$('allowWrite')?.checked
  componentClock.stop();clockSec=0;gpuStats={};state='running';samples=[];result=null;idx=0;render()
@@ -988,6 +992,7 @@ function selectStage(index,plan,entry=null){
  renderWidth=plan.renderWidth||640
  gpuMode=plan.gpuMode||1
  state=entry?'done':'running'
+ if(!entry&&kind==='gpu')FlowHUD.begin($('dxLive'),seconds,0)
  if(entry){
    result=entry.report;samples=graphSamples(result.samples||[]);result.samples=samples;device=result
    setText('model',result.model||profiles[kind][2])
@@ -1113,7 +1118,7 @@ async function presentPreview(png){
  }
 }
 function receive(m){
- if(m.type==='flowClose')return FlowHUD.nativeExit()
+ if(m.type==='flowWindow')return FlowHUD.windowMode(m.fullscreen===true)
  if(m.type==='preview')return presentPreview(m.png)
  if(m.type==='resumeOffers')return offerRecovery(m.items)
  if(window.notebookMessage?.(m))return
@@ -1181,7 +1186,7 @@ function receive(m){
   case 'gpuSelected':
    gpuMode=m.mode
    flow99Selected=m.flow99===true
-   if(flow99Selected)setText('model',(device.model||'GPU')+' · цель 99–100%')
+   if(flow99Selected)setText('model',device.model||'GPU')
    else if(m.mode<2)setText('model',(device.model||'GPU')+' · нагрузка ограничена по показаниям датчиков')
    break
   case 'identified':if(!demo&&!probing&&state==='running')componentClock.sync(0);device=m;visuals(m);setText('model',m.model||profiles[kind][2]);break
@@ -1193,12 +1198,14 @@ function receive(m){
      scene?.warning?.sync(seconds*.3-m.sample.sec,paused)
    else if(m.sample.phase!=='gpuWarmup')scene?.warning?.clear()
    if(m.sample.phase==='handoff')m.sample={...m.sample,phase:'gpuWarmup'}
-   if(gpuStats.glExtensionSec)m.sample.sec+=gpuStats.glExtensionSec
+   if(gpuStats.glExtensionSec)m.sample={...m.sample,sec:m.sample.sec+gpuStats.glExtensionSec}
+   if(kind==='gpu'&&!demo&&!probing&&state==='running')FlowHUD.sample($('dxLive'),m.sample,gpuStats,renderWidth,device.model)
    samples.push(m.sample)
    if(!demo&&!probing&&state==="running")componentClock.sync(m.sample.sec)
    if(samples.length>graphLimit)samples=graphSamples(samples);idx=m.sample.phase==='afterGl'?4:phaseIndex(m.sample.phase)+(dualCycle()&&(gpuStats.glRunning||['warmVram','bench'].includes(m.sample.phase))?1:0)
    render();InspectorUI.sample(m.sample);break
   case 'done':
+   FlowHUD.end($('dxLive'),m.report)
    if(m.report?.state==='completed'&&conf.progress)conf.progress=conf.progress.filter(x=>x.plan.kind!==kind)
 
    componentClock.stop()
@@ -1223,6 +1230,7 @@ function receive(m){
    if(dialog.open)dialog.close()
    setup(kind);$('status').innerHTML='Проверка остановлена. Итоговый отчёт не отправлен. '+helpLink(BBRecovery.byId('cancel'));break
   case 'problem':
+   FlowHUD.reset($('dxLive'))
    clearPreview($('dxLive'))
    componentClock.stop()
    $('bootWait').hidden=true

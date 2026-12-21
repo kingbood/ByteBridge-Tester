@@ -191,11 +191,11 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    await n.click('#dialogActions .primary')
  }
  await n.click('#action')
- assert.deepEqual(await n.locator('#gpuMinutes option').allTextContents(),['20 мин','30 мин'])
+ assert.deepEqual(await n.locator('#gpuMinutes option').allTextContents(),['30 мин','40 мин'])
  assert.equal(await n.locator('input[name=gpuMode]').count(),0)
  assert.match(await n.innerText('#gpuHint'),/DirectX 11 10 мин/)
  assert.match(await n.innerText('#modeHint'),/до 100%/)
- assert.match(await n.innerText('#modeHint'),/Hotspot/)
+ assert.match(await n.innerText('#modeHint'),/DirectX 11 → OpenGL .*Ограничения устройства имеют приоритет/)
  await n.selectOption('#gpuMinutes','1800');await n.check('#allowTest')
  assert.equal(await n.inputValue('#gpuSize'),'1920')
  assert.deepEqual(await n.locator('#gpuSize option').allTextContents(),['Full HD · 1920 × 1080','2K · 2560 × 1440','4K · 3840 × 2160'])

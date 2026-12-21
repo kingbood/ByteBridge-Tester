@@ -143,7 +143,12 @@ sealed partial class MainForm : Form {
         MinimumSize=new Size(800,610);
         Controls.Add(web);
         string placement=Path.Combine(Root,"window.json");
-        Load+=(_,_)=>LoadPlacement(placement);
+        Load+=(_,_)=>{
+            LimitWindow(Screen.FromControl(this).WorkingArea);
+            Bounds=Fit(Screen.FromControl(this).WorkingArea,Bounds);
+            LoadPlacement(placement);
+        };
+        DpiChanged+=(_,e)=>LimitWindow(Screen.FromRectangle(e.SuggestedRectangle).WorkingArea,e.DeviceDpiNew);
         Shown+=Setup;
         FormClosing+=(_,closing)=>{
             if(activating){closing.Cancel=true;return;}

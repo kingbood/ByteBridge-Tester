@@ -102,7 +102,7 @@
  const stageClock=displayClock(t=>{
   const measured=secondsFor(sequence[i]),limit=measured+warmup,sec=Math.min(t,limit)
   setText('nbElapsed',clock(sec))
-  progress(Math.min(99,Math.floor((i+Math.max(0,sec-warmup)/measured)*100/sequence.length)))
+  progress(Math.min(99,Math.floor((i+(FlowHUD.progress($('nbLive'))??Math.max(0,sec-warmup)/measured))*100/sequence.length)))
   FlowHUD.tick()
   status(preparing?'Прогрев 3D · до 1 мин':names[sequence[i]]+' · '+clock(sec)+' / '+clock(limit))
  })
@@ -111,7 +111,7 @@
  const modeChanged=()=>sequence[resumeIndex]==='gpu'&&resumeAt>0&&resumeMode!==+$('nbMode').value
  const restClock=displayClock(t=>status('Охлаждение · '+clock(Math.max(0,restSeconds-t))))
  const stopClocks=()=>{stageClock.stop();restClock.stop()}
- const secondsFor=k=>conf.levels[k][+$('nbLevel').value-1]+(k==='gpu'&&+$('nbSize').value>=1920&&+$('nbMode').value>=2&&!(sequence[resumeIndex]==='gpu'&&resumeAt>=conf.levels.gpu[+$('nbLevel').value-1]*.3)?600:0)
+ const secondsFor=k=>conf.levels[k][+$('nbLevel').value-1]+(k==='gpu'&&+$('nbSize').value>=1920&&+$('nbMode').value>=2&&!(sequence[resumeIndex]==='gpu'&&resumeAt>=conf.levels.gpu[+$('nbLevel').value-1]*.3)?glWindowSeconds:0)
  function plan(){
   const disk=$('nbDisk').value
   sequence=['mb',...disk==='both'?['ssd','hdd']:[disk],'cpu','ram','gpu']
@@ -245,7 +245,7 @@
   setText('nbPhase','Измерение показателей')
  }
  function lock(value){
-  if(!value)hideFrame()
+  if(!value){hideFrame();FlowHUD.end($('nbLive'))}
   running=value;panel.classList.toggle("testing",value)
   $('nbSurvey').disabled=value||comparing||scanning
   $('nbSurvey').hidden=$('nbSurveyNote').hidden=value||comparing
@@ -541,6 +541,8 @@
     status('');$('nbPick').replaceChildren()
     hideFrame()
     stopClocks();i=m.index;warmup=warmupSeconds(m.counters?.profileWarmup??m.dxWarmupSec);preparing=false
+    if(m.plan?.kind==='gpu')FlowHUD.begin($('nbLive'),m.plan.seconds,Math.max(0,secondsFor('gpu')-m.plan.seconds))
+    else FlowHUD.reset($('nbLive'))
     $('nbSteps').children[i].classList.add('live')
     setText('nbPhase','Измерение показателей');setText('nbStage',names[sequence[i]])
     setText('nbElapsed','0:00');setText('nbTemp','—')
@@ -556,15 +558,21 @@
     if(m.sample.phase==='handoff')m.sample={...m.sample,phase:'gpuWarmup'}
     preparing=m.sample.phase==='gpuWarmup'
     warmup=warmupSeconds(m.counters?.profileWarmup??m.dxWarmupSec)
+    if(!['gpuWarmup','render'].includes(m.sample.phase)&&!$('nbLive').hidden)hideFrame()
     if(m.counters?.handoff)setText('nbPhase','Переход к OpenGL')
     else if(m.counters?.glRunning)setText('nbPhase',preparing?'OpenGL · проверка стабильности':m.sample.phase==='afterGl'?'Подготовка к VRAM':'OpenGL · сверка кадров')
     else if(preparing)setText('nbPhase','Прогрев 3D · вне зачёта')
     else if(m.sample.phase==='render')setText('nbPhase',Number.isFinite(m.sceneFps)?'DirectX 11 · '+Math.round(m.sceneFps)+' FPS':'DirectX 11 · сверка кадров')
     else {if(!$('nbLive').hidden)hideFrame();setText('nbPhase','Измерение показателей')}
-    if(running)stageClock.sync(m.sample.sec+(m.counters?.glExtensionSec||0))
-    if(running&&sequence[i]==='gpu')FlowHUD.sample($('nbLive'),m.sample,m.counters||{sceneFps:m.sceneFps},+$('nbSize').value,graphicsName)
+    const sec=m.sample.sec+(m.counters?.glExtensionSec||0)
+    if(running&&sequence[i]==='gpu'){
+     FlowHUD.sample($('nbLive'),{...m.sample,sec},m.counters||{sceneFps:m.sceneFps},+$('nbSize').value,graphicsName)
+     FlowHUD.refresh()
+    }
+    if(running)stageClock.sync(sec)
     setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');break
    case 'laptopStage':
+    FlowHUD.end($('nbLive'))
     hideFrame()
     stageClock.stop()
     if(Number.isFinite(m.stage.elapsed))setText('nbElapsed',clock(m.stage.elapsed))

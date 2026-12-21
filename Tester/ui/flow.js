@@ -1,21 +1,33 @@
 'use strict'
-// The original canvas moves to the overlay. No second decoder, animation
-// loop or synthetic FPS. Native activation follows the first verified frame.
+// Both APIs supply the same checked preview and immutable telemetry snapshots.
+// Moving the canvas between views never changes its backing size or the worker.
 window.FlowHUD=(()=>{
- let canvas,slot,last,focus,active=false
  const el=id=>document.getElementById(id)
+ const finite=Number.isFinite
  const root=document.createElement('section')
  root.id='flowScene'
  root.hidden=true
- root.setAttribute('aria-label','Полноэкранная проверка видеокарты')
+ root.setAttribute('aria-label','Стресс-тест видеокарты')
  root.innerHTML=`
  <div id="flowSky"></div>
  <div id="flowFrame"></div>
- <section class="flowPanel" id="flowData" tabindex="0" aria-label="Показатели">
+ <section class="flowPanel" id="flowData" aria-label="Показатели">
   <div class="flowKicker" id="flowBrand">ByteBridge / Flow</div>
   <h2 id="flowModel"></h2>
   <div id="flowMode"></div>
-  <div id="flowStats"></div>
+  <div id="flowHealth" role="status"></div>
+  <div id="flowSwitch" role="group" aria-label="Показатели">
+   <button id="flowSimple" aria-pressed="true">Простой</button>
+   <button id="flowAdvanced" aria-pressed="false">Расширенный</button>
+  </div>
+  <div id="flowScroll" tabindex="0">
+   <div id="flowStats"></div>
+   <div id="flowDetails" hidden>
+    <div id="flowWarnings"></div>
+    <div id="flowExtra"></div>
+    <small>FPS учитывает сверку и паузы. Пара — два проверенных кадра. Пропуски датчиков не считаются нулями.</small>
+   </div>
+  </div>
  </section>
  <section class="flowPanel" id="flowCycle" tabindex="0" aria-label="Этапы проверки">
   <div class="flowKicker"><span id="flowKind"></span><b id="flowPercent"></b></div>
@@ -25,106 +37,164 @@ window.FlowHUD=(()=>{
   <div id="flowSteps"></div>
   <div id="flowState" role="status"></div>
  </section>
- <section id="flowChart" aria-label="График температуры и загрузки GPU">
-  <div id="flowLegend">
-   <div class="flowHeat">Температура <b id="flowCelsius"></b></div>
-   <div class="flowUtil">Загрузка <b id="flowUsage"></b></div>
-  </div>
-  <div id="flowPlot" aria-hidden="true">
-   <div class="flowScale"><span>100</span><span>50</span><span>0</span></div>
-   <svg viewBox="0 0 1000 100" preserveAspectRatio="none">
-    <path d="M0 0H1000M0 25H1000M0 50H1000M0 75H1000M0 100H1000M0 0V100M125 0V100M250 0V100M375 0V100M500 0V100M625 0V100M750 0V100M875 0V100M1000 0V100" class="flowGrid"/>
-    <path id="flowUsageLine" class="flowUtil"/>
-    <path id="flowTempLine" class="flowHeat"/>
-   </svg>
-   <div id="flowMarks"></div>
-   <div id="flowAxis"><span></span><span></span><span></span><span></span><span></span></div>
-  </div>
- </section>
  <div id="flowActions">
-  <button id="flowExit" aria-label="Свернуть без остановки теста" title="Вернуться к проверке без остановки">Свернуть <kbd>Esc</kbd></button>
+  <button id="flowFull" title="На весь экран (F11)" aria-label="На весь экран" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path/></svg><kbd>F11</kbd></button>
   <button id="flowTheme" class="icon" aria-label="Сменить тему"></button>
-  <button id="flowStop">Остановить</button>
+  <button id="flowStop">Остановить тест</button>
  </div>`
  document.body.append(root)
+ const timeline=window.flowTimeline(root)
  const expand=document.createElement('button')
  expand.id='flowExpand'
- expand.textContent='На весь экран'
- // Draw only at telemetry cadence. A repeated UI render is not a new
- // sample. Keep history on Esc, but never join separate stages or tests.
- const history=[]
- let zero=0
- function record(s,laptop,v){
-  const dual=v?.dualApi===1
-  if(!Number.isFinite(s.sec))return
-  const prior=history.at(-1)
-  if(!prior||last?.laptop!==laptop||(!dual&&s.phase!==prior.phase)||s.sec<prior.sec){
-   history.length=0
-   zero=s.sec
-  }else if(s.sec===prior.sec)history.pop()
-  history.push({dual,gl:!!v?.glRunning,gap:s.gpuTelemetryGap,sec:s.sec,phase:s.phase,temp:s.temp,load:s.load})
-  if(!dual)while(history.length>512||history[0].sec<s.sec-120)history.shift()
- }
- function chart(){
-  if(!history.length)return
-  const current=history.at(-1)
-  const span=current.dual?Math.max(30,Math.ceil((current.sec-zero)/30)*30):current.phase==='gpuWarmup'?60:120
-  const marks=el('flowMarks')
-  marks.replaceChildren()
-  if(current.dual){
-   for(const [name,match] of [['DX11',p=>!p.gl&&p.phase==='render'],['OpenGL',p=>p.gl]]){
-    const first=history.find(match)
-    if(!first)continue
-    const mark=document.createElement('span')
-    const x=(first.sec-zero)*100/span
-    mark.textContent=name
-    mark.style.left=x+'%'
-    if(x>85)mark.className='nearEnd'
-    marks.append(mark)
-   }
+ expand.textContent='Открыть сцену'
+ const full=el('flowFull')
+ let canvas,slot,last,target,focus,active=false,fullscreen=false,extended=false,running=false
+ const seen=new Set(),rows=new Map()
+ const counts=new Map()
+ let seenApi=''
+ const critical=new Set()
+ const put=(node,text)=>{if(node.textContent!==text)node.textContent=text}
+ const text=(id,value)=>put(el(id),value)
+ const unit=(x,u='',digits=0)=>finite(x)?String(digits?Math.round(x*10)/10:Math.round(x)).replace('.',',')+u:null
+ const flag=value=>finite(value)?value>0?'Да':'Нет':null
+ const celsius=x=>unit(x,' °C'),fps=x=>unit(x,'',1)
+ function row(label,value,extra=false,important=false){
+  let r=rows.get(label)
+  if(!r){
+   const node=document.createElement('div')
+   node.className='flowRow'+(important?' primaryStat':'')
+   const key=document.createElement('span'),number=document.createElement('b')
+   key.textContent=label
+   node.append(key,number)
+   el(extra?'flowExtra':'flowStats').append(node)
+   rows.set(label,r={node,number})
   }
-  const start=Math.max(0,current.sec-zero-span)
-  const axis=el('flowAxis').children
-  for(let i=0;i<axis.length;i++)axis[i].textContent=time(start+i*span/4)
-  function plot(field,id,label,suffix){
-   let d='',prev=-Infinity
-   const valid=y=>Number.isFinite(y)&&y>=0&&y<=(field==='load'?100:145)
-   for(const p of history){
-    const t=p.sec-zero-start
-    if(t<0||!valid(p[field])){prev=-Infinity;continue}
-    if(p.gap)prev=-Infinity
-    const x=(t*1000/span).toFixed(2),y=(100-Math.min(100,p[field])).toFixed(2)
-    // An isolated sample is a dot. Skip intervals with missing readings.
-    d+=(p.sec-prev<=2?'L':'M')+x+' '+y+(p.sec-prev<=2?'':'h0')
-    prev=p.sec
-   }
-   el(id).setAttribute('d',d)
-   el(label).textContent=valid(current[field])?display(current[field])+suffix:'—'
-  }
-  plot('load','flowUsageLine','flowUsage','%')
-  plot('temp','flowTempLine','flowCelsius',' °C')
+  if(value!=null)seen.add(label)
+  // Latch capabilities for the run, never a stale sensor value.
+  const hide=!extra&&!extended&&!seen.has(label)&&label!=='Температура GPU'
+  if(r.node.hidden!==hide)r.node.hidden=hide
+  put(r.number,value??'Нет данных')
+  r.number.classList.toggle('absent',value==null)
  }
+ function remember(s,v){
+  const api=v.handoff?'transition':v.glRunning?'gl':s.phase==='render'||s.phase==='gpuWarmup'?'dx':'cl'
+  if(seenApi!==api){critical.clear();seenApi=api}
+  for(const key of ['temp','hotspot','memoryC','load'])if(finite(s[key]))critical.add(key)
+  // A dual run has independent dictionaries. dxErrors names the frame
+  // counter of the CURRENT API. Keep earlier compute/VRAM checks separate.
+  for(const key of ['computeErrors','integerErrors','vramErrors']){
+   if(finite(v[key]))counts.set(key,v[key])
+  }
+  if((api==='dx'||api==='gl')&&s.phase==='render'&&finite(v.dxErrors)&&(v.dxFrames>0||v.dxErrors>0))
+   counts.set(api,v.dxErrors)
+ }
+ function health(s,v,errors){
+  const warnings=[]
+  const warn=(tone,label)=>warnings.push({tone,label})
+  const reached=(x,limit)=>finite(x)&&finite(limit)&&x>=limit
+  const stop=v.dxFullQueue===1?(v.gpuRestC??v.stopC):v.stopC
+  const hot=v.dxHotspotGuardC??v.hotspotStopC,mem=v.dxMemoryGuardC??v.vramStopC
+  const limit=reached(s.temp,stop)||reached(s.hotspot,hot)||reached(s.memoryC,mem)
+  const checking=v.gpuVerifyingRise||v.dxValidating||v.dxCheckingRestart||v.gpuReconciling
+  const lost=!finite(s.temp)||v.dxFullQueue===1&&!finite(s.load)||['hotspot','memoryC','load'].some(k=>critical.has(k)&&!finite(s[k]))
+  if(limit&&s.gpuCooling&&!v.gpuResting)warn('error','Защитная остановка')
+  if(errors>0||v.gpuPreflightErrors>0||v.displayResets>0)warn('error','Обнаружены ошибки')
+  if(lost||v.sensorLosses>0)warn('error',!finite(s.temp)?'Нет температуры GPU':'Потеряны показания датчика')
+  if(v.slowdownFlags>0)warn('error','Аппаратное замедление')
+  // In the full queue the monitor publishes both auxiliary limits and
+  // their guard bands. Never infer heat from a clock drop or a polling gap.
+  const reserve=v.hotspotStopC-v.dxHotspotGuardC
+  const near=reserve>0&&[[s.temp,stop],[s.hotspot,hot],[s.memoryC,mem]].some(([x,c])=>finite(x)&&finite(c)&&c-x<=reserve)
+  if(limit||near||v.gpuResting&&!checking)warn('heat','Повышенная температура')
+  if(v.thermalFlags>0)warn('throttle','Обнаружен троттлинг')
+  if(checking)warn('wait','Сверка температуры')
+  if((s.gpuTelemetryGap||s.gpuCooling)&&!checking)warn('wait','Перерыв в телеметрии')
+  if(v.powerFlags>0)warn('throttle','Был достигнут лимит мощности')
+  const verified=s.phase==='render'&&v.dxFrames>0&&v.dxErrors===0&&finite(s.load)
+  const main=warnings[0]??(verified?{tone:'good',label:'Ошибок не обнаружено'}:{tone:'wait',label:'Ожидание данных'})
+  const status=el('flowHealth')
+  status.dataset.tone=main.tone
+  put(status,main.label)
+  text('flowWarnings',warnings.slice(1).map(w=>w.label).join(' · '))
+ }
+ function telemetry(){
+  const {s,v}=last
+  const measuring=s.phase==='render'
+  const pairs=measuring?v.dxFrames:null
+  const checked=measuring&&(pairs>0||v.dxErrors>0)
+  const total=[...counts.values()].reduce((a,b)=>a+b,0)
+  const used=finite(v.gpuUsedMiB)?unit(v.gpuUsedMiB)+(finite(v.gpuTotalMiB)?' / '+unit(v.gpuTotalMiB):'')+' МиБ':null
+  const fan=(x,y,u)=>[unit(x,u),unit(y,u)].filter(Boolean).join(' / ')||null
+  const rpm=fan(v.fan0Rpm??s.rpm,v.fan1Rpm,' об/мин')
+  const pct=fan(v.fan0Pct,v.fan1Pct,'%')
+  health(s,v,total)
+  row('Загрузка GPU',unit(s.load,'%'),false,true)
+  row('Температура GPU',celsius(s.temp),false,true)
+  row('Hotspot',celsius(s.hotspot))
+  row('Температура VRAM',celsius(s.memoryC))
+  row('Потребление',unit(s.watts,' Вт'))
+  row('Частота ядра',unit(s.mhz,' МГц'))
+  row('Частота памяти',unit(s.memoryMhz,' МГц'))
+  row('Видеопамять',used)
+  row('Вентиляторы',pct??rpm)
+  row('FPS',measuring?fps(v.sceneFps):null)
+  row('Ошибки',checked||total>0?unit(total):null)
+  if(!extended)return
+  row('Сверка ядра',v.gpuReconciling?'Сверяем':v.dxTrackedCore===1?'Согласовано':v.dxTrackedCore===0?'Ожидание':null,true)
+  row('Сверка пар',measuring?unit(s.rate,' пар/с',1):null,true)
+  row('Минимальный FPS',measuring?fps(v.sceneMin):null,true)
+  row('Средний FPS',measuring?fps(v.sceneAvg):null,true)
+  row('Максимальный FPS',measuring?fps(v.sceneMax):null,true)
+  row('Кадры',measuring?unit(v.sceneFrames):null,true)
+  row('Проверено пар',unit(pairs),true)
+  row('Время кадра',measuring?unit(v.sceneMs,' мс',1):null,true)
+  row('Пиковое напряжение',unit(v.gpuCorePeakMv,' мВ'),true)
+  row('Обороты',rpm,true)
+  row('Hotspot − GPU',finite(s.temp)&&finite(s.hotspot)?celsius(s.hotspot-s.temp):null,true)
+  row('Троттлинг по температуре',flag(v.thermalFlags),true)
+  row('Лимит мощности',flag(v.powerFlags),true)
+  row('Замедление GPU',flag(v.slowdownFlags),true)
+  row('Ошибки кадров',checked?unit(v.dxErrors):null,true)
+  row('Ошибки вычислений',counts.has('computeErrors')||counts.has('integerErrors')?
+   unit((counts.get('computeErrors')??0)+(counts.get('integerErrors')??0)):null,true)
+  row('Ошибки VRAM',unit(counts.get('vramErrors')),true)
+  row('Порог GPU',celsius(v.dxFullQueue===1?v.gpuRestC??v.stopC:v.stopC),true)
+  row('Порог Hotspot',celsius(v.dxHotspotGuardC??v.hotspotStopC),true)
+  row('Порог VRAM',celsius(v.dxMemoryGuardC??v.vramStopC),true)
+  row('Пауза / возврат',!v.dualApi&&finite(v.gpuRestC)?unit(v.gpuRestC)+' / '+celsius(v.gpuRestC-6):null,true)
+  rows.get('Пауза / возврат').node.hidden=!!v.dualApi||!finite(v.gpuRestC)
+  row('Предел мощности',unit(v.gpuLimitW,' Вт'),true)
+ }
+ function mode(value){
+  extended=value
+  el('flowAdvanced').setAttribute('aria-pressed',String(value))
+  el('flowSimple').setAttribute('aria-pressed',String(!value))
+  el('flowDetails').hidden=!value
+  el('flowScroll').scrollTop=0
+  if(active)telemetry()
+ }
+ el('flowAdvanced').onclick=()=>mode(true)
+ el('flowSimple').onclick=()=>mode(false)
  function sky(){
   window.hardwareParticleSky(el('flowSky'),document.documentElement.classList.contains('dark'))
   el('flowTheme').innerHTML=el('theme').innerHTML
   el('flowTheme').title=el('theme').title
  }
  function open(){
-  if(!canvas||!last||active||document.hidden||document.querySelector('dialog[open]'))return
+  if(!canvas||!last||active||document.querySelector('dialog[open]'))return
   active=true
   focus=document.activeElement
   expand.hidden=true
   el('flowFrame').append(canvas)
   root.hidden=false
+  timeline.overlay(true)
   document.body.classList.add('flowOpen')
   document.querySelector('main').inert=true
   document.querySelector('header').inert=true
   sky()
   refresh()
-  el('flowExit').focus({preventScroll:true})
-  send('flowFullscreen',{active:true})
  }
- function exit(native=false){
+ function exit(){
   if(!active)return
   active=false
   root.hidden=true
@@ -133,108 +203,142 @@ window.FlowHUD=(()=>{
   document.querySelector('header').inert=false
   slot.after(canvas)
   expand.hidden=false
-  if(!native)send('flowFullscreen',{active:false})
-  if(focus?.isConnected)focus.focus({preventScroll:true})
+  timeline.overlay(false)
+  if(focus?.isConnected&&document.hasFocus())focus.focus({preventScroll:true})
   focus=null
  }
+ function release(){
+  if(!canvas)return
+  exit()
+  slot.remove();expand.remove()
+  slot=canvas=null
+ }
+ function windowMode(value){
+  fullscreen=value
+  full.setAttribute('aria-pressed',String(value))
+  const label=value?'Выйти из полноэкранного режима':'На весь экран'
+  full.setAttribute('aria-label',label)
+  full.title=label+' (F11)'
+  full.querySelector('path').setAttribute('d',value?'M8 2V8H2M12 2V8H18M2 12H8V18M18 12H12V18':'M8 3H3V8M12 3H17V8M3 12V17H8M17 12V17H12')
+ }
+ const toggle=()=>send('flowFullscreen',{active:!fullscreen})
+ windowMode(false)
+ full.onclick=toggle
  expand.onclick=open
  el('flowTheme').onclick=()=>{el('theme').click();sky()}
- el('flowExit').onclick=()=>exit()
  el('flowStop').onclick=()=>{
-  const laptop=last.laptop
+  const laptop=target?.id==='nbLive'
   exit()
   if(laptop)el('nbStop').click()
   else cancel()
  }
- // Existing Escape shortcuts stop tests. Consume repeats while leaving
- // the overlay so a long press can never accidentally end a run.
  let escape=false
  document.addEventListener('keydown',e=>{
-  if(e.key!=='Escape'||(!active&&!(escape&&e.repeat))||document.querySelector('dialog[open]'))return
-  e.preventDefault();e.stopImmediatePropagation();escape=true;exit()
+  if(e.key==='Escape'&&escape&&e.repeat){e.preventDefault();e.stopImmediatePropagation();return}
+  if(!running||document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey)return
+  if(e.key==='F11'){
+   e.preventDefault();e.stopImmediatePropagation()
+   if(!e.repeat)toggle()
+  }else if(e.key==='Escape'&&(fullscreen||active)){
+   e.preventDefault();e.stopImmediatePropagation();escape=true
+   if(fullscreen)toggle()
+   else exit()
+  }
  },true)
  document.addEventListener('keyup',e=>{if(e.key==='Escape')escape=false},true)
  function tick(){
-  if(!active)return
+  if(!active||!last)return
   if(last.v?.dualApi&&last.v.apiDuration){
    const {apiSec,apiDuration,dxWarmupSec}=last.v
    const warm=last.s.phase==='gpuWarmup'
    const elapsed=Math.max(0,apiSec-(dxWarmupSec||0))
-   const text=warm?'Подготовка · '+time(apiSec):'Осталось '+time(Math.ceil(Math.max(0,apiDuration-elapsed)))
+   const label=warm?'Подготовка · '+time(apiSec):'Осталось '+time(Math.ceil(Math.max(0,apiDuration-elapsed)))
    const pct=warm?'—':Math.floor(Math.min(100,elapsed*100/apiDuration))+'%'
-   el('flowPercent').textContent=pct
+   text('flowPercent',pct)
    el('flowMeter').firstElementChild.style.width=warm?'0%':pct
-   el('flowTime').textContent=text
+   text('flowTime',label)
    return
   }
   const p=last.laptop
   const percent=el(p?'nbPercent':'percent').textContent
-  el('flowPercent').textContent=percent
+  text('flowPercent',percent)
   el('flowMeter').firstElementChild.style.width=percent
-  el('flowTime').textContent=p?'Этап GPU · '+el('nbElapsed').textContent:el('sceneInfo').textContent
+  text('flowTime',p?'Этап GPU · '+el('nbElapsed').textContent:el('sceneInfo').textContent)
  }
+ let stepKey=''
  function refresh(){
-  if(!active)return
+  if(!active||!last)return
   const {s,v,laptop,width,name}=last
-  const n=Number.isFinite,unit=(x,u='')=>n(x)?display(x)+u:'—'
   const warm=s.phase==='gpuWarmup'
-  const stat=(l,x)=>'<div class="flowRow"><span>'+l+'</span><b>'+x+'</b></div>'
-  const temp=(x,limit)=>unit(x,' °C')+(n(x)&&n(limit)?' / '+display(limit):'')
-  const fan=k=>[unit(v['fan'+k+'Pct'],'%'),unit(v['fan'+k+'Rpm']??(k===0?s.rpm:null),' об/мин')].filter(x=>x!=='—').join(' · ')||'—'
-  const used=n(v.gpuUsedMiB)?unit(v.gpuUsedMiB)+(n(v.gpuTotalMiB)?' / '+unit(v.gpuTotalMiB):'')+' МиБ':'—'
-  el('flowBrand').textContent=v.dxFlowVersion===1?'ByteBridge / Flow':'ByteBridge / GPU'
-  el('flowModel').textContent=name||'Видеокарта'
-  el('flowMode').textContent=(v.handoff?'DirectX 11 → OpenGL':v.glRunning?'OpenGL':'DirectX 11')+' · '+width+' × '+width*9/16+(v.dxFlow99===1?' · цель 99–100%':'')
-  chart()
-  el('flowStats').innerHTML=
-   stat('Загрузка',unit(s.load,'%'))+stat('GPU',temp(s.temp,v.stopC))+
-   (v.dxFlow99===1?stat('Сверка ядра',v.dxTrackedCore===1?'Согласовано':'Ожидание'):'')+
-   (!v.dualApi&&v.dxFlow99===1&&n(v.gpuRestC)?stat('Пауза / возврат',display(v.gpuRestC)+' / '+display(v.gpuRestC-6)+' °C'):'')+
-   (warm?'':stat('FPS',unit(v.sceneFps))+stat('Сверка',unit(s.rate,' пар/с')))+
-   stat('Ядро',unit(s.mhz,' МГц'))+stat('Память',unit(s.memoryMhz,' МГц'))+
-   stat('Hotspot',temp(s.hotspot,v.hotspotStopC))+stat('VRAM',temp(s.memoryC,v.vramStopC))+
-   stat('Занято',used)+stat('Питание',unit(s.watts,' Вт'))+
-   stat('Вентилятор',fan(0))+(fan(1)!=='—'?stat('Вентилятор 2',fan(1)):'')+
-   (warm?'':stat('Мин / ср / макс',[v.sceneMin,v.sceneAvg,v.sceneMax].map(x=>unit(x)).join(' / '))+
-   stat('Кадры / пары',unit(v.sceneFrames)+' / '+unit(v.dxFrames))+stat('Время кадра',unit(v.sceneMs,' мс')))+
-   '<small>°C / порог остановки · — нет данных'+(warm?'':'<br>FPS с учётом сверки и пауз')+'</small>'
-  el('flowKind').textContent=laptop?'Проверка ноутбука':'Проверка GPU'
-  el('flowPhase').textContent=v.handoff?'Переход к OpenGL':v.dualApi?(warm?(v.glRunning?'Проверка стабильности OpenGL':'Прогрев DirectX 11'):(v.glRunning?'OpenGL · замер':'DirectX 11 · замер')):warm?'Подбор нагрузки':'Стресс-тест 3D'
+  const api=v.handoff?'DirectX 11 → OpenGL':v.glRunning?'OpenGL':'DirectX 11'
+  text('flowModel',name||'Видеокарта')
+  text('flowMode',api+' · '+width+' × '+width*9/16)
+  canvas.setAttribute('aria-label','Проверенный кадр · '+api)
+  telemetry()
+  text('flowKind',laptop?'Проверка ноутбука':'Проверка GPU')
+  text('flowPhase',v.handoff?'Переход к OpenGL':v.dualApi?(warm?(v.glRunning?'Проверка стабильности OpenGL':'Прогрев DirectX 11'):(v.glRunning?'OpenGL · замер':'DirectX 11 · замер')):warm?'Подбор нагрузки':'Стресс-тест 3D')
   const steps=el(laptop?'nbSteps':'steps')
-  el('flowSteps').replaceChildren(...Array.from(steps.children,node=>{
-   const copy=node.cloneNode(true)
-   copy.querySelector('small')?.remove()
-   return copy
-  }))
-  const state=v.dualApi?(warm?'Подготовка · в замер не входит':'Ошибки кадров · '+unit(v.dxErrors)):v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&n(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
-  if(el('flowState').textContent!==state)el('flowState').textContent=state
+  const key=laptop+':'+steps.querySelector('.live')?.textContent.replace(/[0-9:]+$/,'')+':'+el('flowPhase').textContent
+  if(key!==stepKey){
+   stepKey=key
+   el('flowSteps').replaceChildren(...Array.from(steps.children,node=>{
+    const copy=node.cloneNode(true)
+    copy.querySelector('small')?.remove()
+    return copy
+   }))
+  }
+  const state=v.dualApi?(warm?'Подготовка · в замер не входит':'Ошибки кадров · '+(v.dxFrames>0||v.dxErrors>0?unit(v.dxErrors)??'нет данных':'ожидание')):v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&finite(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
+  text('flowState',state)
   tick()
  }
+ function finish(){
+  release()
+  running=false
+  windowMode(false)
+  last=null
+ }
+ function reset(){
+  finish()
+  timeline.reset()
+  target=null
+  stepKey=seenApi=''
+  seen.clear();counts.clear();critical.clear()
+  mode(false)
+ }
  return {
-  tick,
-  sample(target,s,v,width,name){
-   if(s.phase!=='gpuWarmup'&&s.phase!=='render')return
-   const laptop=target.id==='nbLive'
-   record(s,laptop,v)
-   last={s,v:v||{},laptop,width,name}
-   refresh()
+  tick,windowMode,refresh,
+  begin(node,seconds,extra){
+   reset()
+   target=node;running=true
+   timeline.start(node.id==='nbLive',seconds,extra)
   },
-  frame(target){
-   if(canvas||!last||last.laptop!==(target.id==='nbLive'))return
-   canvas=target
+  sample(node,s,v,width,name){
+   if(!running||node!==target)return
+   const laptop=node.id==='nbLive'
+   // The automatic mode and resume point are known at the first worker
+   // packet. Resolve the real plan before plotting a single coordinate.
+   if(timeline.empty)timeline.resolve(laptop,v.dualApi===1?glWindowSeconds:0)
+   remember(s,v)
+   timeline.add(s,v)
+   if(s.phase!=='gpuWarmup'&&s.phase!=='render'){last=null;return}
+   last={s,v,laptop,width,name}
+  },
+  frame(node){
+   if(canvas||!last||node!==target)return
+   canvas=node
    slot=document.createComment('Flow')
    canvas.before(slot)
    canvas.parentElement.append(expand)
    expand.hidden=false
    open()
   },
-  clear(target){
-   if(last&&last.laptop===(target.id==='nbLive')){last=null;history.length=0}
-   if(!canvas||canvas!==target)return
-   exit()
-   slot.remove();expand.remove()
-   slot=canvas=null
+  clear(node){if(node===target)release()},
+  end(node,report){
+   if(node!==target)return
+   finish()
+   if(report)timeline.outcome(report)
   },
-  nativeExit(){exit(true)}
+  reset(node){if(node===target)reset()},
+  progress(node){return running&&node===target&&!timeline.empty?timeline.elapsed/timeline.total:null}
  }
 })()
