@@ -116,7 +116,7 @@ sealed partial class MainForm {
     string? updateStatus;
     void ShowJob(){
         if(launch.Pages==null&&launch.Notebook==null&&launch.Ticket==null)return;
-        Text="ByteBridge Hardware Tester · "+(Buyer?"Проверка из заказа":"Проверка из объявления");
+        Text="ByteBridge Tester";
         if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
         Activate();
         if(!ContainsFocus)FlashWindow(Handle,true);
