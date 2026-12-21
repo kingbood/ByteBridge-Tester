@@ -20,3 +20,4 @@ jobs:
       - run: dotnet restore Tester --locked-mode
       - run: dotnet publish Tester -c Release --no-restore -o out/app -p:DebugType=None
       - run: dotnet run --project ResumeChecks -c Release
+      - run: dotnet run --project WarpChecks -c Release
