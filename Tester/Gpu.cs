@@ -136,7 +136,7 @@ internal sealed partial class Worker {
             if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
             Identify();
             using var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
-                CrossCheck=limits.CoreReadings,
+                CrossCheck=limits.CoreReadings,Limits=limits,
                 Dedicated=!shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
             };
             double? Free() {
@@ -239,21 +239,24 @@ internal sealed partial class Worker {
             }
             var idle=Read();
             limits.Check(idle,true);
+            r.ObserveGpuSignals(idle);
             if(automatic){
                 var samples=new List<Sample>{idle};
                 for(int i=0;i<2;i++){
                     Thread.Sleep(500);
                     Power();
-                    samples.Add(Read());
+                    var sample=Read();
+                    limits.Check(sample,true);
+                    r.ObserveGpuSignals(sample,samples[^1]);
+                    samples.Add(sample);
                 }
                 int mode=RenderControl.Automatic(samples,limits);
                 r.SelectGpuLoad(mode);
-                if(mode<3)r.Field("Автоматическая нагрузка",mode==1?
-                    "Загрузка GPU доступна не на всех замерах. Ограничиваем нагрузку.":
+                if(mode<3)r.Field("Автоматическая нагрузка",
                     "Для полной нагрузки недостаточно данных о нагреве или температурного запаса.");
                 if(saturation){
-                    if(shared||mode<2||samples.Any(s=>s.Mhz is not (>0 and <=30000)))
-                        throw new Stop("Для проверки 99–100% нужны выделенная видеокарта, частота, температура и загрузка GPU.",protection:true);
+                    if(shared||mode<2)
+                        throw new Stop("Для проверки 99–100% нужна выделенная видеокарта с контролем температуры.",protection:true);
                     r.Results["dxFlow99"]=1;
                     r.Results["gpuEmergencyC"]=GpuThermals.EmergencyC;
                     r.Field("Автоматическая нагрузка","Локальная диагностика · цель 99–100% на 600 с. При нагреве или ограничениях драйвера нагрузка снижается.");
@@ -283,6 +286,7 @@ internal sealed partial class Worker {
             if(dual){
                 limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,dualCycle:true);
                 monitor.CrossCheck=limits.CoreReadings;
+                monitor.Limits=limits;
                 r.Field("Автоматическая нагрузка","DirectX 11 → OpenGL · непрерывная подача кадров. Фактическая загрузка измеряется отдельно.");
                 r.Results["dualApi"]=1;
                 r.Results["gpuRestPlanSec"]=GpuRest.Seconds;
@@ -290,6 +294,7 @@ internal sealed partial class Worker {
             // Server attachment can wait on a network round trip. Always take
             // the allocation snapshot afterwards. Release temporary inventory
             // data before retrying a tight estimate, not during the timed run.
+            monitor.BeginWindow();
             var current=SystemMemory.Read();
             var free=Free();
             var budget=Estimate(current,free);
@@ -322,36 +327,29 @@ internal sealed partial class Worker {
                 current.AvailableMiB,current.CommitMiB,free,shared).Size;
             var poll=System.Diagnostics.Stopwatch.StartNew();
             Sample? previous=null;
-            var pageWatch=dual?new GpuSensorWindow():null;
+            var pageWatch=new GpuSensorWindow();
             void ObservePage(int touched) {
                 r.Results["vramProbeMiB"]=touched;
                 Power();
-                if(pageWatch!=null){
-                    // The allocation probe writes a page at a time. Recheck
-                    // before returning permission to fill another page.
-                    if(touched==requested||poll.Elapsed.TotalSeconds>=pageWatch.SubmitUntil){
-                        do{
-                            double at=poll.Elapsed.TotalSeconds;
-                            limits.Check(Read());
-                            pageWatch.Validate(at,poll.Elapsed.TotalSeconds,double.MaxValue);
-                        }while(pageWatch.Stale);
-                    }
-                }else if(previous!=null&&poll.ElapsedMilliseconds>=1500)
-                    throw new Stop("Нет свежей температуры при выделении видеопамяти.",protection:true);
-                else if(previous==null||poll.ElapsedMilliseconds>=250||touched==requested){
-                    var reading=Read();
-                    limits.Check(reading,true);
-                    if(previous!=null)limits.CheckRise(previous,reading);
-                    if(poll.ElapsedMilliseconds>=1500&&previous!=null)
-                        throw new Stop("Нет свежей температуры при выделении видеопамяти.",protection:true);
-                    previous=reading;
-                    poll.Restart();
+                // Zero is called once, after kernel compilation and before
+                // the first allocation probe write. No command is pending.
+                if(touched==0)monitor.BeginWindow();
+                if(touched==requested||poll.Elapsed.TotalSeconds>=pageWatch.SubmitUntil){
+                    do{
+                        double at=poll.Elapsed.TotalSeconds;
+                        var reading=Read();
+                        limits.Check(reading,!dual);
+                        if(!dual&&previous!=null)limits.CheckRise(previous,reading);
+                        pageWatch.Validate(at+reading.GpuRetryOffset,poll.Elapsed.TotalSeconds,double.MaxValue);
+                        previous=reading;
+                    }while(pageWatch.Stale);
                 }
                 var space=SystemMemory.Read();
                 GpuMemoryBudget.Observe(r,space.AvailableMiB,space.CommitMiB);
                 GpuMemoryBudget.CheckProbe(touched,requested,space.AvailableMiB,space.CommitMiB,Free());
             }
             using var workload=new OpenCl(card with {Shared=shared},requested,DuringAllocation,measure?ObservePage:null);
+            if(!measure)monitor.BeginWindow();
             var allocated=SystemMemory.Read();
             r.Results["ramAfterClMiB"]=allocated.AvailableMiB;
             r.Results["commitAfterClMiB"]=allocated.CommitMiB;
@@ -371,6 +369,7 @@ internal sealed partial class Worker {
                         s=>Send(new{type="sample",sample=s,counters=r.Results,r.Passes}));
                     DualGraphics(start,card,dx,limits,gpu,ml,shared,CheckSpace,
                     pass=>new GpuThermals(pass,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,true));
+                    monitor.BeginWindow();
                 }:null);
         } finally {comp.Close();}
     }

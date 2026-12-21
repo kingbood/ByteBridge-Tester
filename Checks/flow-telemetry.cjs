@@ -100,7 +100,18 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    const errors=await p.evaluate(()=>{
     const box=id=>document.getElementById('flow'+id).getBoundingClientRect()
     const result=[]
-    const list=['Data','Cycle','Full','Theme','Stop','Chart','Frame']
+    // The preview deliberately extends under the panels. The controls
+    // themselves must never overlap, and the checked image stays square.
+    const host=box('Frame'),live=document.querySelector('#flowFrame canvas')
+    const ring=live.getBoundingClientRect()
+    const size=Math.min(.74*innerWidth,1.45*innerHeight)
+    if(Math.abs(ring.width-size)>.2||Math.abs(ring.height-size)>.2||
+       Math.abs(ring.x+ring.width/2-innerWidth/2)>.2||Math.abs(ring.y+ring.height/2-innerHeight/2)>.2||
+       host.width!==innerWidth||host.height!==innerHeight||getComputedStyle(live).objectFit!=='contain')
+     result.push('unexpected ring scale or aspect')
+    if(getComputedStyle(document.getElementById('flowFrame'),'::after').backgroundImage!=='none')
+     result.push('overlay behind indicators')
+    const list=['Data','Cycle','Full','Theme','Stop','Chart']
     for(const [i,id] of list.entries()){
      const r=box(id)
      if(r.x<-.2||r.y<-.2||r.right>innerWidth+.2||r.bottom>innerHeight+.2)result.push(id+' offscreen')

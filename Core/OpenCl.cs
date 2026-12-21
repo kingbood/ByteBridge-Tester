@@ -204,9 +204,20 @@ public unsafe sealed partial class OpenCl : IDisposable {
     }
     static void Arg<T>(nint k,uint idx,T value) where T:unmanaged => Check(clSetKernelArg(k,idx,(nuint)sizeof(T),&value));
     void Run(nint k,nuint n) => Check(clEnqueueNDRangeKernel(queue,k,1,null,&n,null,0,0,0));
+    // VRAM and FMA use the same device-side atomic counter. Clear it only
+    // after a mismatch, before the next dispatch. This keeps the first
+    // mismatch reportable even if a subsequent driver operation fails.
+    bool resetErrors;
+    void PrepareErrors() {
+        if(!resetErrors)return;
+        uint zero=0;
+        Check(clEnqueueWriteBuffer(queue,errors,1,0,4,&zero,0,0,0));
+        resetErrors=false;
+    }
     uint Errors() {
         uint value;
         Check(clEnqueueReadBuffer(queue,errors,1,0,4,&value,0,0,0));
+        resetErrors=value!=0;
         return value;
     }
     int page;
@@ -240,6 +251,7 @@ public unsafe sealed partial class OpenCl : IDisposable {
         return mismatches;
     }
     public uint MemoryStep() {
+        PrepareErrors();
         nint buf=pages[page];
         uint offset=(uint)page*Words;
         uint keep=holdNeighbours&&!verify ? VramEvidence.ProtectedStart(offset,RetentionRounds):VramEvidence.Stride;
@@ -272,7 +284,7 @@ public unsafe sealed partial class OpenCl : IDisposable {
             Run(retained,VramEvidence.ProtectedCount(keep));
             mismatch=Errors();
         } else Check(clFinish(queue));
-        if(mismatch!=0||hostErrors!=0) {
+        if((mismatch!=0||hostErrors!=0)&&MemoryFailure==null) {
             var detail=pendingExtra?$"{ExtraName(Rounds-1)}, CPU {hostErrors}/{SamplesPerSegment}." :
                 verify?$"Шаблон {Rounds%MemoryPatterns+1}/{MemoryPatterns}, CPU {hostErrors}/{SamplesPerSegment}." :
                 $"Удержание Modulo 20, смещение {RetentionRounds%VramEvidence.Stride}.";
@@ -284,9 +296,9 @@ public unsafe sealed partial class OpenCl : IDisposable {
                     MemoryFailure+=" "+new VramMismatch(offset+fault[0],fault[1],fault[2]).Describe("GPU");
             }
             if(hostFault is {} f)MemoryFailure+=" "+f.Describe("CPU");
-            // A GPU and a host mismatch may concern the same word.
-            return Math.Max(mismatch,hostErrors);
         }
+        // Even a mismatching pass performed its writes in-place. Advance
+        // exactly once so the following page sees the expected pattern.
         if(++page==pages.Count) {
             page=0;
             if(verify) {
@@ -303,7 +315,8 @@ public unsafe sealed partial class OpenCl : IDisposable {
             }
             verify=!verify;
         }
-        return mismatch;
+        // A GPU and a host mismatch may concern the same word.
+        return Math.Max(mismatch,hostErrors);
     }
     static string ExtraName(uint pass) => (pass%MemoryPatterns) switch {
         1=>"Адресный код Грея", 3=>"Инверсия кода Грея",
@@ -316,6 +329,7 @@ public unsafe sealed partial class OpenCl : IDisposable {
     public const long OpsPerDispatch=2L*4*256*Lanes;
     public uint ComputeStep(uint salt,int batches) {
         if(batches<1||batches>32) throw new ArgumentOutOfRangeException();
+        PrepareErrors();
         var reference=Patterns.Reference(salt);
         fixed(float* ptr=reference) Check(clEnqueueWriteBuffer(queue,table,1,0,1024,ptr,0,0,0));
         Arg(compute,0,table);Arg(compute,1,salt);Arg(compute,2,errors);

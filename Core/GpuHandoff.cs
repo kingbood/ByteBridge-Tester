@@ -8,6 +8,9 @@ public sealed partial class GpuThermals {
     int handoffMask;
     int handoffReads;
     internal bool Continuing=>dxEnd!=null;
+    public int RequiredMask=>handoffMask;
+    public bool RequiredHotspot=>mostRecent?.Hotspot!=null;
+    public bool RequiredMemory=>mostRecent?.MemoryC!=null;
 
     // This handoff is before the first DX draw. Keep the existing warm-up
     // and GL continuation independent of it. Never transfer draw permits.
@@ -18,7 +21,7 @@ public sealed partial class GpuThermals {
            pass.UnitHash!=cycle.UnitHash||pass.Model!=cycle.Model||pass.Vendor!=cycle.Vendor||
            pass.Plan.Width!=cycle.Plan.Width||pass.Plan.SelectedMode!=cycle.Plan.SelectedMode||
            Platform!=outer.Platform||TrackedStopC>outer.Core||Hotspot>outer.Hotspot||Memory>outer.Memory||
-           outer.CoreReadings is not {Channels:>0,Spread:<=4} live||CoreReadings==null||
+           outer.CoreReadings is not {Channels:>0} live||CoreReadings==null||
            (cycle.GpuRestSamples?.LastOrDefault()??cycle.Samples.LastOrDefault()) is not {Phase:"stress" or "gpuRest",Temp:not null} last)
             throw new Stop("Не удалось подтвердить переход с OpenCL на DirectX 11.",protection:true);
         outer.Check(last);
@@ -44,21 +47,21 @@ public sealed partial class GpuThermals {
         var next=fullQueueReport;
         if(prior==null||next==null||dx.transferred||Continuing||fixedSession||
            !dx.FullQueueActive||dx.Resting||dx.Reconciling||dx.VerifyingRise||
-           !Engine.AllowOpenGl(prior)||prior.State!="diagnostic"||prior.Severity!="ok"||
+           !Engine.AllowOpenGl(prior)||
            prior.Results.GetValueOrDefault("dxFinishedOnHold")!=0||
            !prior.Plan.FlowTenMinutes||!next.Plan.FlowTenMinutes||next.Plan.SingleApi!=null||
            prior.Plan.SelectedMode is not (2 or 3)||prior.Plan.Width!=next.Plan.Width||
            next.GraphicsApi!="OpenGL"||next.Samples.Count!=0||
            prior.Vendor!=next.Vendor||prior.Model!=next.Model||prior.UnitHash!=next.UnitHash||
            Platform!=dx.Platform||Core>dx.Core||TrackedStopC>dx.TrackedStopC||Hotspot>dx.Hotspot||Memory>dx.Memory||
-           dx.CoreReadings is not {Channels:>0,Spread:<=4} live||CoreReadings==null||
+           dx.CoreReadings is not {Channels:>0} live||CoreReadings==null||
            prior.Samples.LastOrDefault() is not {Phase:"render",Temp:not null,GpuCooling:false,CoreSources:not null} last)
             throw new Stop("Не удалось подтвердить переход с DirectX 11 на той же видеокарте.",protection:true);
         dx.CheckFullQueue(last);
         dx.transferred=true;
         dxEnd=mostRecent=last;
         handoffMask=live.Mask;
-        requireTracking=dx.Tracked;
+        requireTracking=dx.Tracked&&live.Consistent;
         requireThrottle=prior.Results.ContainsKey("throttleReads");
         if(requireTracking)CoreReadings.ContinueWindow(live);
         next.Results["handoffDxEndC"]=last.Temp.Value;
@@ -87,21 +90,17 @@ public sealed partial class GpuThermals {
         var stats=fullQueueReport!.Results;
         RenderControl.CheckSensors(mode,s);
         if(s.CoreSources is not {} channels||CoreReadings is not {Channels:>0} live||
-           live.Mask!=handoffMask||GpuCoreReadings.SourceMask(channels)!=handoffMask)
+           (live.Mask&handoffMask)!=handoffMask||(GpuCoreReadings.SourceMask(channels)&handoffMask)!=handoffMask)
             throw new Stop("При смене движка изменился набор датчиков температуры ядра GPU. Нагрузка снята.",protection:true);
-        if(live.Spread>4)
-            throw new Stop($"При смене движка показания температуры GPU расходятся на {live.Spread:0.#} °C. Нагрузка снята.",protection:true);
+        handoffMask|=live.Mask;
         if(mostRecent!.Hotspot!=null&&s.Hotspot==null)
             throw new Stop("При смене движка потерян датчик Hotspot. Нагрузка снята.",protection:true);
         if(mostRecent.MemoryC!=null&&s.MemoryC==null)
             throw new Stop("При смене движка потерян датчик видеопамяти. Нагрузка снята.",protection:true);
-        if(s.Mhz is not (>0 and <=30000))
-            throw new Stop("При смене движка нет достоверной частоты GPU. Нагрузка снята.",protection:true);
+        fullQueueReport.ObserveGpuSignals(s,mostRecent);
         if(requireThrottle&&!stats.ContainsKey("throttleReads"))
-            throw new Stop("При смене движка пропали данные об ограничениях драйвера. Нагрузка снята.",protection:true);
+            stats["gpuThrottleWarnings"]=stats.GetValueOrDefault("gpuThrottleWarnings")+1;
         mostRecent=s;
-        if(handoffReads>=2&&requireTracking&&!live.Consistent)
-            throw new Stop("При смене движка показания ядра не согласованы. Нагрузка снята.",protection:true);
     }
 
     // Only the in-process continuation can reach this point. Keep the

@@ -33,7 +33,35 @@ static class ProgressTests {
                 for(int s=76;s<=300;s++){board.Tick(s);if(board.Due)Scan();}
                 board.Complete((0,0));Require(r.Results["boardPnpScans"]==6);
             }
-            if(p.Kind=="gpu")Require(TestProgress.LastPoint(p)==870);
+            if(p.Kind=="gpu"){
+                Require(TestProgress.LastPoint(p)==870);
+                GpuWarnings.ObservePower(r,false);
+                GpuWarnings.ObservePower(r,false);
+                GpuWarnings.ObservePower(r,true);
+                Require(r.Results["gpuPowerLost"]==1);
+                try{GpuWarnings.ObservePower(r,false,paired:true);Require(false);}catch(Stop){Require(true);}
+                foreach(string key in new[]{"thermalFlags","slowdownFlags","gpuClockMissing","gpuLoadMissing","gpuThrottleWarnings"})
+                    r.Results[key]=2;
+                var warning=RoundTrip(cp with{Values=r.Results});
+                Require(TestProgress.Safe(r)&&warning.WithinWindow());
+                var recovered=new Report(p);
+                warning.Apply(recovered,"A",now);
+                Require(recovered.Results["gpuPowerLost"]==1&&recovered.Results["thermalFlags"]==2&&
+                    recovered.Results["gpuLoadMissing"]==2&&recovered.Results["gpuClockMissing"]==2);
+                foreach(string name in new[]{"gpuPreflightErrors","computeErrors","integerErrors","vramErrors",
+                        "dxErrors","glErrors","gfxErrors","gpuProtectionStop","gpuIncompleteStages"}){
+                    var bad=new Report(p);
+                    bad.Results[name]=1;
+                    Require(TestProgress.GpuFault(bad)&&!TestProgress.Safe(bad));
+                    var corrupted=warning with{Values=bad.Results};
+                    Require(!corrupted.WithinWindow());
+                    try{corrupted.Apply(new Report(p),"A",now);Require(false);}catch(Stop){Require(true);}
+                }
+            }else{
+                try{GpuWarnings.ObservePower(r,false);Require(false);}catch(Stop){Require(true);}
+                r.Results["thermalFlags"]=1;
+                Require(!TestProgress.Safe(r));
+            }
             if(p.Kind=="ram"){
                 var sweep=new RamSweep(false);sweep.Restore(8);
                 var buf=new uint[256];
@@ -89,8 +117,17 @@ static class ProgressTests {
                 var window=RenderControl.Schedule(completed.Plan.Seconds);
                 for(int tick=0;tick<window.Render;tick++)
                     completed.Samples.Add(new Sample(window.Vram+window.Compute+tick,"render",55,Load:92));
+                completed.Results["thermalFlags"]=1;
+                completed.Results["slowdownFlags"]=1;
+                GpuWarnings.ObservePower(completed,false);
             }
             completed.Finish("completed","");
+            if(plan.Kind=="gpu"){
+                Require(completed.State=="completed"&&completed.Severity=="warning");
+                completed.Results["glErrors"]=1;
+                Require(!boot.Accept(plan,JsonSerializer.SerializeToElement(completed,Wire.Opt)));
+                completed.Results.Remove("glErrors");
+            }
             Require(boot.Accept(plan,JsonSerializer.SerializeToElement(completed,Wire.Opt)));
             notebook=boot;
         }

@@ -58,7 +58,7 @@ public sealed class GraphicsBenchmark(Report report) {
             m.GetValueOrDefault("dxPixels")!=m["dxFrames"]*r.Plan.Width*r.Plan.Height||
             m.GetValueOrDefault("sceneFrames")!=2*m["dxFrames"])
             return "Не хватает подтверждённых кадров или результатов вычислений.";
-        if(new[]{"thermalFlags","sensorLosses","displayResets","wheaEvents"}.Any(k=>m.GetValueOrDefault(k)>0))
+        if(new[]{"sensorLosses","displayResets","wheaEvents"}.Any(k=>m.GetValueOrDefault(k)>0))
             return "Проверку ограничили показания датчиков или события системы. Причина требует уточнения.";
         return null;
     }

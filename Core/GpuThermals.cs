@@ -35,19 +35,11 @@ public sealed partial class GpuThermals {
             throw new Stop($"Достигнут температурный предел полной подачи GPU · {sample.Temp:0.#} °C при пороге {RestC} °C. Нагрузка снята.",protection:true);
         if(sample.Hotspot>=Hotspot-Reserve||sample.MemoryC>=Memory-Reserve)
             throw new Stop("Достигнут температурный предел полной подачи Hotspot или VRAM. Нагрузка снята.",protection:true);
-        CheckReadings(sample);
-        if(Tracked&&!CoreReadings!.Consistent)throw LostAgreement();
+        RequireTemperature();
     }
-    static Stop LostAgreement()=>new("Не удалось подтвердить показания GPU · потеряно согласование каналов температуры ядра.",protection:true);
-    void CheckReadings(Sample sample){
+    void RequireTemperature(){
         if(CoreReadings is not {Channels:>0})
             throw new Stop("Нет показаний температуры ядра GPU. Нагрузка снята.",protection:true);
-        if(CoreReadings.Spread>4)
-            throw new Stop($"Источники температуры ядра GPU расходятся на {CoreReadings.Spread:0.#} °C. Нагрузка снята.",protection:true);
-        if(sample.Mhz is not (>0 and <=30000))
-            throw new Stop("Нет достоверной частоты ядра GPU. Нагрузка снята.",protection:true);
-        if(sample.Load is not (>=0 and <=100))
-            throw new Stop("Нет показаний загрузки GPU. Нагрузка снята.",protection:true);
     }
     public void BeginSustained(){
         if(!ShortFlight||Resting)throw new InvalidOperationException();
@@ -236,25 +228,23 @@ public sealed partial class GpuThermals {
         }
         graphics=nowGraphics;
         ChannelRecovered=false;
+        if(fixedSession&&nowGraphics){
+            Tracked=CoreReadings?.Consistent==true;
+            RequireTemperature();
+            Check(s);
+            if(s.Temp>=RestC)throw new Stop($"Достигнут температурный предел GPU · {s.Temp:0.#} °C при пороге {RestC} °C.",protection:true);
+            if(s.Phase=="render"){
+                FullQueueActive=true;
+                CheckFullQueue(s);
+            }else if(Continuing)CheckGlProbe(s);
+            return;
+        }
         bool previouslyTracked=Tracked;
         bool eligible=graphics&&CoreReadings?.Consistent==true&&
             s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000;
         Tracked=eligible&&(!Resting||Tracked);
         int threshold=RestC!.Value;
         if(s.Temp is not double t||!double.IsFinite(t))throw new Stop("Потерян датчик GPU.",protection:true);
-        if(Continuing&&fixedSession&&s.Phase=="gpuWarmup"){
-            CheckGlProbe(s);
-            // No cooling/restart cycle. CheckRise still runs before a grant.
-            return;
-        }
-        // A fixed pass cannot resume after hitting a limit.
-        // Never start from an unresolved warm-up protection hold.
-        if(fixedSession&&s.Phase=="render"){
-            FullQueueActive=true;
-            CheckFullQueue(s);
-            if(previouslyTracked&&!Tracked)throw LostAgreement();
-            return;
-        }
         if(Reconciling){
             if(prior?.Temp==null||CoreReadings==null)throw new Stop("Потерян канал температуры GPU.",protection:true);
             Reconcile(s,prior,t,CoreReadings);
@@ -357,7 +347,7 @@ public sealed partial class GpuThermals {
         Verify("VRAM",s.MemoryC,Memory);
         Guard.Check(s,Core,idle);
         if(MonitoredCycle){
-            CheckReadings(s);
+            RequireTemperature();
             if(s.Hotspot>=Hotspot-Reserve||s.MemoryC>=Memory-Reserve)
                 throw new Stop("Достигнут температурный предел полной подачи Hotspot или VRAM. Нагрузка снята.",protection:true);
         }
@@ -405,6 +395,14 @@ public sealed partial class GpuThermals {
         // Every live OpenCL poll has passed the absolute, device and
         // channel checks. A rise alone is not a new temperature limit.
         if(MonitoredCycle)return;
+        if(fixedSession||Continuing){
+            Check(now);
+            if(now.Temp-before.Temp>=12||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12){
+                var values=fullQueueReport!.Results;
+                values["gpuTemperatureRise"]=values.GetValueOrDefault("gpuTemperatureRise")+1;
+            }
+            return;
+        }
         if(Margin(now)>12&&RestC==null)return;
         void Verify(string name,double? from,double? to){
             if(to-from>=12)

@@ -109,6 +109,9 @@ public record Sample(double Sec, string Phase, double? Temp=null, double? Hotspo
     public GpuDispatch? Dispatch {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GpuTelemetryGap {get;init;}
+    // Internal offset from read() entry to the start of a recovered sample.
+    // Sec is already adjusted before this sample is published.
+    [System.Text.Json.Serialization.JsonIgnore] public double GpuRetryOffset {get;init;}
 }
 public record GpuDispatch(double Duty,bool Overlap,string Reason);
 public record CoreChannels(double? Lhm,double? Nvml,double? Wddm){
@@ -170,11 +173,26 @@ public class Report(Plan plan) {
         else Facts[name]=label.Length>512?label[..512]:label;
     }
     public void Miss(string name) { if(!Missing.Contains(name)) Missing.Add(name); }
+    // A counter describes observations, never a synthetic replacement sample.
+    // Throttling is recorded separately from clock/performance changes.
+    public void ObserveGpuSignals(Sample s,Sample? prior=null){
+        if(Plan.Kind!="gpu")return;
+        void Note(string key)=>Results[key]=Results.GetValueOrDefault(key)+1;
+        if(s.Load is not (>=0 and <=100))Note("gpuLoadMissing");
+        if(s.Mhz is not (>0 and <=30000))Note("gpuClockMissing");
+        if(prior!=null&&s.Phase==prior.Phase&&!s.GpuTelemetryGap&&!prior.GpuTelemetryGap&&
+           s.Load>=90&&prior.Load>=90&&prior.Mhz is >0 and <=30000&&s.Mhz>0&&s.Mhz<prior.Mhz*.8)
+            Note("gpuPerformanceDrops");
+    }
     public void AssertCorrect(long errors,string operation="") {
         Errors+=errors;
-        if(Errors!=0) throw new Stop(operation+"Найдены несовпадения данных. Нагрузка снята. Сохраните JSON и не повторяйте нагрузку до выяснения причины.",true);
+        if(Errors!=0&&Plan.Kind!="gpu") throw new Stop(operation+"Найдены несовпадения данных. Нагрузка снята. Сохраните JSON и не повторяйте нагрузку до выяснения причины.",true);
     }
+    // A prior mismatch can grade even a cancelled pass as fault or review.
+    // Preserve the actual exit path for the live DX-to-GL handoff only.
+    internal bool DiagnosticCompleted {get;private set;}
     public void Finish(string state,string reason,bool protectionStop=false) {
+        DiagnosticCompleted=state=="diagnostic"&&!protectionStop;
         Finished=DateTimeOffset.UtcNow;
         if(Plan.Combined && state=="completed")state="diagnostic";
         if(!string.IsNullOrWhiteSpace(Vendor))Field("Производитель",Vendor);
@@ -203,7 +221,8 @@ public class Report(Plan plan) {
         if(Plan.Kind=="ram" && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
         if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
         if(state=="completed" && Errors==0 && Plan.Kind=="gpu" && !Plan.DxProbe && !Plan.Combined && Plan.Valid()) {
-            string? missing=Results.ContainsKey("dualApi")&&!DualEvidence.Complete(Results)?"Не подтверждена длительная нагрузка обоих движков или сверка кадров.":!GpuTiming.Complete(this)?"Не подтверждена полная длительность проверки после прогрева.":
+            string? missing=Results.GetValueOrDefault("gpuIncompleteStages")!=0?"Недостаточно данных об одном из этапов проверки GPU. Подробности в отчёте.":
+                Results.ContainsKey("dualApi")&&!DualEvidence.Complete(Results)?"Не подтверждена длительная нагрузка обоих движков или сверка кадров.":!GpuTiming.Complete(this)?"Не подтверждена полная длительность проверки после прогрева.":
                 Results.ContainsKey("gpuProof")?GraphicsBenchmark.Missing(this):null;
             if(missing!=null){
                 state="incomplete";
@@ -215,18 +234,31 @@ public class Report(Plan plan) {
                 Miss("Подтверждённая нагрузка GPU в выбранном диапазоне");
             }
         }
+        bool gpu=Plan.Kind=="gpu";
+        if(gpu&&protectionStop)Results["gpuProtectionStop"]=1;
         if(state!="completed") Miss("Полный цикл выбранного профиля");
         // An identical pair violating a model rule is inconclusive. Keep
         // the evidence and error count, never certify or resume this run.
-        bool ruleOnly=Results.GetValueOrDefault("dxRuleMismatch")==1 &&
-            Results.GetValueOrDefault("dxPairMismatch")==0 && Errors==1;
-        if(Errors>0) state=ruleOnly?"incomplete":"fault";
-        Severity=ruleOnly?"review": state=="fault"||Results.ContainsKey("dxHresult")||
-            Results.GetValueOrDefault("displayResets")>0||Results.GetValueOrDefault("thermalFlags")>0||
+        double Count(string name)=>Results.GetValueOrDefault(name);
+        bool ruleOnly=gpu&&Errors>0&&Count("dxRuleMismatch")+Count("glRuleMismatch")+Count("gfxRuleMismatch")==Errors&&
+            Count("dxPairMismatch")+Count("glPairMismatch")+Count("gfxPairMismatch")==0;
+        bool gpuWarning=gpu&&(GpuWarnings.Keys.Any(k=>Count(k)>0)||Count("powerFlags")>0||
+            Count("slowdownFlags")>0||Count("thermalFlags")>0||Count("rateChangePct")<=-5);
+        if(Errors>0){
+            if(gpu&&state is "completed" or "diagnostic"){
+                reason=ruleOnly?"Сверка с правилами сцены не пройдена. Источник расхождения не установлен.":
+                    $"Проверка завершена с расхождениями ({Errors}). Подробности в отчёте.";
+            }
+            state=ruleOnly?"incomplete":"fault";
+        }else if(gpuWarning&&state=="completed"){
+            reason="Проверка завершена с предупреждениями. Откройте подробности.";
+        }
+        Severity=ruleOnly&&!protectionStop?"review": state=="fault"||Results.ContainsKey("dxHresult")||
+            Results.GetValueOrDefault("displayResets")>0||!gpu&&Results.GetValueOrDefault("thermalFlags")>0||
             Results.GetValueOrDefault("wheaEvents")>0||Results.GetValueOrDefault("gpuPreflightErrors")>0||
             protectionStop?"critical":
             state=="incomplete"?"incomplete":
-            state=="completed"&&(Missing.Count>0||Results.GetValueOrDefault("rateChangePct")<=-5)?"warning":"ok";
+            state=="completed"&&(gpuWarning||Missing.Count>0||Results.GetValueOrDefault("rateChangePct")<=-5)?"warning":"ok";
         State=state; Reason=reason;
         if(Model!="") {
             string key=Plan.Kind+"|"+Vendor+"|"+Model;

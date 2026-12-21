@@ -10,8 +10,7 @@
  header .tools .icon{width:28px;flex-shrink:0}
 }
 @media(max-width:375px){header #builder,header #systemInfo{font-size:11px;padding:7px 4px}}
-#scenarioBuilder{width:min(980px,96vw);padding:0;max-height:95vh;overflow:hidden;border:1px solid var(--line);--sb-gap:20px;--sb-blue:#1f73c2}
-.dark #scenarioBuilder{--sb-blue:#90c7ff}
+#scenarioBuilder{width:min(980px,96vw);padding:0;max-height:95vh;overflow:hidden;border:1px solid var(--line);--sb-gap:20px;--sb-blue:var(--blue)}
 #scenarioBuilder[open]{display:flex;flex-direction:column}
 .sb-head,.sb-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px var(--sb-gap);flex-shrink:0}
 .sb-head{border-bottom:1px solid var(--line)}

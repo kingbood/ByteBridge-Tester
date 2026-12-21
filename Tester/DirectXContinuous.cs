@@ -61,6 +61,7 @@ internal sealed unsafe partial class DirectXStress {
         elapsed3D.Start();
     }
     void EndStream(){
+        PollSnapshot();
         if(timerSet){timeEndPeriod(1);timerSet=false;}
         elapsed3D.Stop();
         // On an emergency stop only managed arrays may remain on the CPU
@@ -180,6 +181,7 @@ internal sealed unsafe partial class DirectXStress {
     }
 
     bool PollComparison(){
+        PollSnapshot();
         if(comparison==null)return false;
         if(!comparison.IsCompleted){
             if(Stopwatch.GetElapsedTime(cpuSince).TotalSeconds>=1.5)
@@ -192,10 +194,12 @@ internal sealed unsafe partial class DirectXStress {
             cpuCheck+=result.Seconds;
             report.Results["dxCpuCheckSec"]=Math.Round(cpuCheck,6);
         }
-        if(result.Result.Errors!=0)
-            RecordFailure(report,cpuPair.Scene,result.Result,pixelsA,pixelsB,EvidenceRoot);
+        if(result.Result.Errors!=0){
+            var saving=RecordFailure(report,cpuPair.Scene,result.Result,pixelsA,pixelsB,EvidenceRoot,shared:true);
+            if(saving!=null)snapshot=saving;
+        }
         CheckDevice();
-        if(Present!=null&&elapsed3D.Elapsed.TotalSeconds>=nextPreview) {
+        if(result.Result.Errors==0&&Present!=null&&elapsed3D.Elapsed.TotalSeconds>=nextPreview) {
             preview??=new byte[PreviewSize*PreviewSize*4];
             fixed(uint* p=pixelsA){
                 if(Ring)ExtractRing((byte*)p,(uint)Width*4,preview,Width,Height);

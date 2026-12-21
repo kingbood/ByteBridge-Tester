@@ -42,7 +42,7 @@ static class ContinuousTests {
         // invoking another render callback, including on an auxiliary loss.
         var normal=new Sample(0,"idle",45,50,48,Load:40,Mhz:800);
         foreach(var unsafeSample in new[]{normal with{Temp=73},normal with{Temp=null},
-                    normal with{MemoryC=null},normal with{Hotspot=86},normal with{Load=null}}) {
+                    normal with{MemoryC=null},normal with{Hotspot=86}}) {
             var r=new Report(new Plan("gpu",1200){GpuMode=3,Level=1}){Model="mobile",Vendor="NVIDIA"};
             var limits=new GpuThermals(r,GpuPlatform.Mobile);
             int reads=0,steps=0;
@@ -71,6 +71,8 @@ static class ContinuousTests {
                 }
                 double cap=mode==3?1:.9;
                 Require(controller.Duty==cap&&controller.Extra&&!controller.Ready,"a high request is not measured utilization");
+                controller.Observe(Read(45) with{Sec=45.5,Load=null,Mhz=null},limits,false);
+                Require(controller.Duty==cap&&controller.Extra&&!controller.Ready,"missing performance telemetry is not a thermal intervention");
                 controller.Observe(Read(46,55),limits,false);
                 Require(!controller.Overlap&&controller.Cooling&&controller.Duty<=.55,"immediate response to a transient rise");
                 controller.Observe(Read(47),limits,false);

@@ -1,4 +1,42 @@
 'use strict'
+// These counters describe observations. Only the worker decides whether a
+// run must stop. No rule here changes the load or estimates missing values.
+window.gpuNotices=(()=>{
+ const fields=['gpuLoadMissing','gpuClockMissing','gpuSensorDisagreement','gpuPerformanceDrops','gpuThrottleWarnings','gpuPowerLost',
+  'gpuTemperatureRise','gpuTemperatureRetries','gpuTemperatureRecoveries','gpuIncompleteStages']
+ const checks=['gpuPreflightErrors','computeErrors','integerErrors','vramErrors','dxErrors','glErrors','gfxErrors']
+ const failed=v=>checks.some(key=>v?.[key]>0)
+ function list(v,s){
+  const messages=[]
+  if(v.thermalFlags>0)messages.push('Обнаружен троттлинг')
+  if(v.gpuTemperatureRise>0)messages.push('Быстрый рост температуры GPU')
+  if(v.gpuTemperatureRecoveries>0)messages.push('Контроль температуры восстановлен')
+  else if(v.gpuTemperatureRetries>0)messages.push('Повторная проверка температуры')
+  if(v.slowdownFlags>0)messages.push('Аппаратное замедление')
+  if(v.gpuThrottleWarnings>0&&!v.thermalFlags&&!v.slowdownFlags)messages.push('Контроль троттлинга неполный')
+  if(v.gpuIncompleteStages>0)messages.push('Не все этапы подтверждены')
+  if(v.gpuPowerLost>0)messages.push('Пропадало питание от сети')
+  if(v.gpuSensorDisagreement>0)messages.push('Расхождение показаний датчиков')
+  if(v.gpuPerformanceDrops>0)messages.push('Падение частоты под нагрузкой')
+  if(v.rateChangePct<=-5)messages.push('Снижение скорости вычислений')
+  if(v.powerFlags>0)messages.push('Был достигнут лимит мощности')
+  if(v.gpuLoadMissing>0&&(!s||Number.isFinite(s.load)))messages.push('Пропуски замеров загрузки GPU')
+  if(v.gpuClockMissing>0&&(!s||Number.isFinite(s.mhz)))messages.push('Пропуски замеров частоты GPU')
+  return messages
+ }
+ function result(report){
+  const v=report.results||{}
+  const hardware=report.state==='fault'||report.errors>0||failed(v)||Number.isFinite(v.dxHresult)||v.displayResets>0||v.wheaEvents>0
+  // Older reports used critical for multiple outcomes, including faults.
+  const protection=v.gpuProtectionStop===1||v.gpuProtectionStop==null&&report.severity==='critical'&&
+    report.state==='incomplete'&&!hardware&&!(v.thermalFlags>0)
+  const messages=list(v)
+  const review=report.severity==='review'
+  const label=protection?'Защитная остановка':review?'Нужна диагностика':hardware?'Обнаружены ошибки':messages[0]||''
+  return {hardware,protection,messages,label,review}
+ }
+ return {fields,checks,failed,list,result}
+})()
 // Both APIs supply the same checked preview and immutable telemetry snapshots.
 // Moving the canvas between views never changes its backing size or the worker.
 window.FlowHUD=(()=>{
@@ -75,7 +113,7 @@ window.FlowHUD=(()=>{
  const seen=new Set(),rows=new Map()
  const counts=new Map()
  let seenApi=''
- const critical=new Set()
+ const observed=new Set()
  const put=(node,text)=>{if(node.textContent!==text)node.textContent=text}
  const text=(id,value)=>put(el(id),value)
  const unit=(x,u='',digits=0)=>finite(x)?String(digits?Math.round(x*10)/10:Math.round(x)).replace('.',',')+u:null
@@ -101,15 +139,12 @@ window.FlowHUD=(()=>{
  }
  function remember(s,v){
   const api=v.handoff?'transition':v.glRunning?'gl':s.phase==='render'||s.phase==='gpuWarmup'?'dx':'cl'
-  if(seenApi!==api){critical.clear();seenApi=api}
-  for(const key of ['temp','hotspot','memoryC','load'])if(finite(s[key]))critical.add(key)
-  // A dual run has independent dictionaries. dxErrors names the frame
-  // counter of the CURRENT API. Keep earlier compute/VRAM checks separate.
-  for(const key of ['computeErrors','integerErrors','vramErrors']){
-   if(finite(v[key]))counts.set(key,v[key])
+  if(seenApi!==api){observed.clear();seenApi=api}
+  for(const key of ['temp','hotspot','memoryC','load','mhz'])if(finite(s[key]))observed.add(key)
+  // The host carries error totals across APIs. Missing counters don't clear prior errors.
+  for(const key of gpuNotices.checks){
+   if(finite(v[key]))counts.set(key,Math.max(counts.get(key)||0,v[key]))
   }
-  if((api==='dx'||api==='gl')&&s.phase==='render'&&finite(v.dxErrors)&&(v.dxFrames>0||v.dxErrors>0))
-   counts.set(api,v.dxErrors)
  }
  function health(s,v,errors){
   const warnings=[]
@@ -119,22 +154,34 @@ window.FlowHUD=(()=>{
   const hot=v.dxHotspotGuardC??v.hotspotStopC,mem=v.dxMemoryGuardC??v.vramStopC
   const limit=reached(s.temp,stop)||reached(s.hotspot,hot)||reached(s.memoryC,mem)
   const checking=v.gpuVerifyingRise||v.dxValidating||v.dxCheckingRestart||v.gpuReconciling
-  const lost=!finite(s.temp)||v.dxFullQueue===1&&!finite(s.load)||['hotspot','memoryC','load'].some(k=>critical.has(k)&&!finite(s[k]))
+  const gone=key=>observed.has(key)&&!finite(s[key])
   if(limit&&s.gpuCooling&&!v.gpuResting)warn('error','Защитная остановка')
-  if(errors>0||v.gpuPreflightErrors>0||v.displayResets>0)warn('error','Обнаружены ошибки')
-  if(lost||v.sensorLosses>0)warn('error',!finite(s.temp)?'Нет температуры GPU':'Потеряны показания датчика')
-  if(v.slowdownFlags>0)warn('error','Аппаратное замедление')
+  if(!finite(s.temp))warn('error','Нет температуры GPU')
+  else if(gone('hotspot')||gone('memoryC'))warn('error','Нет данных термодатчика')
+  if(errors>0||v.displayResets>0)warn('error','Обнаружены ошибки')
   // In the full queue the monitor publishes both auxiliary limits and
   // their guard bands. Never infer heat from a clock drop or a polling gap.
   const reserve=v.hotspotStopC-v.dxHotspotGuardC
   const near=reserve>0&&[[s.temp,stop],[s.hotspot,hot],[s.memoryC,mem]].some(([x,c])=>finite(x)&&finite(c)&&c-x<=reserve)
   if(limit||near||v.gpuResting&&!checking)warn('heat','Повышенная температура')
-  if(v.thermalFlags>0)warn('throttle','Обнаружен троттлинг')
+  if(!finite(s.load)&&(gone('load')||v.dxFullQueue===1||v.gpuLoadMissing>0))warn('throttle','Нет данных о загрузке GPU')
+  if(!finite(s.mhz)&&(gone('mhz')||v.gpuClockMissing>0))warn('throttle','Нет данных о частоте GPU')
+  for(const label of gpuNotices.list(v,s))warn('throttle',label)
+  if(v.sensorLosses>0)warn('throttle','Были пропуски показаний датчиков')
   if(checking)warn('wait','Сверка температуры')
-  if((s.gpuTelemetryGap||s.gpuCooling)&&!checking)warn('wait','Перерыв в телеметрии')
-  if(v.powerFlags>0)warn('throttle','Был достигнут лимит мощности')
-  const verified=s.phase==='render'&&v.dxFrames>0&&v.dxErrors===0&&finite(s.load)
+  // A late sample says nothing about utilisation between observations.
+  if(s.phase==='gpuRest')warn('wait','Плановый отдых без нагрузки')
+  else if(s.gpuCooling&&!checking)warn('wait','Пауза в подаче нагрузки')
+  if(s.gpuTelemetryGap&&!checking)warn('wait','Задержка показаний датчиков')
+  const verified=s.phase==='render'&&v.dxFrames>0&&(v.glRunning?v.glErrors:v.dxErrors)===0&&finite(s.load)
   const main=warnings[0]??(verified?{tone:'good',label:'Ошибок не обнаружено'}:{tone:'wait',label:'Ожидание данных'})
+  if(target?.id==='nbLive'){
+   const nb=el('nbWarning')
+   nb.hidden=!warnings.length
+   nb.dataset.tone=main.tone
+   put(nb,warnings.length?main.label:'')
+   text('nbWarnings',warnings.slice(1).map(w=>w.label).join(' · '))
+  }
   const status=el('flowHealth')
   status.dataset.tone=main.tone
   put(status,main.label)
@@ -143,7 +190,8 @@ window.FlowHUD=(()=>{
  function telemetry({s,v}=last){
   const measuring=s.phase==='render'
   const pairs=measuring?v.dxFrames:null
-  const checked=measuring&&(pairs>0||v.dxErrors>0)
+  const frameErrors=v.glRunning?v.glErrors:v.dxErrors
+  const checked=measuring&&(pairs>0||frameErrors>0)
   const total=[...counts.values()].reduce((a,b)=>a+b,0)
   const used=finite(v.gpuUsedMiB)?unit(v.gpuUsedMiB)+(finite(v.gpuTotalMiB)?' / '+unit(v.gpuTotalMiB):'')+' МиБ':null
   const fan=(x,y,u)=>[unit(x,u),unit(y,u)].filter(Boolean).join(' / ')||null
@@ -180,7 +228,10 @@ window.FlowHUD=(()=>{
   row('Троттлинг по температуре',flag(v.thermalFlags),true)
   row('Лимит мощности',flag(v.powerFlags),true)
   row('Замедление GPU',flag(v.slowdownFlags),true)
-  row('Ошибки кадров',checked?unit(v.dxErrors):null,true)
+  row('Ошибки DirectX 11',unit(counts.get('dxErrors')),true)
+  row('Ошибки OpenGL',unit(counts.get('glErrors')),true)
+  row('Ошибки пробы OpenCL',unit(counts.get('gpuPreflightErrors')),true)
+  row('Ошибки бенчмарка 3D',unit(counts.get('gfxErrors')),true)
   row('Ошибки вычислений',counts.has('computeErrors')||counts.has('integerErrors')?
    unit((counts.get('computeErrors')??0)+(counts.get('integerErrors')??0)):null,true)
   row('Ошибки VRAM',unit(counts.get('vramErrors')),true)
@@ -307,7 +358,7 @@ window.FlowHUD=(()=>{
   text('flowKind',laptop?'Проверка ноутбука':'Проверка GPU')
   text('flowPhase',v.handoff?'Переход к OpenGL':v.dualApi?(warm?(v.glRunning?'Проверка стабильности OpenGL':'Прогрев DirectX 11'):(v.glRunning?'OpenGL · замер':'DirectX 11 · замер')):warm?'Подбор нагрузки':'Стресс-тест 3D')
   const steps=el(laptop?'nbSteps':'steps')
-  const key=laptop+':'+steps.querySelector('.live')?.textContent.replace(/[0-9:]+$/,'')+':'+el('flowPhase').textContent
+  const key=laptop+':'+steps.querySelectorAll('.failed').length+':'+steps.querySelector('.live')?.textContent.replace(/[0-9:]+$/,'')+':'+el('flowPhase').textContent
   if(key!==stepKey){
    stepKey=key
    el('flowSteps').replaceChildren(...Array.from(steps.children,node=>{
@@ -316,7 +367,8 @@ window.FlowHUD=(()=>{
     return copy
    }))
   }
-  const state=v.dualApi?(warm?'Подготовка · в замер не входит':'Ошибки кадров · '+(v.dxFrames>0||v.dxErrors>0?unit(v.dxErrors)??'нет данных':'ожидание')):v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&finite(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
+  const frameErrors=v.glRunning?v.glErrors:v.dxErrors
+  const state=v.dualApi?(warm?'Подготовка · в замер не входит':'Ошибки кадров · '+(v.dxFrames>0||frameErrors>0?unit(frameErrors)??'нет данных':'ожидание')):v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&finite(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
   text('flowState',state)
   tick()
  }
@@ -336,7 +388,7 @@ window.FlowHUD=(()=>{
   timeline.reset()
   target=null
   stepKey=seenApi=''
-  seen.clear();counts.clear();critical.clear()
+  seen.clear();counts.clear();observed.clear()
   mode(false)
  }
  return {
@@ -364,6 +416,7 @@ window.FlowHUD=(()=>{
    const packet={s,v,laptop,width,name}
    last=s.phase==='gpuWarmup'||s.phase==='render'?packet:null
    if(dashboard){dashboard=packet;overview()}
+   else if(laptop&&!active)health(s,v,[...counts.values()].reduce((a,b)=>a+b,0))
   },
   frame(node){
    if(canvas||!last||node!==target)return

@@ -47,8 +47,11 @@ public static class Laptop {
            report.GetProperty("errors").GetInt64()!=0)return false;
         var values=report.GetProperty("results");
         if(!GpuTiming.Complete(expected,report,values))return false;
-        foreach(var k in new[]{"thermalFlags","sensorLosses","slowdownFlags","wheaEvents","displayResets","diskEvents","pnpGroupErrors","boardPnpErrors","boardPnpEvents","readErrors","pending","uncorrectable","reallocated","mediaErrors","criticalWarning"})
+        if(expected.Kind=="gpu"&&TestProgress.GpuFault(values))return false;
+        foreach(var k in new[]{"thermalFlags","sensorLosses","slowdownFlags","wheaEvents","displayResets","diskEvents","pnpGroupErrors","boardPnpErrors","boardPnpEvents","readErrors","pending","uncorrectable","reallocated","mediaErrors","criticalWarning"}){
+            if(expected.Kind=="gpu"&&k is "thermalFlags" or "slowdownFlags")continue;
             if(values.TryGetProperty(k,out var n)&&n.GetDouble()!=0)return false;
+        }
         return true;
     }
 }

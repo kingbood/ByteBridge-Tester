@@ -19,15 +19,38 @@ internal sealed unsafe partial class DirectXStress {
         _=>throw new ArgumentOutOfRangeException()
     };
     static string ColorText(uint pixel)=>$"#{pixel&255:X2}{(pixel>>8)&255:X2}{(pixel>>16)&255:X2} · метка {pixel>>24:X2}";
-    internal static void RecordFailure(Report r,uint scene,Comparison c,uint[]? a,uint[]? b,string root) {
+    // A compared pair is work performed even when it fails. Count the union
+    // of bad pixels once, retaining the two overlapping causes separately.
+    // The isolated OpenGL pass uses the same keys until DualEvidence.Merge.
+    internal static void CountMismatch(Report r,Comparison c,bool benchmark=false) {
+        var v=r.Results;
+        void Add(string name,int count)=>v[name]=v.GetValueOrDefault(name)+count;
+        Add(benchmark?"gfxErrors":"dxErrors",c.Errors);
+        Add(benchmark?"gfxPairMismatch":"dxPairMismatch",c.Different);
+        Add(benchmark?"gfxRuleMismatch":"dxRuleMismatch",c.InvalidEither);
+        r.Errors+=c.Errors;
+    }
+    // Never block a running render queue on bitmap writes. Only the first
+    // incident owns a snapshot. Later pairs keep updating the counters.
+    Task<string?>? snapshot;
+    void PollSnapshot(){
+        if(snapshot is not {IsCompleted:true} saved)return;
+        snapshot=null;
+        if(saved.IsCompletedSuccessfully&&saved.Result is {} id){
+            report.Facts.Remove("DX · сохранение");
+            report.Field("DX · снимки",id);
+        }else report.Field("DX · сохранение",Unavailable);
+    }
+    const string Unavailable="Снимки недоступны. Сохраните JSON и проверьте свободное место.";
+    internal static Task<string?>? RecordFailure(Report r,uint scene,Comparison c,uint[]? a,uint[]? b,string root,
+        bool benchmark=false,bool shared=false) {
+        CountMismatch(r,c,benchmark);
+        if(r.Facts.ContainsKey("Direct3D · первое расхождение"))return null;
         int Width=r.Plan.Width,Height=r.Plan.Height;
         int x=c.First%Width,y=c.First/Width;
         int radius2=RadiusSquared(2*x+1-Width,2*y+1-Height,Height);
         uint code=Reference(scene,(uint)x,(uint)y);
         var values=r.Results;
-        values["dxErrors"]=c.Errors;
-        values["dxPairMismatch"]=c.Different;
-        values["dxRuleMismatch"]=c.InvalidEither;
         values["dxInvalidA"]=c.InvalidA;values["dxInvalidB"]=c.InvalidB;
         values["dxSceneId"]=scene;values["dxX"]=x;values["dxY"]=y;
         string why=c.Different==0?"Кадры одинаковы, нарушено правило проверки":
@@ -40,21 +63,37 @@ internal sealed unsafe partial class DirectXStress {
         r.Field("DX · ожидание",radius2<90*90||radius2>310*310?"Фон "+ColorText(code):
             radius2>=180*180&&radius2<=226*226?$"Ближняя поверхность, метка {(code>>24)|192:X2}. Каналы RGB больше нуля. Точного эталона RGB нет.":
             $"Фон {ColorText(code)} или поверхность, {surface}.");
-        // Capture failure must never turn a detected fault into a pass.
-        r.Errors+=c.Errors;
-        try{
-            if(a==null||b==null)throw new IOException();
-            string id=Guid.NewGuid().ToString("N");
-            var directory=Path.Combine(root,id);
-            Directory.CreateDirectory(directory);
-            WriteBitmap(Path.Combine(directory,"A.bmp"),a,Width,Height);
-            WriteBitmap(Path.Combine(directory,"B.bmp"),b,Width,Height);
-            WriteBitmap(Path.Combine(directory,"point.bmp"),a,Width,Height,x,y);
-            r.Field("DX · снимки",id);
-        }catch(Exception e) when(e is IOException or UnauthorizedAccessException or OutOfMemoryException or System.Security.SecurityException){
-            r.Field("DX · сохранение","Снимки недоступны. Сохраните JSON и проверьте свободное место.");
+        string? Save(){
+            try{
+                if(a==null||b==null)return null;
+                string id=Guid.NewGuid().ToString("N");
+                var directory=Path.Combine(root,id);
+                Directory.CreateDirectory(directory);
+                WriteBitmap(Path.Combine(directory,"A.bmp"),a,Width,Height);
+                WriteBitmap(Path.Combine(directory,"B.bmp"),b,Width,Height);
+                WriteBitmap(Path.Combine(directory,"point.bmp"),a,Width,Height,x,y);
+                return id;
+            }catch(Exception e) when(e is IOException or UnauthorizedAccessException or OutOfMemoryException or System.Security.SecurityException){
+                return null;
+            }
         }
-        throw new Stop($"Direct3D 11 · {why}. Нагрузка снята. Причина требует диагностики. Не повторяйте нагрузку.",true);
+        // The small compatibility probe has no ongoing queue or timer.
+        if(r.Plan.DxProbe){
+            if(Save() is {} id)r.Field("DX · снимки",id);
+            else r.Field("DX · сохранение",Unavailable);
+            return null;
+        }
+        try{
+            if(a!=null&&b!=null){
+                // Continuous readback reuses both arrays. Pass a private
+                // copy to the writer before any further GPU work can retire.
+                if(shared){a=(uint[])a.Clone();b=(uint[])b.Clone();}
+                r.Field("DX · сохранение","Сохранение снимков не подтверждено.");
+                return Task.Run(Save);
+            }
+        }catch(OutOfMemoryException){ /* Retain the counters and pixel evidence. */ }
+        r.Field("DX · сохранение",Unavailable);
+        return null;
     }
     // Top-down 32-bit BI_RGB. RGB is visible; the reserved byte retains the
     // renderer's metadata. Mark only a third copy, keeping the suspect pixel.

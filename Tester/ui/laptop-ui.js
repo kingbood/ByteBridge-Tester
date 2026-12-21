@@ -34,6 +34,7 @@
  <section id="nbData" aria-label="Показатели ноутбука">
  <h2 id="nbName"></h2>
  <span id="nbPhase">Ожидание запуска</span>
+ <div id="nbWarning" role="status" hidden></div>
  <div id="nbSwitch" role="group" aria-label="Показатели">
  <button id="nbSimple" aria-pressed="true">Простой</button>
  <button id="nbAdvanced" aria-pressed="false">Расширенный</button>
@@ -46,7 +47,7 @@
  <div id="nbSensors"></div>
  </div>
  <div id="nbPower"></div>
- <div id="nbDetails" hidden><div id="nbExtra"></div>
+ <div id="nbDetails" hidden><div id="nbWarnings"></div><div id="nbExtra"></div>
  <div id="nbCpuModel"></div><div id="nbGpuModel"></div>
  <div id="nbBattery"></div></div>
  <div class="nbOptions">
@@ -165,7 +166,11 @@
    row('Вентилятор',unit(v.fan0Pct,'%')??unit(s.rpm,' об/мин'))
    row('Сверка',s.phase==='render'?unit(s.rate,' пар/с',1):null,true)
    row('Проверено пар',s.phase==='render'?unit(v.dxFrames):null,true)
-   row('Ошибки кадров',s.phase==='render'&&(v.dxFrames>0||v.dxErrors>0)?unit(v.dxErrors):null,true)
+   row('Ошибки DirectX 11',unit(v.dxErrors),true)
+   row('Ошибки OpenGL',unit(v.glErrors),true)
+   row('Ошибки пробы OpenCL',unit(v.gpuPreflightErrors),true)
+   row('Ошибки вычислений',Number.isFinite(v.computeErrors)||Number.isFinite(v.integerErrors)?unit((v.computeErrors||0)+(v.integerErrors||0)):null,true)
+   row('Ошибки бенчмарка 3D',unit(v.gfxErrors),true)
    row('Ошибки VRAM',unit(v.vramErrors),true)
    row('Порог GPU',unit(v.stopC,' °C'),true)
   }
@@ -184,6 +189,8 @@
  }
  function resetStage(plan=null,at=0){
   latest=recording=null;stageSamples=[]
+  $('nbWarning').hidden=true
+  setText('nbWarnings','')
   chart?.reset()
   rows.clear();$('nbSensors').replaceChildren();$('nbExtra').replaceChildren()
   $('nbReadings').hidden=!plan
@@ -340,7 +347,7 @@
   $('nbMode').value=keep&&enabled.some(o=>+o.value===resumeMode)?String(resumeMode):best
   const selected=+$('nbMode').value
   if(!running)plan()
-  const summary=!ready?'Нагрузка недоступна.':selected>=2?'Минута отдыха перед DirectX 11 → OpenGL (+10 мин) · до 100% нагрузки. Остановка ядра до 100 °C с учётом датчиков и ограничений устройства. Проверьте охлаждение.':'Ограниченная проверка без OpenGL.'
+  const summary=!ready?'Нагрузка недоступна.':selected>=2?'Минута отдыха перед DirectX 11 → OpenGL (+10 мин) · до 100% нагрузки. При перегреве или потере температуры на 2 секунды тест остановится. Ошибки сверки попадут в отчёт.':'Ограниченная проверка без OpenGL.'
   const details=ready?[]:[...groups.keys()]
   const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Пик при опросе · CPU '+m.peakCpu.toLocaleString('ru-RU')+' °C'+(m.peakGpu?' · GPU '+m.peakGpu.toLocaleString('ru-RU')+' °C':'')+'. ':''
   $('nbModeHint').title=cpu?m.cpuSource:''
@@ -731,14 +738,21 @@
     if(m.type==='laptopEnd'){
      resumeIndex=m.resumeIndex||0;resumeAt=m.at||0;resumeMode=m.mode||0;resumeWarmup=warmupSeconds(m.dxWarmupSec)
     }
-    const success=m.type==='laptopEnd'&&!m.reason&&m.canSave
+    const completedWithErrors=m.gpuFinishedWithErrors&&!m.gpuProtectionStop
+    const success=m.type==='laptopEnd'&&!m.reason&&m.canSave&&!m.gpuReport&&!completedWithErrors&&!m.gpuProtectionStop
     if(!success&&typeof i==='number'&&$('nbSteps').children[i])$('nbSteps').children[i].classList.remove('live')
-    if(success){progress(100);$('nbSteps').lastChild.className='step ok'}
-    setText('nbTitle',success?'Проверка завершена':'Проверка прервана')
-    setText('nbPhase',success?'Готово':'Остановлено')
+    setText('nbTitle',success?'Проверка завершена':m.gpuProtectionStop?'Защитная остановка':completedWithErrors?'Завершено с ошибками':'Проверка прервана')
+    setText('nbPhase',success?'Готово':completedWithErrors?'Сверка не пройдена':'Остановлено')
     plot(stageSamples.at(-1)?.sec??0,'done')
-    unlock();if(!success&&!continuingCycle())progress(0);$('nbSave').hidden=!m.canSave;status(m.reason||(success?'Готово. Сохраните JSON.':'Проверка не завершена.'))
-    if(!success&&m.reason&&!/отменена|вручную/i.test(m.reason))showHelp(m.reason)
+    unlock()
+    if(success||completedWithErrors){
+     progress(100)
+     $('nbSteps').lastChild.className=success?'step ok':'step failed'
+    }else if(!continuingCycle())progress(0)
+    setText('nbSave',m.gpuReport?'Сохранить JSON видеокарты':'Сохранить JSON')
+    $('nbSave').hidden=!m.canSave
+    status(m.reason||(success?'Готово. Сохраните JSON.':'Проверка не завершена.'))
+    if(!success&&!completedWithErrors&&m.reason&&!/отменена|вручную/i.test(m.reason))showHelp(m.reason)
     break
    }
    case 'laptopReturn':

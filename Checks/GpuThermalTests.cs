@@ -34,8 +34,11 @@ static class GpuThermalTests {
             GpuThermals.CheckSupervisor(104.9,dualCycle:true);
             Protected(()=>GpuThermals.CheckSupervisor(105,dualCycle:true),"independent supervisor cutoff");
             Protected(()=>guard.Check(Reading(73) with{Temp=null}),"lost sensor");
-            Protected(()=>guard.Check(Reading(83) with{Load=null}),"lost load");
-            Protected(()=>guard.Check(Reading(83) with{Mhz=null}),"lost clock");
+            foreach(var reading in new[]{Reading(83) with{Load=null},Reading(83) with{Mhz=null}}){
+                guard.Check(reading);
+                cycle.ObserveGpuSignals(reading);
+            }
+            Require(cycle.Results["gpuLoadMissing"]==1&&cycle.Results["gpuClockMissing"]==1,"lost nonthermal metrics");
             Protected(()=>guard.Check(Reading(69) with{Hotspot=guard.Hotspot-5}),"hotspot reserve");
             Protected(()=>guard.Check(Reading(69) with{MemoryC=guard.Memory-5}),"memory reserve");
             guard.CheckRise(Reading(70),Reading(90));
@@ -43,7 +46,8 @@ static class GpuThermalTests {
             Require(board.Core==73,"respect a lower driver guard even at 73");
             Protected(()=>board.Check(Reading(73)),"device limit");
             guard.CoreReadings.Observe(88,80,null);
-            Protected(()=>guard.Check(Reading(88)),"disagreement");
+            guard.Check(Reading(88));
+            Require(cycle.Results["gpuSensorDisagreement"]==1,"temperature disagreement warning lost");
             foreach(double t in new[]{79,82,84})guard.CoreReadings.Observe(t,t,null);
             cycle.Samples.Add(Reading(84) with{Phase="stress",Sec=359});
             GpuThermals Handoff(){
@@ -130,7 +134,8 @@ static class GpuThermalTests {
         var ready=probeSample with{Load=20,MemoryC=50,Hotspot=50};
         Require(RenderControl.Automatic([ready,ready,ready],mobile)==3,"automatic full");
         Require(RenderControl.Automatic([ready,ready with{Hotspot=null},ready],mobile)==2,"limited without hotspot");
-        Require(RenderControl.Automatic([ready,ready with{Load=null},ready],mobile)==1,"limited without load");
+        Require(RenderControl.Automatic([ready,ready with{Load=null},ready],mobile)==3,"load meter does not gate the plan");
+        Require(RenderControl.Automatic([probeSample,probeSample,probeSample],mobile)==2,"temperature-only GPU keeps dual plan");
         Protected(()=>RenderControl.Automatic([ready,ready with{Temp=null}],mobile),"never without temperature");
         // Repeat the measured 720M peak and low load as a constant synthetic
         // input. We can check the scheduler, never infer what utilization
@@ -154,7 +159,8 @@ static class GpuThermalTests {
         scene.Observe(new Sample(120,"render",65,Load:30),73,mobile);
         adaptive.Observe(120,8,true);
         Require(scene.Cooling&&scene.Duty<.4&&adaptive.Cooling&&adaptive.Budget<.4,"rapid heat cuts work");
-        Protected(()=>scene.Observe(new Sample(121,"render",65,Load:null),73,mobile),"lost load under stress");
+        scene.Observe(new Sample(121,"render",65,Load:null),73,mobile);
+        Require(scene.Duty>0&&!scene.CanCreditSleep,"load gap does not halt a valid thermal sample");
         Protected(()=>scene.Observe(new Sample(121,"render",null,Load:65),73,mobile),"lost core under stress");
         Protected(()=>scene.Observe(new Sample(121,"render",73,Load:65),73,mobile),"mobile limit under stress");
         Protected(()=>adaptive.Observe(121,double.NaN,true),"invalid thermal reading");

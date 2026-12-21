@@ -66,22 +66,13 @@ static class Beta120Tests {
                 switch(cause){
                     case "hot":Trip(()=>test.Poll(9.9,56,hot:81),cause);break;
                     case "memory":Trip(()=>test.Poll(9.9,56,mem:77),cause);break;
-                    case "sensor":Trip(()=>test.Poll(9.9,56,mhz:0),cause);break;
                     case "early":Trip(()=>new Session(api).Poll(0,55,warm:false),cause);break;
-                    case "handoff":Trip(()=>test.Poll(10,55,warm:false,mhz:600),cause);break;
-                    case "restart":
-                        test.Poll(9.9,56,driver:true);
-                        for(int i=100;i<139;i++)test.Poll(i/10d,55+i%2);
-                        Check(!test.Policy.Ready&&test.Policy.Duty==0,"early resume");
-                        test.Poll(13.9,55);
-                        Check(!test.Policy.Ready&&test.Policy.Duty==.22,"restart ramp");
-                        break;
+                    case "overheat":Trip(()=>test.Poll(9.9,100),cause);break;
                     default:
-                        if(cause=="overheat"){
-                            for(int i=0;i<=34;i++)test.Poll(9.9+i*.1,56+i);
-                        }else test.Poll(9.9,56,driver:cause=="driver",mhz:cause=="clock"?600:936);
-                        Check(!test.Policy.Ready&&test.Policy.Duty==0,cause+" revoked");
-                        Trip(()=>test.Poll(cause=="overheat"?13.4:10,cause=="overheat"?89:55,warm:false),cause);
+                        test.Poll(9.9,56,driver:cause is "driver" or "restart",mhz:cause=="sensor"?0:cause=="clock"?600:936);
+                        Check(test.Policy.Ready&&test.Policy.Duty==1,cause+" changed warmup");
+                        test.Poll(10,55,warm:false,driver:cause=="driver",mhz:cause=="handoff"?600:936);
+                        Check(test.Policy.Duty==1&&test.Policy.Overlap,cause+" blocked transition");
                         break;
                 }
             }

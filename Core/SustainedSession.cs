@@ -25,7 +25,6 @@ public sealed partial class Engine {
             v["glProbePassed"]=0;
             render["glProbePairs"]=0;
         }
-        double? freshSince=null;
         var freshness=new GpuSensorWindow();
         v["dxSensorWaitSec"]=v["dxSensorWaits"]=0;
         v["dxFullQueue"]=1;
@@ -94,7 +93,10 @@ public sealed partial class Engine {
                         throw new Stop("Проверка стабильности OpenGL · за 6 с не удалось сверить первую пару кадров.",protection:true);
                     if(Volatile.Read(ref draining)!=0)
                         throw new Stop("Проверка стабильности OpenGL · очередь сверки не завершилась за 6 с.",protection:true);
-                    throw new Stop("Проверка стабильности OpenGL · не получены 3 с непрерывных свежих показаний за 6 с.",protection:true);
+                    // A brief sensor hold does not invalidate completed
+                    // work. Only the temperature watchdog can expire it.
+                    if(t>=GpuTiming.MaxWarmupSec)
+                        throw new Stop("Не завершилась подготовка OpenGL.");
                 }
                 if(t>=GpuTiming.MaxWarmupSec)throw new Stop("Очередь прогрева GPU не завершилась.",protection:true);
                 v["dxWarmupSec"]=Math.Round(t,2);
@@ -115,15 +117,8 @@ public sealed partial class Engine {
             // Keep the sensor watchdog running across the API's phase
             // boundary. A change of phase cannot renew a stale permit.
             freshness.Validate(at,grantedAt,warm?GpuTiming.MaxWarmupSec:Deadline);
-            if(probe&&warm){
-                if(freshness.Stale||freshness.WaitSeconds>0){
-                    freshSince=null;
-                    v["glProbeGaps"]=v.GetValueOrDefault("glProbeGaps")+1;
-                    if(Volatile.Read(ref draining)!=0)
-                        throw new Stop("Проверка стабильности OpenGL · потеряны свежие показания перед замером.",protection:true);
-                }
-                if(!freshness.Stale)freshSince??=at;
-            }
+            if(probe&&warm&&(freshness.Stale||freshness.WaitSeconds>0||s.GpuTelemetryGap))
+                v["glProbeGaps"]=v.GetValueOrDefault("glProbeGaps")+1;
             if(!warm&&previousAt>=0){
                 v["dxMaxPollIntervalMs"]=Math.Max(v.GetValueOrDefault("dxMaxPollIntervalMs"),(at-previousAt)*1000);
                 if(freshness.WaitSeconds>0){
@@ -137,8 +132,6 @@ public sealed partial class Engine {
                     throw new Stop("Не удалось подтвердить безопасное состояние GPU при полной подаче.",protection:true);
                 v["dxMaxRefreshMs"]=Math.Max(v.GetValueOrDefault("dxMaxRefreshMs"),freshness.RefreshAge*1000);
                 if(freshness.WaitSeconds>0){
-                    if(probe&&v["glProbePassed"]==0)
-                        throw new Stop("Проверка стабильности OpenGL · потеряны свежие показания перед замером.",protection:true);
                     v["dxSensorWaits"]++;
                     v["dxSensorWaitSec"]+=freshness.WaitSeconds;
                     // The poll timestamp precedes its completion. Do not
@@ -147,7 +140,13 @@ public sealed partial class Engine {
                 }
             }
             if(probe&&!warm&&v["glProbePassed"]==0){
-                if(freshness.Stale||v.GetValueOrDefault("glProbePairs")<1||!governor!.Ready)
+                if(freshness.Stale){
+                    // The preceding grant has already been revoked.
+                    // Retry with the original two-second deadline.
+                    report.Samples[^1]=s with{GpuTelemetryGap=true};
+                    return;
+                }
+                if(v.GetValueOrDefault("glProbePairs")<1||!governor!.Ready)
                     throw new Stop("Проверка стабильности OpenGL · не подтверждён переход к замеру.",protection:true);
                 v["glProbePassed"]=1;
             }
@@ -161,12 +160,11 @@ public sealed partial class Engine {
         double? WaitForPoll(double t){
             CheckPump();
             if(probe&&!measuring){
-                if(governor!.Ready&&t<freshness.SubmitUntil&&freshSince is double first&&
-                   previousAt-first>=FixedQueueDispatch.ProbeSeconds&&v.GetValueOrDefault("glProbePairs")>=1)
+                if(governor!.Ready&&t<freshness.SubmitUntil&&v.GetValueOrDefault("glProbePairs")>=1)
                     Volatile.Write(ref draining,1);
             }else if(!measuring&&t>=FixedQueueDispatch.MinWarmup){
                 if(governor!.Ready&&t<freshness.SubmitUntil)Volatile.Write(ref draining,1);
-                else if(t>=FixedQueueDispatch.MaxWarmup)
+                else if(t>=FixedQueueDispatch.MaxWarmup&&t<freshness.SubmitUntil)
                     throw new Stop("Прогрев GPU не завершён за 15 с. Проверьте охлаждение и показания датчиков.",protection:true);
             }
             // Wait only on the monitoring thread, never the submission loop.

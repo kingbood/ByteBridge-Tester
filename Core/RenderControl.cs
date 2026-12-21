@@ -114,8 +114,6 @@ public sealed class RenderControl {
     public static void CheckSensors(int mode,Sample s) {
         if(mode==3 && (s.Hotspot==null||s.MemoryC==null))
             throw new Stop("Интенсивный режим недоступен. Нужны датчики Hotspot и температуры видеопамяти.",protection:true);
-        if(mode>1 && s.Load is not (>=0 and <=100))
-            throw new Stop("Нет показаний загрузки GPU для выбранного режима. Нагрузка заблокирована.",protection:true);
     }
 
     public void Observe(Sample s,double limit,GpuThermals? limits=null) {
@@ -147,11 +145,9 @@ public sealed class RenderControl {
             lastAdjustment=s.Sec;
             return;
         }
-        if(s.Load is not (>=0 and <=100)){
-            Duty=Math.Min(Duty,.35);
-            Iterations=96;
-            return;
-        }
+        // Keep the last temperature-bounded request through a gap. A missing
+        // reading is neither a zero-load sample nor a reason to block work.
+        if(s.Load is not (>=0 and <=100))return;
         if(s.Load>high){
             Duty=Math.Max(.08,Duty-.06);
             Iterations=Math.Max(96,Iterations-32);

@@ -233,10 +233,13 @@ sealed partial class MainForm {
         if(!resume&&!Plan.SelectableRenderWidths.Contains(width))throw new Stop("Выберите Full HD, 2K или 4K для нового теста.");
         if(resume&&prior==null)throw new Stop("Проверьте уровень и тип диска.");
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(updateCancel.Token);
-        bool unplugged=false;
+        bool unplugged=false,gpuStage=false;
+        bool gpuReport=false,gpuFinishedWithErrors=false,gpuProtectionStop=false;
         using var watchdog=new System.Windows.Forms.Timer{Interval=1000};
         watchdog.Tick+=(_,_)=>{
-            if(!OnAC()){unplugged=true;cancel.Cancel();StopWorker();}
+            // GPU is the last stage. Its own worker logs the power change
+            // in the report. Don't kill it or discard the final report here.
+            if(!gpuStage&&!OnAC()){unplugged=true;cancel.Cancel();StopWorker();}
             // Reset the idle sleep timer during the cycle only. Screen timeout and explicit sleep still work.
             else if(!cancel.IsCancellationRequested)SetThreadExecutionState(1);
         };
@@ -303,6 +306,7 @@ sealed partial class MainForm {
             while(!cycle.Complete){
                 int i=cycle.Next;
                 var plan=plans[i];
+                gpuStage=plan.Kind=="gpu";
                 phase=plan.Kind switch{"mb"=>"Материнская плата","ram"=>"ОЗУ",_=>plan.Kind.ToUpperInvariant()};
                 int delay=cycle.CoolingMs;
                 if(delay>0){
@@ -310,7 +314,7 @@ sealed partial class MainForm {
                     await Task.Delay(delay,cancel.Token);
                 }
                 cancel.Token.ThrowIfCancellationRequested();
-                if(!OnAC())throw new Stop("Отключено питание от сети.");
+                if(!gpuStage&&!OnAC())throw new Stop("Отключено питание от сети.");
                 if(!plan.Valid())throw new Stop("Неизвестный профиль.");
                 saved=null;
                 var key=cycle.StageKey;
@@ -323,6 +327,21 @@ sealed partial class MainForm {
                 if(saved is not JsonElement report)throw new Stop("Нет отчёта этапа.");
                 if(!cycle.Accept(plan,report)){
                     var why=report.GetProperty("reason").GetString();
+                    if(gpuStage&&report.GetProperty("plan").Deserialize<Plan>(Wire.Opt)==plan&&
+                       report.GetProperty("state").GetString() is "fault" or "incomplete"){
+                        var counters=report.GetProperty("results");
+                        gpuProtectionStop=counters.TryGetProperty("gpuProtectionStop",out var trip)&&trip.GetDouble()>0;
+                        gpuFinishedWithErrors=!gpuProtectionStop&&report.GetProperty("errors").GetInt64()>0&&
+                            report.GetProperty("elapsed").GetDouble()>=plan.Seconds&&GpuTiming.Complete(plan,report,counters)&&
+                            counters.TryGetProperty("benchSec",out var bench)&&bench.GetDouble()>0;
+                        // Preserve the actual failed GPU report only for manual local export.
+                        // It is not a notebook passport, signed packet or automatic history entry.
+                        if(LocalOnly&&launch.Notebook==null&&(target==null||target.History)){
+                            gpuReport=true;
+                            laptopFile=report;
+                            why=(string.IsNullOrWhiteSpace(why)?"Проверка GPU не пройдена.":why)+" Можно сохранить JSON этапа GPU.";
+                        }
+                    }
                     throw new Stop(report.GetProperty("state").GetString()=="completed"||string.IsNullOrWhiteSpace(why)
                         ?"Проверку остановило предупреждение оборудования. Проверьте журнал диагностики.":why);
                 }
@@ -358,7 +377,8 @@ sealed partial class MainForm {
             watchdog.Stop();StopWorker();saved=null;scenarioCancel=null;busy=false;
             if(!prompted&&!IsDisposed&&!updateCancel.IsCancellationRequested){
                 var checkpoint=StageCheckpoint(progressNotebook);
-                Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,resumeIndex=progressNotebook?.Next,at=checkpoint?.Seconds??0,
+                Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,gpuReport,gpuFinishedWithErrors,gpuProtectionStop,
+                    resumeIndex=progressNotebook?.Next,at=checkpoint?.Seconds??0,
                     dxWarmupSec=checkpoint?.Values.GetValueOrDefault("dxWarmupSec")??0,mode=progressNotebook?.Current?.GpuMode});
             }
             if(notebookArchive!=null&&laptopFile.HasValue)_=SaveToHistory(laptopFile.Value,notebookArchive);

@@ -3,6 +3,14 @@ namespace ByteBridge;
 internal sealed partial class Worker {
     string? slot;
     bool restoring,online;
+    bool gpuCheckpointRevoked;
+    // A user can close a still-running test after an error. Revoke the
+    // pre-error save as soon as the monitor sees it, even after LastPoint.
+    void RevokeFaultyGpuCheckpoint(Report current){
+        if(slot==null||gpuCheckpointRevoked||r.Checkpoint==null||r.Plan.Kind!="gpu"||!TestProgress.GpuFault(current))return;
+        gpuCheckpointRevoked=true;
+        ProgressStore.Clear(slot);
+    }
     void Attach(string identity){
         if(slot==null)return;
         var device=Wire.Hash(Wire.Json(new{r.Model,r.Vendor,r.UnitHash,identity,Environment.MachineName}));
@@ -18,6 +26,8 @@ internal sealed partial class Worker {
         double last=r.Elapsed;
         bool warned=false;
         r.Checkpoint=(seconds,disk)=>{
+            RevokeFaultyGpuCheckpoint(r);
+            if(gpuCheckpointRevoked)return;
             if(seconds-last<15||seconds>TestProgress.LastPoint(r.Plan,GpuTiming.Warmup(r))||r.Samples.Count==0||!TestProgress.Safe(r))return;
             // Never replace a resumable save with a tail that the server
             // cannot reconcile after a network outage or a process crash.

@@ -23,10 +23,17 @@ public static class GpuRest {
         double origin=report.Plan.Seconds*.3,next=0;
         Sample? pending=null;
         bool gap=false;
-        static Stop Incomplete()=>new Stop("Недостаточно свежих замеров перед DirectX 11 за минуту отдыха.");
+        void Incomplete(){
+            report.Results["gpuIncompleteStages"]=1;
+            report.Miss("Недостаточно свежих замеров перед DirectX 11 за минуту отдыха.");
+        }
         void Save(Sample row){
             double previous=rows.Count==0?origin-.005:rows[^1].Sec;
-            if(rows.Count>=85||row.Sec<=previous||row.Sec-previous>2||row.Sec>origin+62)throw Incomplete();
+            // Publication coverage uses rounded profile time. A gap at its
+            // boundary must not abort a recovered, still-monitored GPU test.
+            if(rows.Count>=85||row.Sec<=previous||row.Sec-previous>2||row.Sec>origin+62)Incomplete();
+            if(rows.Count>=85||row.Sec<=previous)return;
+            report.ObserveGpuSignals(row,rows.LastOrDefault());
             rows.Add(row);
             report.Results["gpuRestSec"]=Math.Min(Seconds,Math.Round(row.Sec-start,3));
             publish(row);
@@ -34,10 +41,12 @@ public static class GpuRest {
         while(true){
             checkPower();
             double at=clock();
-            var point=read() with{Sec=Math.Round(start+at,3),Phase="gpuRest",Rate=null};
+            var reading=read();
+            at+=reading.GpuRetryOffset;
+            var point=reading with{Sec=Math.Round(start+at,3),Phase="gpuRest",Rate=null};
             limits.Check(point);
             watch.Validate(at,clock(),double.MaxValue);
-            gap|=watch.Stale||watch.WaitSeconds>0;
+            gap|=point.GpuTelemetryGap||watch.Stale||watch.WaitSeconds>0;
             if(watch.Stale)continue; // Check limits even on late replies, then retry immediately.
             if(gap)point=point with{GpuTelemetryGap=true};
             // End with a fresh poll. If it recovered from a delay keep its
@@ -56,7 +65,7 @@ public static class GpuRest {
             double left=Seconds-clock();
             if(left>0)sleep(Math.Clamp((int)Math.Ceiling(left*1000),1,125));
         }
-        if(rows.Count<30||rows[^1].Sec<origin+58)throw Incomplete();
+        if(rows.Count<30||rows[^1].Sec<origin+58)Incomplete();
         report.Results["gpuRestSec"]=Seconds;
         report.Field("Пауза перед DirectX 11","60 с без нагрузки · вне зачёта");
     }

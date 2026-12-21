@@ -89,8 +89,8 @@ public sealed class GpuCoreReadings(Report report) {
     public void CheckBeforeTelemetry(GpuThermals limits,double? core,double? hot,double? memory){
         if(SuspendSubmissions==null)return;
         var last=report.Samples.LastOrDefault();
-        if(core==null||core>=limits.RestC||hot>=limits.Hotspot-5||memory>=limits.Memory-5||
-           core-last?.Temp>=12||hot-last?.Hotspot>=12||memory-last?.MemoryC>=12)
+        if(core==null||core>=limits.RestC||hot>=limits.Hotspot-GpuThermals.Reserve||memory>=limits.Memory-GpuThermals.Reserve||
+           !report.Plan.FixedFlow&&(core-last?.Temp>=12||hot-last?.Hotspot>=12||memory-last?.MemoryC>=12))
             SuspendSubmissions();
     }
     int disagreements,agreeing;
@@ -109,6 +109,14 @@ public sealed class GpuCoreReadings(Report report) {
         var c=first.CoreSources!;
         var chosen=Select(c)??throw new Stop("Потерян основной канал температуры GPU.",protection:true);
         c=c with{PrimaryC=chosen};
+        if(report.Plan.FixedFlow||limits.MonitoredCycle){
+            // Several valid driver interfaces can sample at different times.
+            // Keep the high reading for protection and let the next normal
+            // poll update agreement. No queue hold or extra vote is needed.
+            Observe(c.Lhm,c.Nvml,c.Wddm);
+            double hottest=Math.Max(c.Lhm??0,Math.Max(c.Nvml??0,c.Wddm??0));
+            return first with{Temp=Math.Max(hottest,first.Temp??0),CoreSources=c};
+        }
         var s=first with{CoreSources=c};
         static double Range(CoreChannels x){
             var values=new[]{x.Nvml,x.Lhm,x.Wddm}.OfType<double>().ToArray();
@@ -170,17 +178,16 @@ public sealed class GpuCoreReadings(Report report) {
                 throw new Stop("Не удалось подтвердить показания GPU · при повторном опросе изменился набор термодатчиков.",protection:true);
             double retrySpread=Range(n);
             v["gpuCoreSpreadC"]=Math.Max(v["gpuCoreSpreadC"],retrySpread);
-            if(first.Mhz is not (>0 and <=30000)||first.Load is not (>=0 and <=100)||
-               next.Mhz is not (>0 and <=30000)||next.Load is not (>=0 and <=100)||
-               first.Hotspot.HasValue&&!next.Hotspot.HasValue||first.MemoryC.HasValue&&!next.MemoryC.HasValue||
+            if(first.Hotspot.HasValue&&!next.Hotspot.HasValue||first.MemoryC.HasValue&&!next.MemoryC.HasValue||
                retrySpread>=10||ms>=500)
                 throw new Stop("Не удалось подтвердить показания GPU при повторном опросе.",protection:true);
             double current=Select(n)!.Value;
             // Every retry produces exactly one observation. Never discard a
             // hot reading, load dip or clock drop when a sensor is polled twice.
             var combined=next with{Temp=Peak(first.Temp,next.Temp),Hotspot=Peak(first.Hotspot,next.Hotspot),
-                MemoryC=Peak(first.MemoryC,next.MemoryC),Load=Math.Min(first.Load.Value,next.Load.Value),
-                Mhz=Math.Min(first.Mhz.Value,next.Mhz.Value),
+                MemoryC=Peak(first.MemoryC,next.MemoryC),
+                Load=first.Load is >=0 and <=100&&next.Load is >=0 and <=100?Math.Min(first.Load.Value,next.Load.Value):null,
+                Mhz=first.Mhz is >0 and <=30000&&next.Mhz is >0 and <=30000?Math.Min(first.Mhz.Value,next.Mhz.Value):null,
                 CoreSources=n with{PrimaryC=current,BeforeRetry=c,RetryMs=Math.Round(ms,3)}};
             if(limits.FullQueueActive){
                 // Accept convergence only within the observed temperature
@@ -275,8 +282,8 @@ public sealed class GpuCoreReadings(Report report) {
         if(count<2){disagreements=0;ResetWindow();return;}
         var v=report.Results;
         v["gpuCoreSpreadC"]=Math.Max(v.GetValueOrDefault("gpuCoreSpreadC"),max-min);
-        // Asynchronous polls can disagree briefly. Abort immediately for
-        // gross disagreement, otherwise require three consecutive readings.
+        // The current dual test uses the hottest channel. A disagreement
+        // invalidates corroboration but never substitutes a colder reading.
         // Require three consecutive agreements on the same channels
         // and a real change on at least two of them under graphics load.
         if(max-min>4){
@@ -295,6 +302,10 @@ public sealed class GpuCoreReadings(Report report) {
             }
             Track(0,lhm);Track(1,nvml);Track(2,windows);
             agreeing=Math.Min(3,agreeing+1);
+        }
+        if(report.Plan.FixedFlow||DualEvidence.Eligible(report)){
+            if(Spread>4)v["gpuSensorDisagreement"]=v.GetValueOrDefault("gpuSensorDisagreement")+1;
+            return;
         }
         disagreements=max-min>=10?disagreements+1:0;
         if(max-min>=16||disagreements>=3){

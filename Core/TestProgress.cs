@@ -3,7 +3,29 @@ namespace ByteBridge;
 // Only observations made under load are carried over. Wall time between runs is never credited.
 public sealed record TestProgress(Plan Plan,string Device,DateTimeOffset Started,DateTimeOffset Written,
     double Seconds,long Passes,Dictionary<string,double> Values,Sample[] Samples,DiskReadProfile.Cursor? Disk) {
-    public static bool Safe(Report r)=>r.Errors==0&&!new[]{"thermalFlags","sensorLosses","slowdownFlags","wheaEvents","displayResets","diskEvents","pnpGroupErrors","boardPnpErrors","boardPnpEvents","readErrors","pending","uncorrectable","reallocated","mediaErrors","criticalWarning","dxErrors","dxHresult","gpuPreflightErrors","ramErrors","computeErrors","vramErrors"}.Any(k=>r.Results.GetValueOrDefault(k)!=0);
+    // Error totals on a live DX/GL pass land in its counters before they
+    // are folded into Report.Errors. Neither form is safe to resume.
+    static readonly string[] GpuFailures=["gpuPreflightErrors","computeErrors","integerErrors","vramErrors",
+        "dxErrors","glErrors","gfxErrors","dxHresult","gpuProtectionStop","gpuIncompleteStages"];
+    static readonly string[] Failures=["sensorLosses","wheaEvents","displayResets","diskEvents","pnpGroupErrors",
+        "boardPnpErrors","boardPnpEvents","readErrors","pending","uncorrectable","reallocated","mediaErrors","criticalWarning","ramErrors"];
+    public static bool GpuFault(Report r){
+        if(r.Errors!=0)return true;
+        foreach(var key in GpuFailures)if(r.Results.GetValueOrDefault(key)!=0)return true;
+        return false;
+    }
+    internal static bool GpuFault(System.Text.Json.JsonElement counters){
+        foreach(var key in GpuFailures)
+            if(counters.TryGetProperty(key,out var n)&&n.GetDouble()!=0)return true;
+        return false;
+    }
+    static bool Safe(Plan plan,Dictionary<string,double> values){
+        if(plan.Kind!="gpu"&&(values.GetValueOrDefault("thermalFlags")!=0||values.GetValueOrDefault("slowdownFlags")!=0))return false;
+        foreach(var key in Failures)if(values.GetValueOrDefault(key)!=0)return false;
+        foreach(var key in GpuFailures)if(values.GetValueOrDefault(key)!=0)return false;
+        return true;
+    }
+    public static bool Safe(Report r)=>r.Errors==0&&Safe(r.Plan,r.Results);
     public static double LastPoint(Plan p,double warmup=0){
         if(p.Kind!="gpu")return p.Seconds-5;
         var s=RenderControl.Schedule(p.Seconds);
@@ -13,6 +35,7 @@ public sealed record TestProgress(Plan Plan,string Device,DateTimeOffset Started
     public bool WithinWindow(){
         double warmup=Values.GetValueOrDefault("dxWarmupSec");
         if(!(Seconds>0)||!GpuTiming.ValidWarmup(warmup)||!Plan.Valid()||Plan.DxProbe)return false;
+        if(Plan.Kind=="gpu"&&!Safe(Plan,Values))return false;
         if(warmup>0&&(Plan.Kind!="gpu"||Seconds<Plan.Seconds*.3+warmup-.010))return false;
         return Seconds<=LastPoint(Plan,warmup);
     }

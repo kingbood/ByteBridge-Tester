@@ -52,8 +52,11 @@ public sealed class TestScenario {
             !result.TryGetProperty("errors",out var errors)||errors.GetInt64()!=0||
             !result.TryGetProperty("results",out var counters)||counters.ValueKind!=JsonValueKind.Object||
             !GpuTiming.Complete(expected,result,counters))return false;
-        foreach(var name in new[]{"thermalFlags","sensorLosses","slowdownFlags","wheaEvents","displayResets","diskEvents","pnpGroupErrors"})
+        if(expected.Kind=="gpu"&&TestProgress.GpuFault(counters))return false;
+        foreach(var name in new[]{"thermalFlags","sensorLosses","slowdownFlags","wheaEvents","displayResets","diskEvents","pnpGroupErrors"}){
+            if(expected.Kind=="gpu"&&name is "thermalFlags" or "slowdownFlags")continue;
             if(counters.TryGetProperty(name,out var value)&&value.GetDouble()!=0)return false;
+        }
         return true;
     }
 

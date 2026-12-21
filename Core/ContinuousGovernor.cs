@@ -92,20 +92,17 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false):IRenderGo
         limits.Check(s);
         RenderControl.CheckSensors(mode,s);
         if(saturation){
-            if(mode is not (2 or 3)||s.Mhz is not (>0 and <=30000))
-                throw new Stop("Нет достоверной частоты ядра GPU. Нагрузка снята.",protection:true);
-            // A sudden clock collapse under load is a reason to back off.
-            // It is not proof of heat or a hardware fault.
-            ClockDrop=previous is { Load:>=90,Mhz:>0 } && s.Load>=90 &&
-                s.Mhz<previous.Mhz*.8;
-            limited|=ClockDrop;
+            if(mode is not (2 or 3))throw new Stop("Неизвестный режим нагрузки GPU.");
+            // A drop in a valid clock reading is diagnostic, not a limit.
+            ClockDrop=previous is { Load:>=90 and <=100,Mhz:>0 and <=30000 } &&
+                s.Load is >=90 and <=100 && s.Mhz is >0 and <=30000 && s.Mhz<previous.Mhz*.8;
         }
         double margin=limits.Margin(s),now=s.Sec,dt=now-(previous?.Sec??now);
         Gap=dt>1.5||dt<=0||!double.IsFinite(dt);
         // A confirmed cool-down has already been spent with zero submissions.
         // Do not start a fresh four-second driver hold on every off sample.
         // A real driver/clock veto or sensor gap always wins.
-        if(Gap||driverLimited||ClockDrop||limited&&!s.GpuCooling)driverHold=Math.Max(driverHold,now+(limited?4:1.5));
+        if(Gap||driverLimited||limited&&!s.GpuCooling)driverHold=Math.Max(driverHold,now+(limited?4:1.5));
         if(saturation&&previous?.GpuCooling==true&&!s.GpuCooling&&limits.Tracked&&
            margin>=14&&!Gap&&!limited&&now>=driverHold&&Rise(s,previous)<=2){
             holdUntil=now;
@@ -188,9 +185,11 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false):IRenderGo
         }
         Holding=now<holdUntil;
         Cooling=margin<=10||PredictedHeat||RiseCut||Watching||Holding||Gap||limited;
-        double load=s.Load!.Value;
-        // Two-second feedback smooths quantization in the meter only.
-        loadTrend=Gap||limited?load:loadTrend+(load-loadTrend)*(1-Math.Exp(-dt/2));
+        // A missing meter reading cannot drive feedback or qualify a pass.
+        double? load=s.Load is >=0 and <=100?s.Load:null;
+        if(load is double measured)
+            loadTrend=Gap||limited||previous?.Load is not (>=0 and <=100)?
+                measured:loadTrend+(measured-loadTrend)*(1-Math.Exp(-dt/2));
         if(Gap||limited||margin<14||!limits.Tracked||PredictedHeat||RiseCut)
             recoveryUntil=0;
         Recovering=saturation&&now<recoveryUntil&&!Cooling&&!Ripple;
@@ -232,7 +231,7 @@ public sealed class ContinuousGovernor(int mode,bool saturation=false):IRenderGo
         Extra=Overlap&&!Ripple&&margin>=14;
         // Readiness gates only calibration, never credit for measured load.
         var readyTarget=saturation?99:s.Phase=="gpuWarmup"?(mode==3?94:78):target;
-        stable=settled&&!Cooling&&!Ripple&&s.Load>=readyTarget&&(!saturation||Duty==1)?stable+1:0;
+        stable=settled&&!Cooling&&!Ripple&&load>=readyTarget&&(!saturation||Duty==1)?stable+1:0;
         beforePrevious=Gap||limited ? null : previous;
         previous=s;
     }

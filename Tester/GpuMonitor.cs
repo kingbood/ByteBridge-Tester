@@ -21,9 +21,11 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
     public GpuCoreReadings? CrossCheck {get;set;}
     public bool Dedicated {get;init;}
 
-    public GpuThermals? Limits {get;init;}
+    readonly GpuTemperatureWindow temperatures=new(report);
+    public GpuThermals? Limits {get;set;}
+    public void BeginWindow()=>temperatures.BeginWindow();
     public Sample Read() {
-        var s=Poll();
+        var s=Limits==null?Poll():temperatures.Read(Limits,Poll,()=>watch.Missing);
         if(CrossCheck==null)return s;
         if(Limits!=null&&report.Plan.FixedFlow)return CrossCheck.Resolve(s,Limits,Poll);
         var c=s.CoreSources!;
@@ -57,7 +59,13 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         }
         double? wddm=watch.Track("WDDM · GPU",windows.Temp);
         memory=ThermalWatch.Maximum(memory,watch.Track("NVML · VRAM",ml.MemoryTemperature()));
-        watch.Complete();
+        var temp=ThermalWatch.Maximum(core,ThermalWatch.Maximum(nvC,wddm));
+        if(Limits==null)watch.Complete();
+        else if(temp==null||watch.Missing){
+            // Return partial temperatures before slow optional queries. The
+            // watchdog checks heat, revokes the grant and retries this poll.
+            return new Sample(0,"",temp,hot,memory){CoreSources=new(core,nvC,wddm)};
+        }
 
         long telemetry=Stopwatch.GetTimestamp();
         var names=new List<string>();
@@ -66,7 +74,6 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         if(wddm.HasValue)names.Add("Windows WDDM");
         if(names.Count!=0)report.Field("Датчик температуры",string.Join(" + ",names));
         else report.Miss("Термодатчик выбранной видеокарты");
-        var temp=ThermalWatch.Maximum(core,ThermalWatch.Maximum(nvC,wddm));
         if(Limits!=null)CrossCheck?.CheckBeforeTelemetry(Limits,temp,hot,memory);
         var flags=ml.Ready?ml.Reasons():driver.Read();
         throttle.Observe(ml.Ready?"NVIDIA NVML":driver.Source,flags);
@@ -132,7 +139,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
             }
         }
         var sample=new Sample(0,"",temp,hot,memory,
-            ml.Clock(0)??Measure(SensorType.Clock,"GPU Core",30000),
+            ml.Clock(0) is >0 and <=30000 and double mhz?mhz:Measure(SensorType.Clock,"GPU Core",30000),
             ml.Clock(2)??Measure(SensorType.Clock,"GPU Memory",100000)??windows.MemoryMhz,
             ml.Watts()??Measure(SensorType.Power,"GPU Total",3000)??Measure(SensorType.Power,"GPU Package",3000)
                 ??Measure(SensorType.Power,"GPU Power",3000)??Measure(SensorType.Power,"GPU PPT",3000)??Measure(SensorType.Power,"GPU Core",3000),

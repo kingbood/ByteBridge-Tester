@@ -1,7 +1,7 @@
 #systemInfo{border:1px solid var(--line);border-radius:11px;padding:8px 13px;font-size:13px;white-space:nowrap}
 .historyLinks{display:flex;align-items:center;gap:14px}
-#inspector{--plot:#1f73c2;--orange:#b74e17;--purple:#7651ba;--green-plot:#147454;width:min(1320px,96vw);height:min(870px,94vh);max-height:96vh;padding:0;overflow:hidden;border:1px solid var(--line)}
-.dark #inspector{--plot:#70b7ff;--orange:#ffab69;--purple:#c2a3ff;--green-plot:#6bdbac}
+#inspector{--plot:var(--blue);--orange:#b74e17;--purple:#7651ba;--green-plot:#147454;width:min(1320px,96vw);height:min(870px,94vh);max-height:96vh;padding:0;overflow:hidden;border:1px solid var(--line)}
+.dark #inspector{--orange:#ffab69;--purple:#c2a3ff;--green-plot:#6bdbac}
 #inspector[open]{display:flex;flex-direction:column}
 .insp-top,.insp-bottom{display:flex;align-items:center;gap:18px;padding:15px 22px;flex-shrink:0}
 .insp-top{border-bottom:1px solid var(--line)}

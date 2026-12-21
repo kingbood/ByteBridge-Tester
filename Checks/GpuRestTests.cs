@@ -44,12 +44,25 @@ static class GpuRestTests {
                 Require(lower.RestC<89);
                 Trip(()=>lower.CheckFullQueue(point with{Temp=89}));
             }
-            foreach(string failure in new[]{"missing","disagree","timeout","hot","power","hotspot","memory"}){
+            var retried=new Report(plan);
+            var monitored=new GpuThermals(retried,platform,dualCycle:true);
+            var retryWindow=new GpuTemperatureWindow(retried);
+            ms=0;
+            GpuRest.Run(retried,360,monitored,()=>{
+                var s=retryWindow.Read(monitored,()=>ms is >=2125 and <3925?
+                    new Sample(0,""):new Sample(0,"",88,Mhz:824,Load:0),
+                    ()=>false,()=>ms/1000d,t=>ms+=t);
+                monitored.CoreReadings!.Observe(88,78,null);
+                return s;
+            },()=>{},row=>Require(row.Sec==360+ms/1000d||row.Sec==362),()=>ms/1000d,t=>ms+=t);
+            Require(ms==60000&&retried.Results["gpuSensorDisagreement"]>1&&retried.Results["gpuTemperatureRecoveries"]==1);
+            Require(retried.GpuRestSamples!.Any(s=>s.Sec==362)&&retried.GpuRestSamples!.Any(s=>s.Sec==363.945&&s.GpuTelemetryGap));
+            Require(!retried.Results.ContainsKey("gpuIncompleteStages"));
+            foreach(string failure in new[]{"missing","timeout","hot","power","hotspot","memory"}){
                 ms=0;
                 Trip(()=>GpuRest.Run(new(plan),360,outer,()=>{
                     var s=Read();
                     if(failure=="timeout")ms+=2000;
-                    if(failure=="disagree")outer.CoreReadings!.Observe(88,78,null);
                     return failure switch{
                         "missing"=>s with{Temp=null},"hot"=>s with{Temp=100},
                         "hotspot"=>s with{Hotspot=outer.Hotspot},"memory"=>s with{MemoryC=outer.Memory},_=>s};
@@ -81,7 +94,9 @@ static class GpuRestTests {
             });
             Require(sent.SequenceEqual(report.GpuRestSamples!)&&report.Results["gpuRestSec"]==60);
             Require(sent.Count is >=30 and <=85&&sent[^1].Sec is >=418 and <=422);
-            double previous=360-.005;
+            bool incomplete=when==0&&delay==1996;
+            Require((report.Results.GetValueOrDefault("gpuIncompleteStages")==1)==incomplete);
+            double previous=incomplete?360:360-.005;
             foreach(var s in sent){
                 Require(s.Sec>previous&&s.Sec-previous<=2&&fresh[s.Sec]==s.Temp);
                 previous=s.Sec;
@@ -98,8 +113,7 @@ static class GpuRestTests {
         Require(Delay(60000,1800)[^1] is {Sec:421.8,GpuTelemetryGap:true});
         Trip(()=>Delay(2125,1875),GpuSensorWindow.TimeoutMessage);
         Trip(()=>Delay(60000,1875),GpuSensorWindow.TimeoutMessage);
-        try{Delay(0,1996);throw new Exception("Missing rest coverage check");}
-        catch(Stop e)when(!e.Fault&&!e.Protection&&e.Message.Contains("Недостаточно свежих замеров")){}
+        Require(Delay(0,1996)[0] is {Sec:361.996,GpuTelemetryGap:true});
         Console.WriteLine("60 s idle, warm DX11 handoff, single-channel GPU stops, gap recovery, AC and timeout passed");
     }
 }

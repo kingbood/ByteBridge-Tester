@@ -1,5 +1,30 @@
 namespace ByteBridge;
 internal sealed unsafe partial class GlFlight {
+    // Inject into readback only, then exercise the actual owner-thread
+    // counters and continuation after a bad warm-up and a measured pair.
+    internal void CheckContinuation(){
+        var v=report.Results;
+        v["glProbePairs"]=0;
+        for(int i=0;i<3;i++){
+            Submit(clock.Elapsed.TotalSeconds,true,96);
+            var pair=jobs.Dequeue();
+            Fetch(0,left);Fetch(1,right);DeleteSync(pair.Fence);
+            if(i<2)right[0]^=1;
+            checkedScene=pair.Id;
+            checkStart=clock.Elapsed.TotalSeconds;
+            check=Task.FromResult(Inspect(pair));
+            var tick=Tick(0,false,96,true,i==0,false,false);
+            int errors=Math.Min(i+1,2);
+            if(!tick.Empty||tick.Verified!=(i>0)||v["glProbePairs"]!=1||
+                v["dxFrames"]!=i||v["sceneFrames"]!=i*2||v["dxPixels"]!=i*w*h||
+                report.Errors!=errors||v["dxErrors"]!=errors||v["dxPairMismatch"]!=errors||
+                v["dxRuleMismatch"]!=errors||!report.Facts["OpenGL · первое расхождение"].StartsWith("Сцена 1,"))
+                throw new Exception("OpenGL mismatch credit or continuation");
+        }
+        report.Finish("diagnostic","checked");
+        if(report.State!="fault")throw new Exception("OpenGL error certified");
+    }
+
     public void CheckRing(string? path){
         var watch=System.Diagnostics.Stopwatch.StartNew();
         var seeds=RingScene.Seeds();

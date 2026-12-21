@@ -40,3 +40,20 @@ static class WindowTests {
         catch(Stop stop){check(stop.Protection&&queue.Verified==15,"timeout awards no pair");}
     }
 }
+
+namespace ByteBridge {
+    // Managed accounting only. No driver device, context or native API calls.
+    internal sealed unsafe partial class DirectXStress {
+        DirectXStress(Report r){
+            report=r;
+            Width=r.Plan.Width;
+            Height=r.Plan.Height;
+        }
+        internal static void CheckCreditAfterMismatch(Report r,Task<string?> writer){
+            using var renderer=new DirectXStress(r){snapshot=writer};
+            renderer.PollSnapshot();
+            renderer.CommitPair(new Pair(1,0,0,0),.02);
+            renderer.CommitPair(new Pair(2,0,0,0),.02);
+        }
+    }
+}

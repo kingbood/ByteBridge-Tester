@@ -34,6 +34,16 @@ static class ScenarioTests {
         Require(!new Plan("cpu",120){CpuProfile="fpu"}.Valid()&&!new Plan("gpu",1200){LocalSensors=true}.Valid());
         Require(!Wire.Json(new Plan("cpu",120)).Contains("cpuProfile")&&!Wire.Json(new Plan("gpu",1200)).Contains("scenario"));
         var sequence=Parse([cpu,ram,gpu],30)!;
+        var gpuPlan=sequence.Plans[^1];
+        var noted=new Report(gpuPlan){Elapsed=gpuPlan.Seconds};
+        for(int t=540;t<1440;t++)noted.Samples.Add(new Sample(t,"render",55,Load:75));
+        noted.Results["thermalFlags"]=1;
+        noted.Results["slowdownFlags"]=1;
+        GpuWarnings.ObservePower(noted,false);
+        noted.Finish("completed","fixture");
+        Require(noted.Severity=="warning"&&TestScenario.Passed(gpuPlan,JsonSerializer.SerializeToElement(noted,Wire.Opt)));
+        noted.Results["computeErrors"]=1;
+        Require(!TestScenario.Passed(gpuPlan,JsonSerializer.SerializeToElement(noted,Wire.Opt)));
         foreach(var mode in new[]{"complete","critical","fault","incomplete","cancel","cooldown","power","sensor","wrong","timeout"}){
             var calls=new List<string>();
             using var cancel=new CancellationTokenSource();

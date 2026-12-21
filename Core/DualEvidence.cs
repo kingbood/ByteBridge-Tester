@@ -30,8 +30,8 @@ public static class DualEvidence {
         var v=parent.Results;
         var source=pass.Results;
         parent.Errors+=pass.Errors;
-        foreach(string key in new[]{"thermalFlags","sensorLosses","powerFlags","slowdownFlags","throttleReads"})
-            if(source.TryGetValue(key,out var count))v[key]=v.GetValueOrDefault(key)+count;
+        foreach(var key in GpuWarnings.Totals)
+            if(source.TryGetValue(key,out var value))v[key]=key=="gpuPowerLost"?1:v.GetValueOrDefault(key)+value;
         // The parent receives a reduced trace without the individual sensor
         // channels. Keep the high-water mark and reconciliation count per API.
         string prefix=gl?"gl":"dx";
@@ -40,9 +40,12 @@ public static class DualEvidence {
             if(source.TryGetValue("dx"+name,out var value))v[prefix+name]=value;
         if(!gl){
             parent.CaptureDirectX(pass.GpuTelemetry);
+            foreach(var (name,text) in pass.Facts)
+                if(name.StartsWith("DX · ",StringComparison.Ordinal)||name=="Direct3D · первое расхождение")
+                    parent.Field(name,text);
             foreach(var (key,value) in source)
                 if(key.StartsWith("fpsBin")||key.StartsWith("scene")||key is
-                    "dxFrames" or "dxPixels" or "dxErrors" or "dxHresult" or "dxFps" or "dxActiveSec" or
+                    "dxX" or "dxY" or "dxSceneId" or "dxInvalidA" or "dxInvalidB" or "dxFrames" or "dxPixels" or "dxErrors" or "dxHresult" or "dxFps" or "dxActiveSec" or
                     "dxFlowVersion" or "dxWarmupSec" or "dxWarmupReady" or "dxWarmupDraws" or "dxContinuous" or
                     "renderSec" or "dxSleepSec" or "dxSensorWaitSec" or "dxPairMismatch" or "dxRuleMismatch" or
                     "dxLoadPeak" or "dxPairsVerified" or "dxSafetyHeldSec" or "dxRestC")
@@ -63,7 +66,7 @@ public static class DualEvidence {
         foreach(var (key,name) in new Dictionary<string,string>{
             ["renderSec"]="glSec",["dxLoad"]="glLoad",["dxLoadPeak"]="glLoadPeak",["dx99Sec"]="gl99Sec",
             ["dxObservedSec"]="glObservedSec",["dxHighSec"]="glHighSec",["dxLongestHighSec"]="glLongestHighSec",
-            ["dxFrames"]="glFrames",["dxErrors"]="glErrors",["sceneAvg"]="glFps",["dxWarmupSec"]="glWarmupSec",
+            ["dxRuleMismatch"]="glRuleMismatch",["dxPairMismatch"]="glPairMismatch",["dxFrames"]="glFrames",["dxErrors"]="glErrors",["sceneAvg"]="glFps",["dxWarmupSec"]="glWarmupSec",
             ["stopC"]="glStopC",["dxSensorWaitSec"]="glSensorWaitSec",["dxSleepSec"]="glSleepSec"})
             if(source.TryGetValue(key,out var value))v[name]=value;
         if(pass.GpuTelemetry?.Summary.TempC.Max is double peak)v["glPeakC"]=peak;

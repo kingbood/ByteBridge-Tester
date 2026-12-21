@@ -19,19 +19,29 @@ public sealed class ThrottleMonitor(Report report) {
 
     public void Observe(string source,ThrottleFlags? flags) {
         var values=report.Results;
+        bool graphics=report.Plan.Kind=="gpu";
+        void Warning()=>values["gpuThrottleWarnings"]=values.GetValueOrDefault("gpuThrottleWarnings")+1;
+        void Missing(){
+            if(!graphics)throw Lost(report,source);
+            Warning();
+        }
         if(flags is not { } sample) {
-            if(values.ContainsKey("throttleReads")) throw Lost(report,source);
+            if(values.ContainsKey("throttleReads"))Missing();
             return;
         }
         report.Field("Контроль троттлинга",source);
         void Count(string key,bool? value) {
             if(value.HasValue) values[key]=values.GetValueOrDefault(key)+(value.Value?1:0);
-            else if(values.ContainsKey(key)) throw Lost(report,source);
+            else if(values.ContainsKey(key))Missing();
         }
         Count("throttleReads",true);
         Count("thermalFlags",sample.Thermal);
         Count("powerFlags",sample.Power);
         Count("slowdownFlags",sample.Slowdown);
+        if(graphics){
+            if(sample.Thermal||sample.Slowdown==true)Warning();
+            return;
+        }
         if(sample.Thermal) throw new Stop($"{source} сообщает о температурном ограничении. Проверьте охлаждение.");
         if(sample.Slowdown==true) throw new Stop($"{source} сообщает об аппаратном замедлении или сигнале защиты. Проверьте питание и охлаждение.");
     }

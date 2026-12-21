@@ -149,10 +149,10 @@ static class SaturationTests {
                 "ordinary completed profiles keep their original criteria");
 
             governor.Observe(Reading(991) with{Mhz=550},limits,false);
-            Check(governor.ClockDrop&&governor.Holding&&governor.Duty<=.35&&!governor.Overlap,
-                "clock collapse at high measured load backs off without a fault");
+            Check(governor.ClockDrop&&!governor.Holding&&governor.Duty==1&&governor.Overlap,
+                "clock collapse at high measured load is diagnostic");
             governor.Observe(Reading(992),limits,false);
-            Check(!governor.ClockDrop&&governor.Holding,"clock recovery does not immediately restore full duty");
+            Check(!governor.ClockDrop&&!governor.Holding,"clock recovery without a software hold");
             for(int t=993;t<=1020;t++)governor.Observe(Reading(t),limits,false);
             Check(governor.Duty==1&&governor.Overlap,"recovery after a stable interval");
             governor.Observe(Reading(1021),limits,true);
@@ -165,9 +165,15 @@ static class SaturationTests {
             Check(hot.Cooling&&hot.Duty<=.30&&!hot.Overlap&&!hot.Ready,"persistent heat overrules full demand");
             var safe=Reading(450);
             foreach(var invalid in new[]{safe with{Temp=limits.Core},safe with{Hotspot=limits.Hotspot},
-                      safe with{MemoryC=limits.Memory},safe with{Temp=null},safe with{Load=null},
-                      safe with{Mhz=null},safe with{Mhz=0},safe with{Mhz=double.NaN}}){
+                      safe with{MemoryC=limits.Memory},safe with{Temp=null}}){
                 Protected(()=>hot.Observe(invalid,limits,false),"unsafe reading");
+            }
+            foreach(var missing in new[]{safe with{Load=null},safe with{Load=double.NaN},
+                      safe with{Mhz=null},safe with{Mhz=0},safe with{Mhz=double.NaN}}){
+                var test=new ContinuousGovernor(mode,true);
+                test.Observe(safe,limits,false);
+                test.Observe(missing with{Sec=451},limits,false);
+                Check(!test.ClockDrop&&test.Duty>0,"invalid performance telemetry never stops work or simulates a clock drop");
             }
             if(mode==3)Protected(()=>hot.Observe(safe with{MemoryC=null},limits,false),"required VRAM sensor loss");
             var stricter=new GpuThermals(new Report(plan),GpuPlatform.Mobile,warning:80);

@@ -9,7 +9,7 @@
 .ccLegend span{color:var(--ink)}
 .ccLegend b{margin-left:auto;text-align:right;font-size:1.22em;font-weight:800}
 .ccWarm{color:var(--amber)}
-.ccCool{color:var(--cyan)}
+.ccCool{color:var(--blue)}
 .ccPlot{
  position:relative;flex:1;align-self:stretch;margin:1px 2px 1.85em 2em;
  color:var(--muted);font-size:.94em;line-height:1;cursor:crosshair
@@ -24,10 +24,10 @@
 .ccAxis span:last-child{transform:translateX(-100%)}
 .ccRate .ccPlot{margin-right:4.7em}
 .ccRate .ccLeft{color:var(--amber)}
-.ccRate .ccRight{left:calc(100% + .55em);right:auto;align-items:start;white-space:nowrap;color:var(--cyan)}
+.ccRate .ccRight{left:calc(100% + .55em);right:auto;align-items:start;white-space:nowrap;color:var(--blue)}
 .ccNow,.ccCursor{position:absolute;inset:0 auto 0 0;width:1px;background:var(--ink);opacity:.72;pointer-events:none}
 .ccNow:before{content:'';position:absolute;inset:-.2em auto auto -.2em;width:.47em;height:.47em;background:var(--ink);border-radius:50%}
-.ccCursor{background:var(--cyan)}
+.ccCursor{background:var(--blue)}
 .ccHint{position:absolute;bottom:calc(100% + 8px);padding:.68em .88em;border-radius:9px;color:var(--ink);background:var(--paper);box-shadow:0 2px 18px #0003;white-space:pre;line-height:1.5;font-weight:690;pointer-events:none;z-index:5}
 .ccBoard{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:1em;color:var(--muted)}
 .ccBoard b{display:block;color:var(--ink);font-size:1.2em;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}

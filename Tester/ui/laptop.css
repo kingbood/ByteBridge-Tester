@@ -76,13 +76,19 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
  min-width:0;min-height:0;overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin;scrollbar-color:var(--line) transparent
 }
 #nbData{
- z-index:2;display:flex;flex-direction:column;line-height:1.45;--tone:#1464a4;
+ z-index:2;display:flex;flex-direction:column;line-height:1.45;--tone:var(--blue);
  font-size:clamp(12px,min(1.05vw,1.76vh),24px);font-variant-numeric:tabular-nums
 }
-.dark #nbData{--tone:#88c8ff}
 #nbData #nbName{font:400 1.65em/1.2 var(--display);text-transform:uppercase;letter-spacing:0;margin:.32em 0;overflow-wrap:anywhere}
 #nbPhase{display:flex;align-items:center;gap:.55em;font-size:.94em;color:var(--muted)}
 #nbPhase:before{color:var(--tone);flex:none}
+#nbWarning{font-size:.94em;font-weight:730;margin-top:.35em}
+#nbWarning:before{content:'';display:inline-block;width:.6em;height:.6em;border-radius:50%;margin-right:.65em;background:#eab725}
+#nbWarning[data-tone=error]{color:var(--red)}
+#nbWarning[data-tone=error]:before{background:var(--red)}
+#nbWarning[data-tone=heat]:before{background:var(--amber)}
+#nbWarning[data-tone=wait]:before{background:var(--muted)}
+#nbWarnings:not(:empty){font-size:.94em;color:var(--muted);padding-block:.5em}
 #nbSwitch{display:flex;gap:.95em;margin:.83em 0 .76em;border-bottom:1px solid var(--line);margin-right:8px}
 #nbSwitch button{font-size:.93em;color:var(--muted);border-radius:0;padding:.24em 0 .53em;border-bottom:2px solid transparent;margin-bottom:-1px}
 #nbSwitch button[aria-pressed=true]{color:var(--tone);border-color:currentColor}
@@ -98,14 +104,14 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbManual{margin-top:.45em;justify-content:space-between;flex:none}
 #nb.nbRunning :is(.nbOptions,#nbProbe){display:none}
 #nbTitle{font:400 var(--tall)/1.22 var(--display);letter-spacing:.002em;text-transform:uppercase;overflow-wrap:anywhere}
-#nbPercent{display:block;font:800 2em/1.26 Manrope;color:var(--cyan);margin-top:.15em}
-#nbBar{background:var(--cyan);border-radius:1em}
+#nbPercent{display:block;font:800 2em/1.26 Manrope;color:var(--blue);margin-top:.15em}
+#nbBar{background:var(--blue);border-radius:1em}
 #nbProcess{display:flex;flex:1 1 auto;flex-direction:column;min-height:6em;outline-offset:-2px}
 #nbSteps .step{gap:.7em;min-height:1.92em;font-size:1em;padding-left:.35em;line-height:1.25}
 #nbSteps .step>span:first-child{width:1.52em;height:1.52em;font-size:.95em;font-weight:700;background:var(--bg);color:var(--muted);border:1.6px solid currentColor}
 #nbSteps .step:not(:last-child):before{left:1.06em;background:var(--muted);width:1px;border:0}
-#nbSteps .step.ok:not(:last-child):before{background:var(--cyan)}
-#nbSteps .step:is(.ok,.live)>span:first-child{color:var(--cyan);box-shadow:none}
+#nbSteps .step.ok:not(:last-child):before{background:var(--blue)}
+#nbSteps .step:is(.ok,.live)>span:first-child{color:var(--blue);box-shadow:none}
 #nbSteps .step.live{font-weight:850}
 #nbStatus{font-size:.96em;margin:.8em 0;line-height:1.4}
 #nbStatus:empty{margin:0}
@@ -117,12 +123,12 @@ main.notebookMode>:is(.head,.grid,.monitor,.foot),#nb [hidden],#nb[hidden],#note
 #nbSurveyNote{font-size:.82em;line-height:1.4;margin-top:.4em}
 #nbSurveyNote:has(~button:not([hidden])){display:none}
 #nbPlan,#nb>#flowChart{margin:2.4vh var(--pad) 0;height:calc(var(--chart) - 2vh);background:none;border:0}
-#nb>#flowChart{padding:0 .5em 0 0;gap:2.4em;font-size:.96em;--util:var(--cyan);--heat:var(--amber)}
+#nb>#flowChart{padding:0 .5em 0 0;gap:2.4em;font-size:.96em;--util:var(--blue);--heat:var(--amber)}
 #nbPlan{display:flex;align-items:center;gap:3vw;padding:1vh 0;border-top:1px solid var(--line)}
 #nbTime{display:block;font-size:.85em;margin-top:.38em;color:var(--muted)}
 #nbTrack{display:flex;gap:3px;flex:1}
-#nbTrack div{text-align:center;border-top:3px solid var(--cyan);font-size:.92em;padding:.55em .45em 0}
-#nbTrack div:nth-child(even){border-color:color-mix(in srgb,var(--cyan) 53%,var(--muted))}
+#nbTrack div{text-align:center;border-top:3px solid var(--blue);font-size:.92em;padding:.55em .45em 0}
+#nbTrack div:nth-child(even){border-color:color-mix(in srgb,var(--blue) 53%,var(--muted))}
 #nbSetup,#nbSurveyResult{margin:3vh var(--pad);border-top:1px solid var(--line);padding:2em 0;line-height:1.52}
 #nbSetup>label{display:block;margin-block:1em}
 #nbSurveyResult{padding:2em}

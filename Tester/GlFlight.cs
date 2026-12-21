@@ -19,7 +19,7 @@ internal sealed unsafe partial class GlFlight {
     Task<DirectXStress.Comparison>? check;
     double checkStart,pairLatency,start=-1,window,previousPreview=-1,nextPair;
     int previousFrames;
-    uint id,program;
+    uint id,program,checkedScene;
     int uFrame,uPose,uPhase,uWork;
     bool sampling;
     void Check(){
@@ -182,6 +182,7 @@ internal sealed unsafe partial class GlFlight {
                     // verification in favour of unverified FPS.
                     if(full||paced)nextPair=Math.Max(nextPair,job.Start+Math.Clamp(pairLatency*5,warm||paced?.25:.10,.75));
                     checkStart=clock.Elapsed.TotalSeconds;
+                    checkedScene=job.Id;
                     check=Task.Run(()=>Inspect(job));
                 }else{
                     flow.Observe(polled-job.Start,headroom);
@@ -195,16 +196,15 @@ internal sealed unsafe partial class GlFlight {
                 var result=check.GetAwaiter().GetResult();
                 check=null;sampling=false;
                 if(result.Errors!=0){
-                    v["dxErrors"]+=result.Errors;
-                    v["dxPairMismatch"]=result.Different;
-                    v["dxRuleMismatch"]=result.InvalidEither;
-                    report.AssertCorrect(result.Errors,"OpenGL · ");
+                    DirectXStress.CountMismatch(report,result);
+                    if(!report.Facts.ContainsKey("OpenGL · первое расхождение"))
+                        report.Field("OpenGL · первое расхождение",$"Сцена {checkedScene}, точка ({result.First%w}, {result.First/w})");
                 }
-                // Only refill after a successful verifier outcome. Neither
-                // the preview copy nor its encoder should empty the queue.
+                // A mismatch is a result, not a driver failure. Refill
+                // after recording it and count the completed comparison.
                 if(!submitted&&full&&budget.CanSubmit(jobs.Count,true)&&clock.Elapsed.TotalSeconds-now<.05)
                     Issue(clock.Elapsed.TotalSeconds>=nextPair);
-                if(now-previousPreview>=.08){
+                if(result.Errors==0&&now-previousPreview>=.08){
                     fixed(uint* a=left)DirectXStress.ExtractRing((byte*)a,(uint)w*4,preview,w,h);
                     present(preview);
                     previousPreview=now;

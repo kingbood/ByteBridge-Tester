@@ -83,17 +83,29 @@ static class VramTests {
             gpu.CorruptFirstWord();
             Check(gpu.MemoryStep()==1&&gpu.MemoryFailure is {} d&&d.Contains(label)&&d.Contains("GPU +0 Б")&&
                 d.Contains("0x0000007B")&&gpu.Rounds==steps/4,"detect injected "+label);
+            for(int i=0;i<3;i++)Check(gpu.MemoryStep()==0,"clean page after "+label);
+            Check(gpu.Rounds==steps/4+1,"next pattern completed after "+label);
         }
         using(var gpu=new OpenCl(cpu,32)) {
             gpu.MemoryStep();gpu.MemoryStep();gpu.CorruptFirstWord();
             Check(gpu.MemoryStep()==1&&gpu.MemoryFailure is {} d&&d.Contains("CPU +0 Б")&&
                 d.Contains("GPU +0 Б")&&d.Contains("XOR 0x0000007B"),"same fault seen on GPU and host counted once");
+            string? first=gpu.MemoryFailure;
+            Check(gpu.ComputeStep(0,1)==0,"VRAM failure is not an FMA failure");
+            Check(gpu.MemoryStep()==0&&gpu.Rounds==1,"finish failing round on the next page");
+            gpu.MemoryStep();gpu.MemoryStep();gpu.CorruptFirstWord();
+            Check(gpu.MemoryStep()==1&&gpu.MemoryFailure==first,"count a second fault and preserve first location");
+            for(int i=0;i<41;i++)Check(gpu.MemoryStep()==0,"no carryover after two injected faults");
+            Check(gpu.Rounds==12&&gpu.AddressRounds==2&&gpu.WalkingRounds==2&&gpu.RetentionRounds==1&&
+                gpu.HostWords==24*OpenCl.SamplesPerSegment,"continue all checks without inflating coverage");
         }
         using(var gpu=new OpenCl(cpu,32)) {
             for(int i=0;i<44;i++)Check(gpu.MemoryStep()==0,"before retained fault");
             gpu.CorruptFirstWord();
             Check(gpu.MemoryStep()==1&&gpu.MemoryFailure is {} d&&d.Contains("Modulo 20")&&
                 d.Contains("0x00FF00FF")&&d.Contains("0x0000007B")&&gpu.RetentionRounds==0,"retained corruption before overwrite");
+            for(int i=0;i<3;i++)Check(gpu.MemoryStep()==0,"clean page after retention mismatch");
+            Check(gpu.Rounds==12&&gpu.RetentionRounds==1,"finish retained pass after mismatch");
         }
         Console.WriteLine("OpenCL retention, phase reset and injected VRAM faults passed");
     }

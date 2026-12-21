@@ -47,7 +47,7 @@ int count=0;
 void Check(bool v,string label) { if(!v) throw new Exception(label); count++; }
 {
     var idle=new Sample(0,"idle",45,56,52,Load:0);
-    foreach(var (reading,available) in new[]{(idle,3),(idle with{Load=null},1),(idle with{MemoryC=null},2),
+    foreach(var (reading,available) in new[]{(idle,3),(idle with{Load=null},3),(idle with{MemoryC=null},2),
         (idle with{Hotspot=null},2),(idle with{Temp=null},0),(idle with{Temp=73},0),(idle with{Temp=69},2)}){
         var blocks=RenderControl.ModeBlocks([idle,reading,idle],80);
         Check(blocks.Select(x=>x==null).SequenceEqual(Enumerable.Range(1,3).Select(i=>i<=available)),"notebook mode availability");
@@ -225,11 +225,15 @@ var dr=new Report(new Plan("gpu",900));
 var monitor=new ThrottleMonitor(dr);
 monitor.Observe("test",ThrottleFlags.Nvidia(4));
 Check(dr.Results["powerFlags"]==1&&dr.Results["thermalFlags"]==0,"power isn't heat");
-Reject(()=>monitor.Observe("test",null));
-Reject(()=>monitor.Observe("test",ThrottleFlags.Nvidia(0x20)));
-Reject(()=>monitor.Observe("test",ThrottleFlags.Nvidia(0x80)));
+monitor.Observe("test",null);
+monitor.Observe("test",ThrottleFlags.Nvidia(0x20));
+monitor.Observe("test",ThrottleFlags.Nvidia(0x80));
 Check(ThrottleFlags.IntelPackage(0)==null&&ThrottleFlags.IntelPackage(0x80000002)?.Thermal==false,"Intel valid bit and sticky status");
-Reject(()=>monitor.Observe("test",ThrottleFlags.IntelGpu(8)));
+monitor.Observe("test",ThrottleFlags.IntelGpu(8));
+Check(dr.Results["gpuThrottleWarnings"]==4&&dr.Results["thermalFlags"]==2&&dr.Results["slowdownFlags"]==1&&
+      !dr.Results.ContainsKey("sensorLosses"),"throttle flags and unavailable flags are warnings");
+var packageMonitor=new ThrottleMonitor(new Report(new Plan("cpu",900)));
+Reject(()=>packageMonitor.Observe("test",ThrottleFlags.IntelPackage(0x80000001)));
 var folder=Directory.CreateTempSubdirectory("bb-log-test-");
 try {
     for(int i=0;i<21;i++){

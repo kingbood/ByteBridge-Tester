@@ -60,7 +60,7 @@ static class Beta127Tests {
         }
         var device=new Continuation(warning:106);
         device.Read(Point(0,89));
-        Trip(()=>device.Read(Point(.1,90)),"предел 90");
+        Trip(()=>device.Read(Point(.1,90)),"при пороге 90");
         var lower=new GpuThermals(new Report(report.Plan),GpuPlatform.Mobile,nvCore:92,localSaturation:true);
         Check(lower.Core==82&&lower.TrackedStopC==76,"NVML restriction lost");
         Console.WriteLine("Local beta 100/105 C, driver restrictions and independent supervisor passed");
@@ -106,30 +106,31 @@ static class Beta127Tests {
         single.Read(Point(.2));
         Check(!single.Policy.ClockDrop&&single.Policy.Duty==1,"GL clock recovered");
         single.Read(Point(.3) with{Mhz=612});
-        Trip(()=>single.Read(Point(.4) with{Mhz=639}),"два замера");
+        single.Read(Point(.4) with{Mhz=639});
         var edge=new Continuation();
         for(int i=0;i<30;i++)edge.Read(Point(i/10d));
         edge.Read(Point(3) with{Mhz=612});
         Check(edge.Policy.Ready&&edge.Policy.Duty==1,"dip delayed GL probe");
-        Trip(()=>edge.Read(Point(3.1) with{Phase="render",Mhz=610}),"два замера");
+        edge.Read(Point(3.1) with{Phase="render",Mhz=610});
         var recovered=new Continuation();
         for(int i=0;i<=30;i++)recovered.Read(Point(i/10d));
         recovered.Read(Point(3.1) with{Phase="render",Mhz=612});
         recovered.Read(Point(3.2) with{Phase="render"});
         Check(recovered.Policy.Duty==1,"first measured GL sample dip");
-        Reject(Point(.1) with{Mhz=612},"драйвер",true);
+        single.Read(Point(.5) with{Mhz=612},true);
         Reject(Point(.1,100) with{Mhz=612},"предел GPU");
-        Reject(Point(.1) with{Mhz=null},"частот");
-        Reject(Point(.1),"драйвер",true);
+        single.Read(Point(.6) with{Mhz=null});
+        single.Read(Point(.7) with{Load=null},true);
         var rebound=new Continuation();
         rebound.Read(Point(0,76));
-        Trip(()=>rebound.Read(Point(.1,88)),"скачок температуры");
+        rebound.Read(Point(.1,88));
+        Check(rebound.Report.Results["gpuTemperatureRise"]>=1,"no temperature rise warning");
         foreach(string api in new[]{"OpenGL","DirectX 11"}){
             var solo=new Beta120Tests.Session(api,ten:true);
             solo.Poll(0,55);
             Check(solo.Policy.Duty==.22&&!solo.Policy.Ready,"cold ramp changed");
         }
-        Console.WriteLine("1.0.27 warm GL only, full 600s synthetic evidence, thermal, driver, sensor and clock vetoes passed");
+        Console.WriteLine("1.0.27 warm GL only, full 600s synthetic evidence, temperature stops and nonfatal driver, telemetry and clock warnings passed");
     }
     // Wall-clock monitor with injected readings and a stub pump. Never run
     // real graphics on the CI worker. See GlChecks --handoff for real GL.
@@ -158,8 +159,15 @@ static class Beta127Tests {
             }
             var engine=new Engine(gl,_=>{},()=>{},next.Limits);
             try{
-                engine.Sustained(frames,Read,(_,_,_,_,_)=>throw new Exception("Unverified GL measurement"),Warmup);
+                engine.Sustained(frames,Read,(_,_,_,_,_)=>{
+                    if(reason=="свежих показаний")throw new OperationCanceledException("Recovered probe");
+                    throw new Exception("Unverified GL measurement");
+                },Warmup);
                 throw new Exception("Missing GL interlock");
+            }catch(OperationCanceledException e)when(e.Message=="Recovered probe"){
+                Check(gl.Results["glProbePassed"]==1&&gl.Results["glProbeGaps"]>=1,
+                      "short gaps must recover before the measured pass");
+                continue;
             }catch(Stop e)when(e.Protection&&!e.Fault){
                 Check(e.Message.Contains(reason)||reason=="опрос датчиков GPU"&&e.Message==GpuSensorWindow.TimeoutMessage,e.Message);
                 Console.WriteLine(e.Message);
@@ -201,7 +209,7 @@ static class Beta127Tests {
         foreach(var s in samples.Skip(1)){
             try{gl.Read(s);}
             catch(Stop e)when(e.Protection&&!e.Fault){
-                Check(s.Sec==2.795&&s.Temp==91&&e.Message.Contains("предел 90")&&
+                Check(s.Sec==2.795&&s.Temp==91&&e.Message.Contains("при пороге 90")&&
                     !gl.Policy.Ready&&gl.Report.Samples.All(x=>x.Phase!="render"),"unexpected veto");
                 Console.WriteLine($"1.0.26 trace replay, DX {dx.Report.Samples.Count} samples, first GL stop at {s.Sec}s. {e.Message}");
                 return;

@@ -251,7 +251,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         v["dxStressDraws"]=v.GetValueOrDefault("dxStressDraws")+pair.Extra;
         v["dxFrames"]=frame;
         v["dxPixels"]=(long)frame*Width*Height;
-        v["dxErrors"]=0;
+        v.TryAdd("dxErrors",0);
         v["dxFps"]=Math.Round(frame/Math.Max(activeSeconds,1e-6),2);
         // Dispatch to completion minus deliberate inter-step pacing. Do not
         // infer GPU headroom from a near-instant read of an older pair.
@@ -259,6 +259,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         Timing();
     }
     void Verify(Pair pair,bool benchmark) {
+        PollSnapshot();
         uint scene=pair.Scene;
         nint aTex=first[pair.Slot],bTex=second[pair.Slot];
         bool show=!benchmark&&Present!=null&&elapsed3D.Elapsed.TotalSeconds>=nextPreview;
@@ -280,7 +281,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
                     uint pixelB=((uint*)(b.Data+130*b.RowPitch))[224];
                     report.Field("Direct3D · сцена 1991",$"(224, 130) · A {ColorText(pixelA)} · B {ColorText(pixelB)}");
                 }
-                if(check.Errors!=0){
+                if(check.Errors!=0&&!report.Facts.ContainsKey("Direct3D · первое расхождение")){
                     try{
                         copyA=CopyPixels(a.Data,a.RowPitch,Width,Height);
                         copyB=CopyPixels(b.Data,b.RowPitch,Width,Height);
@@ -290,11 +291,11 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             } finally { Unmap(bTex); }
         } finally { Unmap(aTex); }
         if(check.Errors!=0) {
-            if(benchmark)report.Results["gfxErrors"]=check.Errors;
-            RecordFailure(report,scene,check,copyA,copyB,EvidenceRoot);
+            var saving=RecordFailure(report,scene,check,copyA,copyB,EvidenceRoot,benchmark);
+            if(saving!=null)snapshot=saving;
         }
         Check(RemovedReason(),"Состояние устройства");
-        if(show) {
+        if(show&&check.Errors==0) {
             Present!(preview!);
             nextPreview=elapsed3D.Elapsed.TotalSeconds+1d/15;
         }

@@ -96,6 +96,14 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
     }
     for(const theme of ['night','day']){
      assert.equal(await p.locator('#flowBrand').count(),0)
+     const palette=await p.evaluate(()=>{
+      const style=selector=>getComputedStyle(document.querySelector(selector))
+      return {dark:document.documentElement.classList.contains('dark'),tone:style('#flowMeter>div').backgroundColor,
+       plot:style('#flowScene .flowUtil').color,panels:['#flowCycle','#flowData'].map(s=>style(s).backgroundColor)}
+     })
+     assert.equal(palette.tone,palette.dark?'rgb(105, 181, 255)':'rgb(31, 115, 194)')
+     assert.equal(palette.plot,palette.tone)
+     assert.deepEqual(palette.panels,Array(2).fill('rgba(0, 0, 0, 0)'))
      if(fixture)await p.waitForTimeout(280)
      if(fixture)await p.screenshot({path:'../flow-'+theme+'-'+width+'-'+nb+'.png'})
      await p.click('#flowTheme')

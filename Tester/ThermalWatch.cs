@@ -9,6 +9,7 @@ internal sealed class ThermalWatch(Report report) {
     readonly Dictionary<string,string> required=new();
     readonly HashSet<string> current=[];
     public void Begin()=>current.Clear();
+    public bool Missing=>current.Count!=required.Count;
     public void Complete() {
         foreach(var item in required)
             if(!current.Contains(item.Key)) throw ThrottleMonitor.Lost(report,item.Value);

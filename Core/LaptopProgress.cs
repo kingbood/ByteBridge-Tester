@@ -29,7 +29,8 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
             var p=b.Plans[cycle.Next];
             if(s.GetProperty("kind").GetString()!=p.Kind||s.GetProperty("seconds").GetInt32()!=p.Seconds||
                 s.GetProperty("state").GetString()!="completed"||s.GetProperty("errors").GetInt64()!=0)return null;
-            if(p.Kind=="gpu"&&(!s.TryGetProperty("values",out var values)||!GpuTiming.Complete(p,s,values)))return null;
+            if(p.Kind=="gpu"&&(!s.TryGetProperty("values",out var values)||!GpuTiming.Complete(p,s,values)||
+                TestProgress.GpuFault(values)))return null;
             cycle.stages.Add(s.Clone());
         }
         // Never skip the cooling interval when the wall clock changes.

@@ -67,8 +67,8 @@ internal sealed partial class Worker(Report r) {
         try {
             using var awake=plan.Kind=="gpu"&&!probe?new GpuAwake():null;
             awake?.Record(report);
-            var w=new Worker(report){slot=scope,restoring=resume,online=online};
-            if(plan.Kind!="mb") Power();
+            var w=new Worker(report){slot=scope,restoring=resume,online=online,pairedProbe=paired};
+            if(plan.Kind!="mb") w.Power();
             w.Phase("detect");
             switch(plan.Kind) {
                 case "gpu":w.Gpu(probe,pin,preflight,paired,automatic,cycle);if(probe)return;break;
@@ -98,9 +98,11 @@ internal sealed partial class Worker(Report r) {
         var m=SystemMemory.Read();
         return (m.AvailableMiB,m.CommitMiB);
     }
-    static void Power() {
-        if(System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus!=PowerLineStatus.Online)
-            throw new Stop("Подключите компьютер к сети питания. Нагрузка от батареи отключена.");
+    bool pairedProbe;
+    void Power()=>Power(r);
+    void Power(Report current) {
+        GpuWarnings.ObservePower(current,System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus==PowerLineStatus.Online,pairedProbe);
+        RevokeFaultyGpuCheckpoint(current);
     }
     const string Cim=@"root\cimv2", Storage=@"root\Microsoft\Windows\Storage";
     internal class Row:Dictionary<string,string> {

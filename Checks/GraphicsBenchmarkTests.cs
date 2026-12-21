@@ -34,9 +34,13 @@ static class GraphicsBenchmarkTests {
         var low=Cycle(32.61);low.Finish("completed","");
         Require(low.State=="incomplete"&&low.Results["dxProfileSec"]==0,"GT 720M load regression");
         foreach(var (key,value) in new (string,double)[]{("gfxSec",29.9),("gfxSec",33.01),("gfxPairs",29),("gfxErrors",1),
-            ("sensorLosses",1),("thermalFlags",1),("vramErrors",1),("vramTotalMiB",4096),("sceneFrames",1202)}){
+            ("sensorLosses",1),("vramErrors",1),("vramTotalMiB",4096),("sceneFrames",1202)}){
             var r=Cycle();r.Results[key]=value;r.Finish("completed","");
             Require(r.State=="incomplete",key);
+        }
+        foreach(var key in new[]{"thermalFlags","slowdownFlags","gpuPerformanceDrops","gpuLoadMissing","gpuClockMissing","gpuSensorDisagreement"}){
+            var warned=Cycle();warned.Results[key]=1;warned.Finish("completed","ok");
+            Require(warned.State=="completed"&&warned.Severity=="warning"&&warned.Reason.Contains("предупреждениями"),key);
         }
         var stopped=Cycle();stopped.Finish("incomplete","Температура",true);
         Require(stopped.State=="incomplete"&&stopped.Errors==0,"protection without hardware verdict");

@@ -93,9 +93,17 @@ public sealed partial class Engine {
         r.Results.GetValueOrDefault("dxFinishedOnHold")==1&&r.Results.GetValueOrDefault("dxPairsVerified")==1&&
         r.Results.GetValueOrDefault("dxErrors",-1)==0&&r.Errors==0&&GpuTiming.Complete(r);
     public static bool AllowOpenGl(Report r){
-        if(!r.Plan.FixedFlow||r.Plan.SingleApi!=null||r.GraphicsApi!="DirectX 11"||r.Errors!=0||
-           r.Results.GetValueOrDefault("dxPairsVerified")!=1||r.Results.GetValueOrDefault("dxErrors",-1)!=0||
+        if(!r.Plan.FixedFlow||r.Plan.SingleApi!=null||r.GraphicsApi!="DirectX 11"||
+           r.Results.GetValueOrDefault("gpuProtectionStop")!=0||r.Results.ContainsKey("dxHresult")||
            !GpuTiming.Complete(r))return false;
+        // A completed queue with discrepancies is still usable for the
+        // handoff. This marker is never a certificate of a clean pass.
+        if(r.DiagnosticCompleted&&r.Results.GetValueOrDefault("dxQueueFinished")==1&&
+           r.Results.GetValueOrDefault("dxFinishedOnHold")==0&&
+           (r.Errors>0&&(r.State=="fault"||r.Severity=="review")||
+            r.Results.GetValueOrDefault("gpuIncompleteStages")==1&&r.State=="diagnostic"))return true;
+        if(r.Errors!=0||r.Results.GetValueOrDefault("dxPairsVerified")!=1||
+           r.Results.GetValueOrDefault("dxErrors",-1)!=0)return false;
         return r.Results.GetValueOrDefault("dxFinishedOnHold")==1
             ? r.Results.GetValueOrDefault("dxHoldCleared")==1&&r.State=="incomplete"&&r.Severity=="incomplete"
             : r.State=="diagnostic"&&r.Severity=="ok";
@@ -106,14 +114,16 @@ public sealed partial class Engine {
         v["renderSec"]=Math.Round(report.Elapsed-GpuTiming.Warmup(report),3);
         if(!measuring||!GpuTiming.Complete(report))
             throw new Stop($"Не удалось завершить замер {report.GraphicsApi??"DirectX 11"} за {report.Plan.Seconds} с.");
-        if(frames<60||
-           v.GetValueOrDefault("dxErrors",-1)!=0||v.GetValueOrDefault("dxPixels")!=frames*report.Plan.Width*report.Plan.Height)
+        if(frames<1||v.GetValueOrDefault("dxErrors",-1)<0||
+           v.GetValueOrDefault("dxPixels")!=frames*report.Plan.Width*report.Plan.Height)
             throw new Stop("Недостаточно данных для подтверждения сверки кадров.");
-        v["dxPairsVerified"]=1;
+        if(frames<60)v["gpuIncompleteStages"]=1;
+        v["dxPairsVerified"]=frames>=60&&v["dxErrors"]==0&&report.Errors==0?1:0;
         if(gpuLimits.Resting){
             v["dxFinishedOnHold"]=1;
             var cause=gpuLimits.Reconciling?"сверки датчиков":gpuLimits.VerifyingRise?"перепроверки скачка температуры":"охлаждения";
             throw new Stop($"{report.Plan.Seconds} с истекли во время {cause}. Сверено пар кадров без ошибок — {frames:0}. Непрерывная нагрузка {GpuLoadEvidence.SaturationTarget(report.Plan)}–100% не подтверждена.");
         }
+        v["dxQueueFinished"]=1;
     }
 }

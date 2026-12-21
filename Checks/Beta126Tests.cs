@@ -15,7 +15,7 @@ static class Beta126Tests {
         Engine.ValidateDxWindow(r,true,session.limits);
         r.Finish("diagnostic","DX");
     }
-    internal static Beta120Tests.Session Dx(double end=86,bool one=false,bool extra=false){
+    internal static Beta120Tests.Session Dx(double end=86,bool one=false,bool extra=false,int mismatches=0,bool ruleOnly=false){
         var session=new Beta120Tests.Session("DirectX 11",ten:true,dual:true);
         void Poll(double time,double c,string phase){
             var s=Point(c) with{Sec=time,Phase=phase};
@@ -32,7 +32,11 @@ static class Beta126Tests {
         v["dxWarmupSec"]=10;
         v["dxFlow99"]=1;
         v["dxFrames"]=1668;
-        v["dxErrors"]=0;
+        v["dxErrors"]=mismatches;
+        if(mismatches>0){
+            r.Errors=mismatches;
+            v[ruleOnly?"dxRuleMismatch":"dxPairMismatch"]=mismatches;
+        }
         v["dxPixels"]=1668d*1920*1080;
         Finish(session);
         return session;
@@ -73,7 +77,37 @@ static class Beta126Tests {
         }
     }
     public static void Boundary(double end,double c,double load)=>new Next(Dx(end)).Run(Point(c,load));
+    static void MismatchHandoff(){
+        var dx=Dx(mismatches:2);
+        var pass=dx.Report;
+        Check(pass.State=="fault"&&pass.Results["dxPairsVerified"]==0&&Engine.AllowOpenGl(pass),
+            "finished DX with mismatches should permit GL without certifying DX");
+        var next=new Next(dx);
+        next.Run(Point(86));
+        var gl=next.Gl;
+        gl.Results["dxErrors"]=gl.Results["dxRuleMismatch"]=3;
+        gl.Errors=3;
+        gl.Finish("diagnostic","GL");
+        var report=new Report(new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920});
+        var v=report.Results;
+        v["stopC"]=100;
+        DualEvidence.Merge(report,pass,360);
+        DualEvidence.Merge(report,gl,970);
+        report.Finish("completed","GPU");
+        Check(report.Errors==5&&report.State=="fault"&&v["dxErrors"]==2&&v["glErrors"]==3&&
+              v["dxPairMismatch"]==2&&v["glRuleMismatch"]==3&&v["glVerified"]==0,
+              "separate graphics errors survive both merges and prevent certification");
+
+        foreach(bool ruleOnly in new[]{false,true}){
+            var stopped=Dx(mismatches:1,ruleOnly:ruleOnly);
+            Check(Engine.AllowOpenGl(stopped.Report),"normal end with a frame warning");
+            stopped.Report.Finish("incomplete","cancelled");
+            Check(!Engine.AllowOpenGl(stopped.Report),"aborted DX with prior errors must not permit GL");
+            Trip(()=>new Next(stopped).Start());
+        }
+    }
     public static void Run(){
+        MismatchHandoff();
         foreach(double c in new[]{61,65,78,86,89,90,91,97})Boundary(86,c,100);
         var cold=Dx();
         Trip(()=>RenderControl.CheckStart(2,Point(86),cold.limits.Core,cold.limits));
@@ -81,11 +115,17 @@ static class Beta126Tests {
         n.Run(Point(86));
         Trip(()=>new Next(cold).Start());
         foreach(var bad in new[]{Point(100),Point(105),Point(86) with{Hotspot=81},Point(86) with{MemoryC=77},
-                Point(86) with{Mhz=null},Point(86) with{Load=null},Point(86) with{CoreSources=new(86,null,null)}}){
+                Point(86) with{CoreSources=new(86,null,null)}}){
             var gl=new Next(Dx());
             gl.Start();
             gl.Poll(Point(86));
             Trip(()=>gl.Poll(bad));
+        }
+        foreach(var missingMetric in new[]{Point(86) with{Mhz=null},Point(86) with{Load=null}}){
+            var warm=new Next(Dx());
+            warm.Run(missingMetric);
+            Check(warm.Gl.Results.GetValueOrDefault(missingMetric.Load==null?"gpuLoadMissing":"gpuClockMissing")>0,
+                "missing handoff warning");
         }
         var lost=new Next(Dx(extra:true));
         lost.Start();

@@ -38,6 +38,7 @@ internal sealed partial class Worker {
             void Trace(Sample sample,Dictionary<string,double> counters){
                 if(gl)r.GlSamples!.Add(sample);
                 else r.Samples.Add(sample);
+                GpuWarnings.CopyPrevious(r,counters,gl);
                 counters["gpuRestSec"]=GpuRest.Seconds;
                 counters["gpuRestPlanSec"]=GpuRest.Seconds;
                 Send(new{type="sample",sample,counters,r.Passes});
@@ -65,18 +66,20 @@ internal sealed partial class Worker {
             try{
                 using var live=new GpuLiveFeed(pass,Publish);
                 var session=new Engine(pass,live.Publish,()=>{
-                    Power();
+                    Power(pass);
                     var m=SystemMemory.Read();
                     GpuMemoryBudget.Observe(pass,m.AvailableMiB,m.CommitMiB,pass.Samples.LastOrDefault()?.Phase);
                 },guard);
-                Power();
+                Power(pass);
                 if(!gl){
                     guard.ContinueCompute(outer,r);
                     var transition=new GpuSensorWindow();
                     for(int i=0;i<3;i++){
                         if(i>0)Thread.Sleep(100);
                         double at=timer.Elapsed.TotalSeconds;
-                        guard.CheckDirectXStart(Read());
+                        var point=Read();
+                        at+=point.GpuRetryOffset;
+                        guard.CheckDirectXStart(point);
                         transition.Validate(at,timer.Elapsed.TotalSeconds,double.MaxValue);
                     }
                     dx.UseRenderReport(frames);
@@ -88,9 +91,11 @@ internal sealed partial class Worker {
                     // touches frames. No draw permits exist during this interval.
                     using var stop=new CancellationTokenSource();
                     void PollTransition(){
-                        Power();
+                        Power(pass);
                         double at=start+timer.Elapsed.TotalSeconds;
-                        var s=monitor.Read() with{Sec=Math.Round(at,3),Phase="handoff"};
+                        var point=monitor.Read();
+                        at+=point.GpuRetryOffset;
+                        var s=point with{Sec=Math.Round(at,3),Phase="handoff"};
                         if(start+timer.Elapsed.TotalSeconds-at>=GpuSensorWindow.Timeout)
                             throw new Stop("Нет свежей температуры при смене движка.",protection:true);
                         Trace(s with{CoreSources=null},new(){{"dualApi",1},{"glRunning",1},{"handoff",1},
@@ -128,7 +133,7 @@ internal sealed partial class Worker {
                     var cool=Stopwatch.StartNew();
                     double next=0;
                     while(true){
-                        Power();
+                        Power(pass);
                         var reading=Read();
                         guard.CheckFullQueue(reading);
                         if(outer.Margin(reading)>3)break;

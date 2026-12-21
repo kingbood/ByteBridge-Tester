@@ -45,9 +45,10 @@ window.componentPanel=()=>{
   put(el('partTitle'),device?.model||name)
   put(el('partMode'),probing?'Совместимость DirectX 11':subtitle)
   const status=el('partState')
-  const failed=end&&result?.state==='fault'
-  status.dataset.tone=failed?'error':end?(result?.state==='completed'?'ok':'warn'):idle?'idle':'live'
-  put(status,idle?'Ожидание запуска':end?(failed?'Обнаружена ошибка':result?.state==='completed'?'Проверка завершена':'Проверка неполная'):phases[s.phase]||'Определение устройства')
+  const notice=gpu&&end&&result?gpuNotices.result(result):null
+  const failed=notice?notice.protection||notice.hardware&&!notice.review:end&&result?.state==='fault'
+  status.dataset.tone=failed?'error':notice?.label?'warn':end?(result?.state==='completed'?'ok':'warn'):idle?'idle':'live'
+  put(status,idle?'Ожидание запуска':end?(notice?.label|| (failed?'Обнаружена ошибка':result?.state==='completed'?'Проверка завершена':'Проверка неполная')):phases[s.phase]||'Определение устройства')
   const basic=[],more=[]
   const row=(name,value,primary=false,extended=false)=>{
    if(value!=null&&value!=='')(extended?more:basic).push([name,String(value),primary])
@@ -116,7 +117,13 @@ window.componentPanel=()=>{
     stat('Hotspot',s.hotspot,' °C')
     stat('FPS',v.sceneFps)
     stat('Сверено пар',v.dxFrames)
-    stat('Ошибки кадров',v.dxErrors)
+    stat('Ошибки DirectX 11',v.dxErrors)
+    stat('Ошибки OpenGL',v.glErrors)
+    stat('Проба OpenCL',v.gpuPreflightErrors,'',false,true)
+    stat('Ошибки VRAM',v.vramErrors,'',false,true)
+    stat('Ошибки FP32',v.computeErrors,'',false,true)
+    stat('Целочисленные ошибки',v.integerErrors,'',false,true)
+    stat('Ошибки бенчмарка 3D',v.gfxErrors,'',false,true)
     stat('Покрытие VRAM',v.vramCoveragePct,'%')
    }
    if(end)stat('Ошибки',result?.errors)

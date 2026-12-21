@@ -184,5 +184,7 @@ unsafe class Program {
                 throw new Exception("Zero duty must override overlap and extra");
         }
         Console.WriteLine($"GL checked {pairs} pairs, {v["dxStressDraws"]} extra draws, {previews} previews");
+        new GlFlight(new Report(r.Plan),eglGetProcAddress,_=>{},320).CheckContinuation();
+        Console.WriteLine("GL resumed after injected warm-up and measured pixel errors");
     }
 }

@@ -90,8 +90,7 @@ unsafe {
             Report Fail(string folder){
                 var report=new Report(probe);
                 report.Results["dxFrames"]=3;
-                try{DirectXStress.RecordFailure(report,f,c,ca,cb,folder);throw new Exception("no stop");}
-                catch(Stop e) when(e.Fault){report.Finish("fault",e.Message);}
+                DirectXStress.RecordFailure(report,f,c,ca,cb,folder);
                 return report;
             }
             var report=Fail(temp.FullName);
@@ -103,7 +102,30 @@ unsafe {
             int off=54+4*index;
             Check(first.Length==54+w*h*4&&first[off+2]==(byte)left[l]&&second[off+2]==(byte)right[r],"lossless pair");
             Check(point[off+2]==first[off+2]&&BitConverter.ToUInt32(point,off+40)==0xffff0000,"marker");
-            Check(Fail(Path.Combine(dir,"A.bmp")).Facts.ContainsKey("DX · сохранение"),"write failure still stops");
+            var noDisk=Fail(Path.Combine(dir,"A.bmp"));
+            Check(noDisk.Errors==1&&noDisk.Facts.ContainsKey("DX · сохранение"),"write failure retains warning");
+            DirectXStress.RecordFailure(report,f+1,c,ca,cb,temp.FullName);
+            Check(report.Errors==2&&report.Results["dxPairMismatch"]==2&&report.Results["dxErrors"]==2&&
+                report.Results["dxSceneId"]==f&&Directory.GetDirectories(temp.FullName).Length==1,
+                "repeat mismatch accumulates without overwriting first evidence");
+            report.Finish("completed","probe");
+            Check(report.State=="fault","mismatches are never certified");
+
+            var live=new Report(new Plan("gpu",1200){RenderWidth=w});
+            var writer=DirectXStress.RecordFailure(live,f,c,ca,cb,temp.FullName,shared:true);
+            ca[index]^=1; // readback buffers are reused immediately
+            var capture=writer!.GetAwaiter().GetResult();
+            Check(capture!=null&&File.ReadAllBytes(Path.Combine(temp.FullName,capture,"A.bmp"))[off+2]==first[off+2],
+                "nonblocking writer captured immutable evidence");
+            DirectXStress.CheckCreditAfterMismatch(live,writer);
+            Check(live.Results["dxFrames"]==2&&live.Results["sceneFrames"]==4&&live.Results["dxPixels"]==2*w*h&&
+                live.Errors==1&&live.Results["dxErrors"]==1&&live.Facts["DX · снимки"]==capture,
+                "a later good pair cannot erase a failed pair");
+            DirectXStress.RecordFailure(live,f+2,c,ca,cb,temp.FullName,benchmark:true);
+            DirectXStress.RecordFailure(live,f+3,c,ca,cb,temp.FullName,benchmark:true);
+            Check(live.Results["dxErrors"]==1&&live.Results["gfxErrors"]==2&&live.Errors==3&&
+                live.Results["gfxPairMismatch"]==2&&live.Results["gfxRuleMismatch"]==0,
+                "benchmark and stress pixel errors remain separate");
         }finally{temp.Delete(true);}
         left[l]^=1;
         left[l]^=0x40000000;
@@ -235,7 +257,8 @@ foreach(var (mode,cap,maxIter,target) in new[]{(1,.78,96,50),(2,.90,288,76),(3,1
     }
     foreach(var bad in new[]{Cool(1) with{Temp=null},Cool(1) with{Temp=80},Cool(1) with{Hotspot=92},Cool(1) with{MemoryC=88},Cool(1) with{Temp=double.NaN}})
         Check(Blocked(mode,bad),"hard thermal stop");
-    Check(Blocked(mode,Cool(1) with{Load=null})==(mode>1),"load sensor requirement");
+    Check(!Blocked(mode,Cool(1) with{Load=null})&&!Blocked(mode,Cool(1) with{Load=null},true),
+        "missing utilization cannot veto setup or a running pass");
     Check(Blocked(mode,Cool(1) with{MemoryC=null})==(mode==3),"memory sensor requirement");
     Check(Blocked(mode,Cool(1) with{Hotspot=null})==(mode==3),"hotspot requirement");
     Check(Blocked(mode,Cool(1) with{Temp=69},true)==(mode==3),"starting headroom");

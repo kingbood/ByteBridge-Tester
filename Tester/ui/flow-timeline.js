@@ -89,13 +89,9 @@ window.flowTimeline=host=>{
   }
  }
  function outcome(report){
-  // Report.Finish also uses critical for device/driver faults. A generic
-  // incomplete report must never be labelled a protective shutdown.
-  const v=report.results||{}
-  const hardware=report.state==='fault'||finite(v.dxHresult)||v.displayResets>0||v.wheaEvents>0||v.gpuPreflightErrors>0
-  const protection=report.severity==='critical'&&report.state==='incomplete'&&!hardware&&!(v.thermalFlags>0)
-  const label=hardware?'Обнаружены ошибки':protection?'Защитная остановка':v.thermalFlags>0?'Обнаружен троттлинг':''
+  const {label,hardware,protection,review}=gpuNotices.result(report)
   const badge=get('Outcome')
+  badge.dataset.tone=protection||hardware&&!review?'error':'warn'
   badge.textContent=label
   badge.title=report.reason||''
   badge.hidden=!label
@@ -156,7 +152,7 @@ window.flowTimeline=host=>{
   if(!p)return hideHint()
   selected=index
   hint.textContent=time(p.wall)+'  ·  '+p.name+'\nТемпература  '+format(p.temp,' °C')+'\nЗагрузка  '+format(p.load,'%')+
-   (p.gap?'\nПерерыв в телеметрии':'')
+   (p.gap?'\nЗадержка показаний датчиков':'')
   pointer.style.left=position(p.sec)
   hint.hidden=pointer.hidden=false
   const x=plot.clientWidth*p.sec/total
