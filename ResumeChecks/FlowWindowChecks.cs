@@ -47,6 +47,15 @@ sealed partial class MainForm : Form {
                         Application.DoEvents();
                         if(!window.MaximizeBox||!window.MinimizeBox||!window.ControlBox||window.TopMost)
                             throw new Exception("system controls");
+                        foreach(var expected in new[]{DialogResult.Cancel,DialogResult.OK}){
+                            using var confirm=ExitPrompt();
+                            confirm.Shown+=(_,_)=>{
+                                var buttons=confirm.Controls[0].Controls[1].Controls.OfType<Button>();
+                                buttons.Single(b=>b.DialogResult==expected).PerformClick();
+                            };
+                            if(confirm.ShowDialog(window)!=expected)throw new Exception("close confirmation");
+                        }
+                        Console.WriteLine("Both choices in the native close prompt passed");
                         window.Size=new Size(645,405);
                         window.Location=screen.WorkingArea.Location+new Size(15,15);
                         original=window.Bounds;

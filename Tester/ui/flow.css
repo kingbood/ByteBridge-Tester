@@ -1,110 +1,127 @@
 body.flowOpen{overflow:hidden}
+#flowScene,#flowChart{
+ --tone:#1464a4;--heat:#ac4700;--util:#106ab2;--surface:255,255,255;
+ --graph:clamp(86px,11vh,148px);font-variant-numeric:tabular-nums
+}
+.dark :is(#flowScene,#flowChart){--surface:11,11,11;--tone:#88c8ff;--heat:#ffaf60;--util:#6ac5ff}
 #flowScene{
- --pad:clamp(16px,2.1vw,46px);
- --edge:clamp(188px,20vw,340px);
- --tone:#1464a4;
- --surface:255,255,255;
+ --pad:clamp(16px,2.1vw,56px);--edge:clamp(238px,21vw,412px);
+ --bottom:calc(var(--graph) + var(--pad) + 10px);
  position:fixed;inset:0;z-index:90;isolation:isolate;
  color:var(--ink);background:radial-gradient(ellipse at center,#e1e4e6,var(--bg) 75%);
- overflow:hidden;font-size:clamp(12px,1vw,17px)
+ overflow:hidden;font-size:clamp(12px,1vw,19px)
 }
-.dark #flowScene{--surface:11,11,11;--tone:#88c8ff;background:radial-gradient(ellipse at center,#14202c,var(--bg) 72%)}
+.dark #flowScene{background:radial-gradient(ellipse at center,#14202c,var(--bg) 72%)}
 #flowSky,#flowFrame{position:absolute;inset:0;background-size:100% 100%;pointer-events:none}
-#flowFrame{display:grid;place-items:center}
-#flowFrame :is(#dxLive,#nbLive){position:static;width:min(100vh,65vw);height:min(100vh,65vw);object-fit:contain}
+#flowFrame{inset:0 calc(var(--edge) + var(--pad)) var(--bottom);display:grid;place-items:center;grid-template:100% / 100%}
+#flowFrame :is(#dxLive,#nbLive){position:static;width:100%;height:100%;object-fit:contain}
 html:not(.dark) :is(#dxLive,#nbLive){filter:url(#flowInk)}
 html:not(.dark) :is(.dxScene .scene,#nb.rendering .scene){background:#f1f3f5}
 html:not(.dark) #nb.rendering .scene :is(.eyebrow,h2,.scenebottom span){color:var(--ink)}
-#flowScene .flowPanel{position:absolute;top:var(--pad);width:var(--edge);max-height:calc(100% - var(--pad)*3 - 44px);overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere;line-height:1.45;scrollbar-color:var(--line) transparent;text-shadow:0 1px 5px var(--bg)}
-#flowData{left:var(--pad)}
+#flowScene .flowPanel{position:absolute;top:var(--pad);width:var(--edge);max-height:calc(100% - var(--pad) - var(--bottom));overflow-wrap:anywhere;line-height:1.45;text-shadow:0 1px 5px var(--bg)}
+#flowScene :is(.flowPanel,#flowScroll){overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
+#flowData{left:var(--pad);display:flex;flex-direction:column}
+#flowData>*{flex:none}
+#flowData #flowScroll{flex:1 1 auto;min-height:6em;scrollbar-gutter:stable;outline-offset:-2px}
 #flowCycle{right:var(--pad)}
 .flowKicker{display:flex;align-items:center;justify-content:space-between;color:var(--tone);font-size:.87em;text-transform:uppercase;letter-spacing:.08em;font-weight:800}
-#flowScene h2{margin:.3em 0;font:400 1.65em/1.2 var(--display);letter-spacing:0;text-transform:uppercase}
+#flowScene h2{margin:.32em 0;font:400 1.65em/1.2 var(--display);letter-spacing:0;text-transform:uppercase}
 #flowPercent{font-size:1.1em}
-#flowMode,#flowTime,#flowStats small{color:var(--muted);font-size:.94em}
+#flowMode,#flowTime,#flowDetails small{color:var(--muted);font-size:.94em}
+#flowHealth{--led:var(--muted);display:flex;align-items:center;gap:.62em;font-size:.94em;font-weight:730;margin-top:.7em}
+#flowHealth:before{content:'';flex:none;width:.65em;height:.65em;border-radius:50%;background:var(--led);box-shadow:0 0 0 3px color-mix(in srgb,var(--led) 14%,transparent);margin-left:3px}
+#flowHealth[data-tone=good]{--led:#16af76}
+#flowHealth[data-tone=throttle]{--led:#eab725}
+#flowHealth[data-tone=heat]{--led:#ff8c35}
+#flowHealth[data-tone=error]{--led:var(--red);color:var(--red)}
+#flowSwitch{display:flex;gap:.95em;margin:.83em 0 .76em;border-bottom:1px solid var(--line);margin-right:8px}
+#flowSwitch button{transition:none;font-size:.93em;color:var(--muted);border-radius:0;padding:.24em 0 .53em;border-bottom:2px solid transparent;margin-bottom:-1px}
+#flowSwitch button[aria-pressed=true]{color:var(--tone);border-color:currentColor}
+#flowSwitch button:hover{background:none;color:var(--tone)}
 #flowMeter{height:5px;border-radius:4px;background:var(--line);margin:1em 0 .45em}
 #flowMeter>div{height:100%;border-radius:4px;background:var(--tone)}
-#flowSteps,#flowStats{margin-top:1.3em}
+#flowSteps{margin-top:1.3em}
 #flowSteps .step{gap:.65em;font-size:1em;line-height:1.35;min-height:2.7em;padding:.35em 0}
 #flowSteps .step>span{width:1.7em;height:1.7em}
 #flowSteps .live{color:var(--tone)}
 #flowState{margin-top:1.1em;color:var(--tone);font-weight:750}
-.flowRow{display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);gap:.5em;line-height:1.75}
-.flowRow b{color:var(--ink);text-align:right}
-.flowRow:nth-child(-n+2){font-weight:800;color:var(--ink)}
-.flowRow:nth-child(-n+2) b{font-size:1.35em;color:var(--tone)}
-#flowStats small{display:block;font-size:.86em;margin-top:1em}
-#flowActions{display:flex;align-items:center;justify-content:space-between;position:absolute;bottom:var(--pad);left:var(--pad);right:var(--pad);gap:10px}
-#flowActions button,#flowExpand{min-height:38px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 1em}
+.flowRow{display:grid;grid-template-columns:52% 48%;align-items:baseline;color:var(--muted);line-height:1.4;padding:.21em .35em .21em 0;letter-spacing:-.01em}
+.flowRow span{padding-right:.2em}
+.flowRow b{font-weight:780;color:var(--ink);text-align:right}
+.flowRow.primaryStat{font-weight:790;color:var(--ink);padding:.12em .35em .14em 0;align-items:center}
+.flowRow.primaryStat b{font-size:1.44em;letter-spacing:-.03em;color:var(--tone)}
+.flowRow b.absent{font-size:.92em;color:var(--muted);font-weight:550}
+#flowDetails{border-top:1px solid var(--line);margin-top:.65em;padding-top:.7em}
+#flowDetails small{display:block;font-size:.86em;margin-top:1em}
+#flowWarnings:not(:empty){font-weight:700;color:var(--heat);margin-bottom:.55em}
+#flowActions{display:flex;align-items:center;justify-content:space-between;position:absolute;bottom:var(--pad);left:var(--pad);right:var(--pad);gap:10px;pointer-events:none}
+#flowActions button,#flowExpand{pointer-events:auto;min-height:38px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 1em}
 #flowActions button:hover,#flowExpand:hover{background:var(--soft)}
 #flowActions #flowTheme{margin-right:auto;min-width:38px;padding:0}
 #flowActions #flowStop{color:var(--red)}
 #flowStop:before{content:'';background:currentColor;width:.7em;height:.7em;border-radius:2px}
-#flowExit kbd{font:inherit;color:var(--muted);font-size:.84em;border:1px solid var(--line);padding:.04em .4em;border-radius:4px}
+#flowFull kbd{font:inherit;font-size:.84em}
 #flowExpand{position:absolute;top:12px;right:14px;z-index:5;font-size:12px;min-height:32px}
-#flowScene[hidden],#flowExpand[hidden]{display:none}
 body.flowOpen #saveWarning:not([hidden]){position:fixed;z-index:99;inset:auto 10% 12%;background:var(--bg)}
-@media(max-aspect-ratio:3/2),(max-width:1000px){
- #flowScene .flowPanel{background:rgba(var(--surface),.87);border-radius:14px;padding:12px}
- #flowScene{--edge:min(37vw,222px);--pad:12px}
-}
-@media(max-width:680px){
- #flowScene{--edge:calc(50vw - 15px);--pad:9px;font-size:11px}
- #flowScene .flowPanel{max-height:48%;padding:7px}
- #flowScene h2{font-size:1.3em}
- #flowFrame{top:39%;bottom:4%}
- #flowFrame :is(#dxLive,#nbLive){width:min(46vh,100vw);height:min(46vh,100vw)}
- #flowSteps,#flowStats{margin-top:.7em}
- #flowExit kbd{display:none}
- #flowActions button{padding:0 .7em}
- .flowRow{line-height:1.45}
- #flowSteps .step{min-height:2em;padding:.2em 0}
- #flowSteps .step>span{display:none}
- #flowState{margin-top:.7em}
- #flowStats small{margin-top:.5em}
-}
-/* The history strip shares the controls' baseline without intercepting input. */
-#flowScene{--graph:clamp(78px,11vh,132px);--heat:#ac4700;--util:#106ab2}
-.dark #flowScene{--heat:#ffaf60;--util:#6ac5ff}
-#flowFrame{bottom:calc(var(--graph) + var(--pad) - 3vh)}
-#flowFrame :is(#dxLive,#nbLive){width:min(91vh,65vw);height:min(91vh,65vw);max-height:100%}
 #flowChart{
- position:absolute;bottom:var(--pad);left:calc(var(--pad) + 16em);right:calc(var(--pad) + 12em);
- height:var(--graph);display:flex;align-items:center;gap:12px;padding:10px 14px;
- font-size:clamp(12px,.93vw,16px);font-variant-numeric:tabular-nums;
- border:1px solid var(--line);border-radius:12px;background:rgba(var(--surface),.84);pointer-events:none
+ position:relative;height:var(--graph);display:flex;align-items:center;gap:12px;padding:10px 14px;
+ font-size:clamp(12px,.93vw,17px);border:1px solid var(--line);border-radius:12px;
+ background:rgba(var(--surface),.84);margin-top:14px
 }
+#flowScene #flowChart{position:absolute;bottom:var(--pad);left:calc(var(--pad) + 12em);right:calc(var(--pad) + 14em);margin:0}
 .flowHeat{color:var(--heat)}
 .flowUtil{color:var(--util)}
+#flowOutcome{color:var(--red);font-size:.9em}
 #flowLegend{display:grid;gap:.45em;font-weight:650}
 #flowLegend>div{display:flex;gap:.6em;align-items:center;white-space:nowrap}
 #flowLegend>div:before{content:"";width:.65em;height:.65em;border-radius:50%;background:currentColor}
 #flowLegend b{margin-left:auto;text-align:right;min-width:4.7em;font-weight:800}
-#flowPlot{position:relative;flex:1;align-self:stretch;margin:1px 2px 14px 28px;color:var(--muted);font-size:.84em;line-height:1}
+#flowPlot{position:relative;flex:1;align-self:stretch;margin:1px 2px 14px 28px;color:var(--muted);font-size:.84em;line-height:1;cursor:crosshair}
 #flowPlot svg{display:block;width:100%;height:100%;overflow:visible}
 #flowPlot path{fill:none;stroke:currentColor;vector-effect:non-scaling-stroke;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 #flowPlot .flowGrid{stroke-width:1;opacity:.22}
 .flowScale{position:absolute;inset:-.5em calc(100% + 8px) -.5em auto;display:flex;flex-direction:column;justify-content:space-between;text-align:right}
-#flowAxis{position:absolute;top:calc(100% + .45em);width:100%;display:flex;justify-content:space-between}
-@media(min-width:1001px){
- #flowScene .flowPanel{max-height:calc(100% - var(--pad)*2.5 - var(--graph))}
+#flowAxis{position:absolute;top:calc(100% + .5em);width:100%}
+#flowAxis span{position:absolute;transform:translateX(-50%)}
+#flowAxis span:first-child{transform:none}
+#flowAxis span:last-child{transform:translateX(-100%)}
+#flowMarks,#flowNow,#flowPointer{position:absolute;inset:0;pointer-events:none}
+#flowMarks span{position:absolute;top:0;height:100%;width:5px;border-left:1px dashed currentColor;opacity:.65;pointer-events:auto}
+#flowNow,#flowPointer{right:auto;width:1px;background:var(--ink);opacity:.72}
+#flowPointer{background:var(--tone)}
+#flowHint{position:absolute;bottom:calc(100% + 8px);padding:.68em .88em;border-radius:9px;color:var(--ink);background:var(--paper);box-shadow:0 2px 18px #0003;white-space:pre;line-height:1.55;font-size:1.09em;font-weight:690;pointer-events:none;z-index:3}
+@media(min-width:1800px){#flowData{font-size:1.04em}}
+@media(max-width:1050px),(max-height:650px){
+ #flowScene{--edge:clamp(214px,25vw,245px);--pad:14px;font-size:12px}
+ #flowScene h2{font-size:1.5em}
+ #flowSwitch{margin:.65em 0}
+ #flowSteps{margin-top:.8em}
+ #flowSteps .step{min-height:2.25em;padding:.23em 0}
+ #flowState{margin-top:.65em}
+ .flowRow{padding-block:.15em}
 }
-@media(max-width:1000px){
- #flowChart{bottom:calc(var(--pad) + 48px);left:var(--pad);right:var(--pad)}
- #flowScene .flowPanel{max-height:calc(100% - var(--pad)*3 - var(--graph) - 48px)}
- #flowFrame{bottom:calc(var(--graph) + 42px)}
- #flowFrame :is(#dxLive,#nbLive){width:min(74vh,66vw);height:min(74vh,66vw)}
+@media(max-width:960px){
+ #flowScene{--bottom:calc(var(--graph) + var(--pad) + 54px)}
+ #flowScene #flowChart{bottom:calc(var(--pad) + 46px);left:var(--pad);right:var(--pad)}
 }
-@media(max-width:680px){
+@media(min-width:731px) and (max-height:610px){
+ #flowScene h2{font-size:1.38em;margin:.22em 0}
+ #flowSwitch{margin:.45em 0}
+ #flowHealth{margin-top:.45em}
+ .flowRow{line-height:1.32;padding-block:.1em}
+ .flowRow.primaryStat{padding-block:.04em}
+}
+@media(max-width:730px){
+ #flowScene{--edge:calc(50vw - 15px);--pad:9px;font-size:11px}
+ #flowScene .flowPanel{max-height:min(45%,calc(100% - var(--bottom) - var(--pad)))}
+ #flowFrame{inset:46% 0 var(--bottom)}
+ #flowSteps .step>span{display:none}
+ #flowActions button{padding:0 .7em}
+ #flowHint{white-space:pre-line;width:min(16em,85vw)}
+ #flowChart{display:grid;grid-template-rows:auto 1fr;padding:8px 10px;gap:10px;--graph:100px}
  #flowScene{--graph:100px}
- #flowScene .flowPanel{max-height:min(45%,calc(100% - 184px))}
- #flowChart{display:grid;grid-template-rows:auto 1fr;padding:8px 10px;gap:10px}
+ #flowOutcome{position:absolute;bottom:100%;left:0}
  #flowLegend{display:flex;justify-content:space-between;font-size:11px}
  #flowLegend>div{gap:.3em}
  #flowLegend b{min-width:0}
- #flowFrame :is(#dxLive,#nbLive){width:min(40vh,90vw);height:min(40vh,90vw)}
 }
-
-#flowMarks{position:absolute;inset:0;pointer-events:none}
-#flowMarks span{position:absolute;top:0;height:100%;border-left:1px dashed currentColor;padding:0.6em 0.35em;font-size:.92em;opacity:.86}
-#flowMarks .nearEnd{transform:translateX(-100%);border-left:0;border-right:1px dashed currentColor}
