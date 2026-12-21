@@ -106,6 +106,8 @@ sealed partial class MainForm {
             : new Uri(new Uri(Slots.Origin),"updates/"),
         MaxResponseContentBufferSize=512*1024,Timeout=TimeSpan.FromSeconds(90)
     };
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool FlashWindow(IntPtr window,bool invert);
     bool booting=true,checking,activating;
     TaskCompletionSource<bool>? choice;
     string? updateStatus;
@@ -125,6 +127,12 @@ sealed partial class MainForm {
         if(IsDisposed)return;
         if(!SignalRestart()){Close();return;}
         booting=false;
+        if(launch.Pages!=null||launch.Notebook!=null||launch.Ticket!=null){
+            Text="ByteBridge Hardware Tester · "+(Buyer?"Проверка из заказа":"Проверка из объявления");
+            if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+            Activate();
+            if(!ContainsFocus)FlashWindow(Handle,true);
+        }
         if(!restoredDraft&&(launch.Pages??launch.Notebook) is {Buyer:false} draft)connection=ConnectTab(draft);
         else if(launch.Pages is {Buyer:true} order)connection=ConnectTab(order);
         Send(new{type="init",resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,flow99=Slots.Flow99,flowOption=!Slots.Portable&&LocalOnly&&launch.Notebook==null,updateStatus,build=Slots.Current,automatic=Slots.Auto,

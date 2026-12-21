@@ -7,22 +7,46 @@ internal static partial class Slots {
     const string CommandKey=@"Software\Classes\bytebridge\shell\open\command";
     static string Command(string exe)=>$"\"{exe}\" \"%1\"";
 
-    // Installers through 1.4.5 parse URLs before checking the active version.
-    // Repair only our own HKCU registration after the signed update is committed.
+    // A registry value can outlive a slot (skipped update, reinstall, or a
+    // locked key during activation). Match only our exact command and directory.
+    static bool OwnedCommand(string command,string launcher){
+        if(command.Equals(Command(launcher),StringComparison.OrdinalIgnoreCase))return true;
+        string prefix="\""+Root+Path.DirectorySeparatorChar;
+        if(!command.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)||command.Length<prefix.Length+32)return false;
+        string slot=command.Substring(prefix.Length,32);
+        return Guid.TryParseExact(slot,"N",out _)&&
+            command.Equals(Command(Path.Combine(FileAt(slot),"ByteBridge.exe")),StringComparison.OrdinalIgnoreCase);
+    }
+    const string ProtocolKey=@"Software\Classes\bytebridge";
+    const string UninstallKey=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester";
     public static bool RepairProtocol(){
-        if(Portable||!InSlot||Here.Name!=Read(Active))return true;
+        if(Portable||InSlot&&Here.Name!=Read(Active))return true;
         try{
-            var launcher=Path.Combine(BaseDir,"ByteBridge.exe");
+            string launcher=Path.Combine(BaseDir,"ByteBridge.exe");
             var version=FileVersionInfo.GetVersionInfo(launcher);
-            if(new Version(version.FileMajorPart,version.FileMinorPart,version.FileBuildPart)>=new Version(1,4,6))return true;
-            using var key=Registry.CurrentUser.OpenSubKey(CommandKey,true);
-            if(key?.GetValue(null) is not string command)return false;
-            var target=Command(Path.Combine(Here.FullName,"ByteBridge.exe"));
-            if(command.Equals(target,StringComparison.OrdinalIgnoreCase))return true;
-            var previous=Read(Previous);
-            if(!command.Equals(Command(launcher),StringComparison.OrdinalIgnoreCase)&&
-               !(Guid.TryParseExact(previous,"N",out _)&&command.Equals(Command(Path.Combine(FileAt(previous),"ByteBridge.exe")),StringComparison.OrdinalIgnoreCase)))return false;
-            if(Here.Name!=Read(Active))return true;
+            bool legacy=new Version(version.FileMajorPart,version.FileMinorPart,version.FileBuildPart)<new Version(1,4,6);
+            // Legacy launchers parse the URI before dispatch. Modern launchers
+            // stay put even as the signed active slot changes.
+            string target=Command(legacy&&InSlot?Path.Combine(Here.FullName,"ByteBridge.exe"):launcher);
+            using var registration=Registry.CurrentUser.OpenSubKey(CommandKey);
+            var prior=registration?.GetValue(null,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
+            if(prior is string cmd&&cmd.Length>0){
+                if(!OwnedCommand(cmd,launcher))return false;
+            }else{
+                // Only a recognized per-user installation may recreate a missing key.
+                using var install=Registry.CurrentUser.OpenSubKey(UninstallKey);
+                if(prior is not (null or "")||!string.Equals(install?.GetValue("UninstallString") as string,
+                   "\""+Path.Combine(BaseDir,"Uninstall.exe")+"\"",StringComparison.OrdinalIgnoreCase)||
+                   !File.Exists(Path.Combine(BaseDir,"Uninstall.exe")))return false;
+            }
+            using var current=Registry.CurrentUser.OpenSubKey(ProtocolKey);
+            if(target.Equals(prior as string,StringComparison.OrdinalIgnoreCase)&&current?.GetValue("URL Protocol") is string)return true;
+            if(InSlot&&Here.Name!=Read(Active))return true;
+            using var root=Registry.CurrentUser.CreateSubKey(ProtocolKey);
+            using var key=root.CreateSubKey(@"shell\open\command");
+            if(!Equals(key.GetValue(null,null,RegistryValueOptions.DoNotExpandEnvironmentNames),prior))return false;
+            if(root.GetValue(null)==null)root.SetValue("","URL:ByteBridge Hardware Tester");
+            root.SetValue("URL Protocol","");
             key.SetValue("",target,RegistryValueKind.String);
             return true;
         }catch(Exception e) when(e is IOException or UnauthorizedAccessException or System.Security.SecurityException){return false;}
@@ -35,6 +59,12 @@ internal static partial class Slots {
             !uri.StartsWith("bytebridge://",StringComparison.Ordinal))return false;
         var active=Read(Active);
         if(active=="")return false;
+        // An in-place reinstall can leave a pointer to a missing/older slot.
+        // On the installed launcher, let normal startup validate the URI and
+        // use the rescue copy instead of treating a stale pointer as a bad URL.
+        if(!InSlot && Guid.TryParseExact(active,"N",out _) &&
+           (!File.Exists(Path.Combine(FileAt(active),"release.json"))||
+            !File.Exists(Path.Combine(FileAt(active),"ByteBridge.exe"))))return false;
         try{
             if(LaunchSlot(active,false))return true;
         }catch(Exception e) when(e is not OutOfMemoryException){}

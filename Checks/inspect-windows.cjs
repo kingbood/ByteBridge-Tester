@@ -39,3 +39,10 @@ assert.equal(pawn.status,0,'Windows PawnIO package validation')
 const warp=spawnSync('dotnet',['run','--project',path.resolve(__dirname,'../WarpChecks'),'-c','Release'],{stdio:'inherit',timeout:120000})
 if(warp.error)throw warp.error
 assert.equal(warp.status,0,'Windows D3D11 software pipeline')
+
+// Exercise the seller's URL on a clean, disposable Windows runner before publication.
+if(process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted'){
+  const seller=spawnSync('pwsh',['-NoProfile','-File',path.join(__dirname,'seller-launch.ps1'),executable],{stdio:'inherit',timeout:195000})
+  if(seller.error)throw seller.error
+  assert.equal(seller.status,0,'Windows seller launch and repair')
+}
