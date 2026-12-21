@@ -32,6 +32,12 @@ public static class DualEvidence {
         parent.Errors+=pass.Errors;
         foreach(string key in new[]{"thermalFlags","sensorLosses","powerFlags","slowdownFlags","throttleReads"})
             if(source.TryGetValue(key,out var count))v[key]=v.GetValueOrDefault(key)+count;
+        // The parent receives a reduced trace without the individual sensor
+        // channels. Keep the high-water mark and reconciliation count per API.
+        string prefix=gl?"gl":"dx";
+        if(source.TryGetValue("gpuCoreSpreadC",out var spread))v[prefix+"CoreSpreadC"]=spread;
+        foreach(string name in new[]{"SensorRetries","SensorAligned","ReviewReadSec"})
+            if(source.TryGetValue("dx"+name,out var value))v[prefix+name]=value;
         if(!gl){
             parent.CaptureDirectX(pass.GpuTelemetry);
             foreach(var (key,value) in source)

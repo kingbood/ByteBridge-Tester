@@ -38,6 +38,14 @@ const profiles={
 }
 const keys={ temp:['Температура','°C','#ed7946','temp'],hotspot:['Hotspot','°C','#ed7946','temp'],load:['Загрузка','%','#2b81de','load'],mhz:['Частота ядра','МГц','#8262de','mhz'],watts:['Мощность','Вт','#0ca78e','watts'],rpm:['Вентилятор','об/мин','#5685ce','load'],memoryMhz:['Частота памяти','МГц','#7654d9','mhz'],memoryC:['Память','°C','#ed7946','temp'],rate:['Скорость','МиБ/с','#2795aa','mhz'],sec:['Время','с','#7493ab','time'],passes:['Проходы','','#427ed6','check'],errors:['Ошибки','','#e58638','help']}
 const labels={
+ dxCoreSpreadC:'DirectX 11 · макс. расхождение температур ядра, °C',
+ dxSensorRetries:'DirectX 11 · повторные опросы датчиков',
+ dxSensorAligned:'DirectX 11 · подтверждено при повторном опросе',
+ dxReviewReadSec:'DirectX 11 · время повторного опроса, с',
+ glCoreSpreadC:'OpenGL · макс. расхождение температур ядра, °C',
+ glSensorRetries:'OpenGL · повторные опросы датчиков',
+ glSensorAligned:'OpenGL · подтверждено при повторном опросе',
+ glReviewReadSec:'OpenGL · время повторного опроса, с',
  glLoad:'Средняя загрузка OpenGL, %',glLoadPeak:'Пик загрузки, %',glPeakC:'Максимум ядра, °C',glMeanC:'Средняя температура, °C',glHighSec:'Загрузка от 90%, с',gl99Sec:'Загрузка от 99%, с',glFrames:'Сверено пар',glErrors:'Ошибки',glFps:'Средний FPS',glSec:'Замер OpenGL, с',glWarmupSec:'Проверка стабильности, с',
  dxSpikeChecks:'Перепроверки скачка температуры',dxSpikeRecoveries:'Возвраты после перепроверки',gpuVerifyingRise:'Перепроверка температуры',dxRestC:'Пауза охлаждения в 3D, °C',dxTrackedSamples:'Замеры 3D с согласованными показаниями ядра',dxRisingSamples:'Предупреждения о росте температуры',gpuCoreSpreadC:'Макс. расхождение датчиков ядра, °C',dxRestEvents:'Паузы для охлаждения GPU',gpuRestC:'Начало паузы охлаждения, °C',dxClockDropSamples:'Снижений частоты при высокой загрузке',gpuEmergencyC:'Аварийная отсечка ядра, °C',dxFlow99:'Цель 99–100%',dx99RequestedSec:'Запрос полной нагрузки, с',dx99Sec:'GPU от 99% суммарно, с',dx99LongestSec:'GPU от 99% непрерывно, с',
  dxFlowVersion:'Версия сцены ByteBridge Flow',dxCalLoad:'Средняя загрузка на прогреве, %',dxCalReady:'Нагрузка стабилизировалась при прогреве (1 — да)',
@@ -200,6 +208,7 @@ const componentClock=displayClock(sec=>{
  const pct=Math.min(99,Math.floor((FlowHUD.progress($('dxLive'))??Math.max(0,clockSec-gpuExtra()+extraGL())/(seconds+extraGL()))*100))
  setText('percent',pct+'%');$('bar').style.width=pct+'%'
  $('bar').parentElement.setAttribute('aria-valuenow',pct)
+ if((kind==='mb'||disk())&&!$('componentChart').hidden)partChart.render({kind,seconds,samples,elapsed:clockSec,state,device})
  FlowHUD.tick()
 })
 function graphSamples(source){
@@ -282,6 +291,8 @@ const gpuTargetLabel=()=>dualCycle()?'до 100%':isFlow99Run()?'99–100%':modeT
 const flow99Finished=r=>r?.state==='diagnostic'&&r.results?.dxFlow99===1
 function setup(k,preferred=null,keepSeries=false) {
  FlowHUD.reset($('dxLive'))
+ partChart.reset()
+ panel.reset()
  componentClock.stop()
  if(!keepSeries)resetSeries()
  probing=false;renderWidth=1920;gpuMode=1;gpuStats={};flow99Selected=false
@@ -312,6 +323,9 @@ function setup(k,preferred=null,keepSeries=false) {
  toggleMotion();render()
 }
 let gpuStats={}
+const panel=window.componentPanel()
+const partChart=window.componentChart($('componentChart'))
+
 function updateHud(live,s){
  const hud=$('gpuHud')
  hud.hidden=kind!=='gpu'||!live||!s
@@ -338,7 +352,7 @@ function updateHud(live,s){
 
 function render(){
  const run=state==='running',end=state==='done',last=samples.at(-1),pass=result?.state==='completed'||flow99Finished(result)
- const studio=document.body.classList.contains('studio')
+ const studio=document.body.classList.contains('gpuDashboard')
  updateHud(run&&!studio,last)
  const in3d=run&&!demo&&kind==='gpu'&&last?.phase==='render'
  const calibrating=run&&!demo&&kind==='gpu'&&isWarmup()
@@ -347,6 +361,7 @@ function render(){
  const secs=(end&&result?result.elapsed+(result.results?.glExtensionSec||0)+(result.results?.gpuRestSec||0):null)??Math.max(clockSec,last?.sec||0)
  $('notebook').hidden=$('builder').hidden=$('systemInfo').hidden=!local()||run&&!studio
  $('builder').disabled=$('systemInfo').disabled=run
+ document.body.dataset.test=state
  $('history').hidden=demo||kind==='mb'||!samples.length
  $('watch').disabled=run
  $('manual').disabled=$('logs').disabled=run
@@ -375,11 +390,10 @@ function render(){
  document.querySelector('.track').setAttribute('aria-valuenow',percent)
  setText('stepTitle',end?(pass?'Проверка завершена':result?.state==='fault'?'Обнаружена ошибка':'Неполная проверка'):studio?'Проверка GPU':run?'Идёт проверка':'Этапы проверки')
  const stages=[...profiles[kind][3]]
- if(studio&&dualCycle()){
+ const dual=dualCycle()||state==='idle'&&plansOpenGL()||studio&&!last&&plansOpenGL()
+ if(dual){
    stages[0]='Проверка OpenCL'
    stages[5]='Бенчмарк'
- }
- if(dualCycle()){
    stages.splice(3,1,'DirectX 11','OpenGL')
    if(last?.phase==='gpuRest')stages[3]='Отдых перед DirectX 11'
    if(isWarmup())stages[gpuStats.glRunning?4:3]=gpuStats.handoff?'Переход к OpenGL':gpuStats.glRunning?'OpenGL · проверка стабильности':'DirectX 11 · прогрев'
@@ -397,7 +411,7 @@ function render(){
  $('sceneInfo').innerHTML=icon('time',15)+' '+(seconds?(run||end?time(secs)+' / ':'')+time(seconds+gpuExtra()):duration())
  let button=$('action')
  button.disabled=false; button.classList.toggle('danger',run)
- button.innerHTML=run?icon('stop',16)+(studio?'Остановить тест':'Остановить'):end?icon('file')+'Открыть отчёт':icon('play',17)+(demo?'Запустить демо':'Начать проверку')
+ button.innerHTML=run?icon('stop',16)+'Остановить тест':end?icon('file')+'Открыть отчёт':icon('play',17)+(demo?'Запустить демо':'Начать проверку')
  button.onclick=run?cancel:end?report:chooseScope
  const remaining=clockStatus(secs)
  setText('status',run?(last?remaining:'Чтение сведений об устройстве…'):end?(transfer==='waitingTab'?'Ожидаем исходную вкладку сайта…':transfer==='manualTab'?'Откройте ссылку в исходном браузере.':transfer==='browser'?'Сводка передана во вкладку сайта.':transfer==='copied'?'Ссылка скопирована':transfer==='sent'?'Отчёт принят сервером':transfer==='retry'?'Не удалось отправить отчёт':transfer==='sending'?'Отправка отчёта…':result.reason.slice(0,125)):demo?'Демонстрация без нагрузки на оборудование':conf.online?(conf.buyer?'Заказ № ':'Объявление № ')+conf.listing:'Устройство определится при запуске')
@@ -413,6 +427,13 @@ function render(){
    setText('steps','Только сверка кадров. Без оценки и паспорта.')
  }
  metrics()
+ $('options').hidden=run
+ const planSec=probing?0:seconds+(kind==='gpu'&&dual?graphicsExtra:0)
+ const hasTimeline=studio||kind==='gpu'&&end&&$('flowChart')?.hidden===false
+ $('componentChart').hidden=hasTimeline
+ if(!hasTimeline)partChart.render({kind,seconds:planSec,samples,elapsed:secs,state,device,level,write})
+ if(!studio)panel.render({kind,samples,elapsed:secs,state,device,level,write,dual,planSec,
+    renderWidth,seconds,result,stats:end?result?.results||{}:gpuStats,probing})
  if((in3d||calibrating)&&!probing)FlowHUD.refresh()
  if(end&&series?.finish){
    button.textContent='Итоги сценария';button.onclick=scenarioSummary
@@ -941,7 +962,7 @@ function offerUpdate(m){
 }
 
 // Keep the incoming test plan untouched. No device activity during onboarding.
-const tour=$('tour'),seenKey='bb.tester.presentation.v1'
+const tour=$('tour')
 $('watch').innerHTML=icon('play',17)
 $('watch').onclick=()=>showTour(false)
 function showTour(first){
@@ -957,8 +978,6 @@ function showTour(first){
  tour.showModal()
  tour.focus({preventScroll:true})
  $('skip').onclick=()=>tour.close()
- // Closing the window mid-tour also counts as having seen the introduction.
- if(first&&!demo)try{localStorage.setItem(seenKey,'1')}catch{}
  try{dispose=window.startPresentation(tour,!!conf.lowMemory)}
  catch(error){console.warn(error);tour.close()}
 }
@@ -1161,8 +1180,6 @@ function receive(m){
    if(m.build)setText('buildVersion','v'+m.build)
    $('bootWait').hidden=true
    conf=m;locked=!!m.kind
-   let seen=false
-   try{seen=localStorage.getItem(seenKey)==='1'}catch{}
    setText('mode',demo?'Демо · без нагрузки':conf.portable?'Диагностика '+conf.build:conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')
    $('mode').className=demo?'preview':conf.online?'connected':''
    if(conf.pages&&!demo){
@@ -1173,7 +1190,7 @@ function receive(m){
      button.onclick=()=>send('returnToSite')
      $('mode').replaceWith(button)
    }
-   if(demo?location.hash==='#intro':!seen&&!m.laptopId&&!m.resumeKind)showTour(true)
+   if(demo&&location.hash==='#intro')showTour(true)
    else enter()
    break
   case 'pick':
@@ -1187,11 +1204,12 @@ function receive(m){
    if(flow99Selected)setText('model',device.model||'GPU')
    else if(m.mode<2)setText('model',(device.model||'GPU')+' · нагрузка ограничена по показаниям датчиков')
    break
-  case 'identified':if(!demo&&!probing&&state==='running')componentClock.sync(0);device=m;FlowHUD.identify(m.model);visuals(m);setText('model',m.model||profiles[kind][2]);break
+  case 'identified':if(!demo&&!probing&&state==='running')componentClock.sync(0);device=m;FlowHUD.identify(m.model);visuals(m);setText('model',m.model||profiles[kind][2]);panel.identify(device);break
   case 'phase':idx=phaseIndex(m.phase);render();break
   case 'heartbeat':if((kind==='mb'||disk())&&state==='running'&&Number.isFinite(m.sec)){componentClock.sync(m.sec)}break
   case 'sample':
    gpuStats=m.counters||{}
+   if(Number.isFinite(m.passes))panel.passes(m.passes)
    if(kind==='gpu'&&!demo&&!probing&&state==='running'&&(m.sample.phase==='stress'||m.sample.phase==='gpuRest'))
      scene?.warning?.sync(m.sample.phase==='gpuRest'?restTime(gpuStats):seconds*.3-m.sample.sec+(gpuStats.gpuRestPlanSec||0),paused)
    else if(m.sample.phase!=='gpuWarmup')scene?.warning?.clear()

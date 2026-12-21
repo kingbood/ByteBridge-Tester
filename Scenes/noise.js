@@ -126,6 +126,7 @@ function cloud(root,camera){
   vertexShader:`
    attribute vec3 target;
    uniform float clock,light,density;
+   uniform vec2 size;
    uniform vec4 box;
    varying vec3 tint; varying float alpha;
    ${fracture}
@@ -159,7 +160,8 @@ function cloud(root,camera){
     vec3 bronze=mix(vec3(.52,.265,.045),vec3(.8,.45,.12),pulse);
     tint=mix(moon,mix(ink,bronze,step(.86,fract(s*337.))),light);
     alpha=mix(.52+.28*pulse,.95,settle)+.27*(1.-smoothstep(0.,.22,age));
-    gl_PointSize=clamp((3.0+1.2*pulse+burst*1.6+4.*s*(1.-smoothstep(0.,.8,age)))*density,2.,9.);
+    float glyphScale=max(1.,box.z*size.x/(420.*density));
+    gl_PointSize=clamp((3.0+1.2*pulse+burst*1.6+4.*s*(1.-smoothstep(0.,.8,age)))*density*mix(1.,glyphScale,settle),2.,9.);
    }`,
   fragmentShader:`
    varying vec3 tint; varying float alpha;
@@ -200,10 +202,15 @@ export function noiseWarning(canvas,renderer,world,camera,model,redraw){
   const u=particles.material.uniforms
   u.clock.value=(now-start)/1000
   u.light.value=document.documentElement.classList.contains('dark')?0:1
-  const w=canvas.clientWidth,h=canvas.clientHeight
+  // The model canvas extends beyond its column. Place the 480 × 224
+  // letter field inside the unobstructed space above the countdown,
+  // preserving its aspect ratio even after a resize or DPI change.
+  const {left,top,width:w,height:h}=canvas.getBoundingClientRect()
   if(!w||!h)return
-  const width=overlay.clientWidth
-  u.box.value.set(1-width/w,0,Math.min(width*.91,h*.86)/w,Math.min(width*.91,h*.86)/h)
+  const area=overlay.getBoundingClientRect()
+  const available=Math.max(0,overlay.lastElementChild.getBoundingClientRect().top-area.top)
+  const width=Math.min(area.width*.96,available*2)
+  u.box.value.set((2*(area.left-left)+area.width)/w-1,1-(2*(area.top-top)+available)/h,width/w,width/h)
   u.density.value=canvas.width/w
   u.size.value.set(canvas.width,canvas.height)
   root.visible=u.clock.value<4

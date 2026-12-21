@@ -129,19 +129,30 @@ public sealed class GpuCoreReadings(Report report) {
             spread is >=2 and <=4&&c.Wddm==null&&c.Lhm==s.Temp&&c.Nvml<c.Lhm&&
             c.Nvml<last.CoreSources.Nvml&&s.Load is >=85 and <=100&&s.Mhz>=last.Mhz*.95&&
             !(s.Hotspot>=limits.Hotspot-16||s.MemoryC>=limits.Memory-16);
-        // In the full-queue experiment there is no intermediate grant
-        // to qualify with a second poll. Keep the high reading and let the
-        // independent supervisor reject any disagreement or lost channel.
+        // The driver interfaces do not sample simultaneously. During a
+        // measured pass one brief discrepancy may be checked with the grant
+        // revoked. No retries on a new/lost source, repeated discrepancies,
+        // an unqualified pair, a large difference or a thermal alarm.
+        Review review;
         if(limits.FullQueueActive){
             if(spread>4)SuspendSubmissions?.Invoke();
-            Observe(c.Lhm,c.Nvml,c.Wddm);
-            return s;
-        }
-        var review=edge?Review.AlignedFall:ReviewFor(s,limits,spread);
-        if(review==Review.None&&Consistent&&!limits.Resting&&spread is >4 and <10&&limits.Margin(s)>=16&&
-           s.Temp<limits.RestC-5&&s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000)
+            if(!(spread is >4 and <10 && SuspendSubmissions!=null && limits.Tracked && Consistent &&
+                 Mask==SourceMask(c) && c.BeforeRetry==null &&
+                 last is {Phase:"render",GpuCooling:false,CoreSources:{BeforeRetry:null},Dispatch:{Duty:1}} &&
+                 s.Load is >=0 and <=100 && s.Mhz is >0 and <=30000 &&
+                 limits.Margin(s)>GpuThermals.Reserve && s.Temp<limits.RestC-GpuThermals.Reserve &&
+                 s.Temp-last.Temp<12 && !(s.Hotspot-last.Hotspot>=12||s.MemoryC-last.MemoryC>=12))){
+                Observe(c.Lhm,c.Nvml,c.Wddm);
+                return s;
+            }
             review=Review.Asynchronous;
-        if(spread>4||review!=Review.None)SuspendSubmissions?.Invoke();
+        }else{
+            review=edge?Review.AlignedFall:ReviewFor(s,limits,spread);
+            if(review==Review.None&&Consistent&&!limits.Resting&&spread is >4 and <10&&limits.Margin(s)>=16&&
+               s.Temp<limits.RestC-5&&s.Load is >=0 and <=100&&s.Mhz is >0 and <=30000)
+                review=Review.Asynchronous;
+            if(spread>4||review!=Review.None)SuspendSubmissions?.Invoke();
+        }
         if(review!=Review.None){
             limits.Check(s);
             var v=report.Results;
@@ -153,12 +164,16 @@ public sealed class GpuCoreReadings(Report report) {
             var ms=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             // Wall time with submissions revoked is not proof of GPU idle.
             if(last?.Phase=="render")v["dxReviewReadSec"]=v.GetValueOrDefault("dxReviewReadSec")+ms/1000;
-            limits.Check(next);
-            if(next.CoreSources is not {} n||SourceMask(c)!=SourceMask(n)||
-               first.Mhz is not (>0 and <=30000)||first.Load is not (>=0 and <=100)||
+            if(limits.FullQueueActive)limits.CheckFullQueue(next);
+            else limits.Check(next);
+            if(next.CoreSources is not {} n||SourceMask(c)!=SourceMask(n))
+                throw new Stop("Не удалось подтвердить показания GPU · при повторном опросе изменился набор термодатчиков.",protection:true);
+            double retrySpread=Range(n);
+            v["gpuCoreSpreadC"]=Math.Max(v["gpuCoreSpreadC"],retrySpread);
+            if(first.Mhz is not (>0 and <=30000)||first.Load is not (>=0 and <=100)||
                next.Mhz is not (>0 and <=30000)||next.Load is not (>=0 and <=100)||
                first.Hotspot.HasValue&&!next.Hotspot.HasValue||first.MemoryC.HasValue&&!next.MemoryC.HasValue||
-               Range(n)>=10||ms>=500)
+               retrySpread>=10||ms>=500)
                 throw new Stop("Не удалось подтвердить показания GPU при повторном опросе.",protection:true);
             double current=Select(n)!.Value;
             // Every retry produces exactly one observation. Never discard a
@@ -167,6 +182,17 @@ public sealed class GpuCoreReadings(Report report) {
                 MemoryC=Peak(first.MemoryC,next.MemoryC),Load=Math.Min(first.Load.Value,next.Load.Value),
                 Mhz=Math.Min(first.Mhz.Value,next.Mhz.Value),
                 CoreSources=n with{PrimaryC=current,BeforeRetry=c,RetryMs=Math.Round(ms,3)}};
+            if(limits.FullQueueActive){
+                // Accept convergence only within the observed temperature
+                // band. The monitor still applies its original poll timestamp
+                // and all limits to the hottest value from either reading.
+                if(ms>150||retrySpread>2||next.Temp>first.Temp||next.Temp<first.Temp-spread||
+                   limits.Margin(combined)<=GpuThermals.Reserve)
+                    throw new Stop($"Не удалось подтвердить показания GPU · разброс температур ядра {spread:0.#} °C, при повторе {retrySpread:0.#} °C за {ms:0} мс.",protection:true);
+                Count("dxSensorAligned");
+                Observe(n.Lhm,n.Nvml,n.Wddm);
+                return combined with{GpuTelemetryGap=true};
+            }
             if(review is Review.History or Review.Band or Review.Cooling){
                 bool consistent=ms<=90&&Range(n)<=1&&next.Temp<=first.Temp&&
                     next.Mhz>=first.Mhz*.95&&!(next.Hotspot>first.Hotspot||next.MemoryC>first.MemoryC);

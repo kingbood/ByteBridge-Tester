@@ -4,14 +4,6 @@
  panel.id='nb'
  panel.hidden=true
  panel.innerHTML=`
- <div class="head"><h1>Проверка ноутбука</h1><div class="nbOptions">
- <label hidden style="display:none"><select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · ${modeTargets[i]}</option>`).join('')}</select></label>
- <label>Накопители <select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
- <label>3D <select id="nbSize" aria-label="Разрешение 3D-теста">${gpuSizeOptions()}</select></label>
- <label>Уровень <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div></div>
- <small id="nbCpuModel"></small>
- <div id="nbProbe"><span id="nbModeHint" role="status"></span>
- <button id="nbRefresh" class="secondary">Проверить датчики ещё раз</button></div>
  <dialog id="nbCpuHelp" aria-labelledby="nbCpuHeading">
  <h2 id="nbCpuHeading">Не удаётся узнать температуру процессора</h2>
  <section id="nbCpuAdvice">
@@ -39,30 +31,62 @@
  <button id="nbEditManual" class="secondary">Заполнить осмотр</button></div>
  </dialog>
  <div class="grid">
+ <section id="nbData" aria-label="Показатели ноутбука">
+ <h2 id="nbName"></h2>
+ <span id="nbPhase">Ожидание запуска</span>
+ <div id="nbSwitch" role="group" aria-label="Показатели">
+ <button id="nbSimple" aria-pressed="true">Простой</button>
+ <button id="nbAdvanced" aria-pressed="false">Расширенный</button>
+ </div>
+ <div id="nbScroll" tabindex="0">
+ <div id="nbReadings" hidden>
+ <div class="flowRow"><span>Этап</span><b id="nbStage"></b></div>
+ <div class="flowRow"><span>Время этапа</span><b id="nbElapsed"></b></div>
+ <div class="flowRow primaryStat"><span id="nbTempLabel">Температура</span><b id="nbTemp"></b></div>
+ <div id="nbSensors"></div>
+ </div>
+ <div id="nbPower"></div>
+ <div id="nbDetails" hidden><div id="nbExtra"></div>
+ <div id="nbCpuModel"></div><div id="nbGpuModel"></div>
+ <div id="nbBattery"></div></div>
+ <div class="nbOptions">
+ <label hidden style="display:none"><select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · ${modeTargets[i]}</option>`).join('')}</select></label>
+ <label>Накопители <select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
+ <label>3D <select id="nbSize" aria-label="Разрешение 3D-теста">${gpuSizeOptions()}</select></label>
+ <label>Уровень <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div>
+
+ <div id="nbProbe"><span id="nbModeHint" role="status"></span>
+ <button id="nbRefresh" class="secondary">Проверить датчики ещё раз</button></div>
+ </div>
+ <button id="nbManual" class="link">Осмотр ноутбука ${icon('right',16)}</button>
+ </section>
  <section class="scene">
- <div class="scenehead"><div><div class="eyebrow">Ноутбук / Комплексная проверка</div><h2 id="nbName"></h2></div>
+ <div class="scenehead"><div></div>
  <div class="scene-tools"><button class="icon" id="nbReset" title="Исходный ракурс">${icon('reset',17)}</button><button class="icon" id="nbZoom" title="Приблизить или отдалить">${icon('zoom',17)}</button></div></div>
  <canvas hidden id="nbLive" width="0" height="0" role="img" aria-label="Проверенный кадр DirectX 11"></canvas>
  <canvas id="nbSky" aria-hidden="true"></canvas><canvas id="nbView" aria-label="Вращайте ноутбук мышью, приближайте колесом"></canvas>
- <div class="scenebottom"><span id="nbPhase">Ожидание запуска</span><span class="orbit">↔ Вращайте мышью</span><span id="nbTime"></span></div></section>
+ <div class="scenebottom" hidden></div></section>
  <section class="control card"><div class="line"><h2 id="nbTitle">Этапы проверки</h2><strong id="nbPercent">0%</strong></div>
  <div class="track" role="progressbar" aria-label="Проверка ноутбука" aria-valuenow="0"><div id="nbBar"></div></div>
+ <div id="nbProcess" tabindex="0">
  <div id="nbSteps"></div><div id="nbStatus" role="status"></div><div id="nbPick"></div>
  <small id="nbKept" hidden></small>
+ </div>
  <button class="primary" id="nbStart">${icon('play',16)}Начать проверку</button>
  <button class="secondary" id="nbSurvey" disabled>Проверить без нагрузки</button>
- <small id="nbSurveyNote">Сведения о ноутбуке и ваши ответы. Можно сохранить отчёт на компьютере. Из объявления доступен базовый паспорт без оценки.</small>
+ <small id="nbSurveyNote">Только сведения и осмотр. Паспорт без оценки.</small>
  <button class="secondary" id="nbRestartStage" hidden></button>
  <button class="secondary" id="nbResetCycle" hidden>Начать весь тест ноутбука заново</button>
  <p id="nbMatch" hidden role="status"></p>
- <button class="primary" hidden id="nbStop">${icon('stop',16)}Остановить</button>
+ <button class="primary" hidden id="nbStop">${icon('stop',16)}Остановить тест</button>
  <button class="secondary" hidden id="nbRetry">Повторить сохранение</button>
  <button class="secondary" hidden id="nbSave">Сохранить JSON</button>
  </section></div>
- <section class="monitor"><div class="line"><h2>Показатели</h2><span id="nbPower"></span></div>
- <div class="nbReadings"><div class="card">Текущий этап<strong id="nbStage">—</strong></div>
- <div class="card">Температура<strong id="nbTemp">—</strong></div>
- <div class="card">Время этапа<strong id="nbElapsed">—</strong></div></div></section>
+ <section id="nbPlan" aria-label="План проверки">
+ <div><strong>План проверки</strong><span id="nbTime"></span></div>
+ <div id="nbTrack"></div></section>
+ <section id="nbChart" hidden></section>
+ <div class="monitor" hidden></div>
  <section id="nbSurveyResult" class="card" hidden>
  <h2 tabindex="-1" id="nbSurveyTitle">Проверка без нагрузки</h2>
  <p id="nbSurveyHelp"></p>
@@ -85,6 +109,7 @@
  <label><input id="nbConsent" type="checkbox"> Питание от сети подключено, осмотр выполнен. Согласен на нагрузку и передачу отчёта в открытый черновик, если проверка запущена с сайта.</label>
  <label id="nbHistoryOption" hidden><input type="checkbox" checked id="nbArchive"> Сохранить паспорт в «Мои тесты» на ByteBridge. Откроется браузер. Паспорт и отпечаток ноутбука сохранятся в этом браузере для создания объявления в течение 7 дней. UUID и серийные номера останутся на компьютере.</label>
  <p id="nbPrivacy" hidden>Для объявления отпечаток сохранится автоматически после полной проверки. UUID и серийные номера остаются на компьютере.</p>
+ <button id="nbReturn" type="button" class="secondary">К этапам проверки</button>
  </fieldset>`
  document.querySelector('main .foot').before(panel)
  tab.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="16" height="12" rx="1"/><path d="M4 16l-2 3h20l-2-3"/></svg>Ноутбук'
@@ -92,9 +117,92 @@
  const fields={charger:'Зарядка',screen:'Экран',keyboard:'Клавиши',touchpad:'Тачпад',camera:'Камера',mic:'Микрофон',speakers:'Динамики',ports:'Разъёмы',wifi:'Wi-Fi',bluetooth:'Bluetooth',hinges:'Петли'}
  for(const [k,v] of Object.entries(fields))$('nbChecks').insertAdjacentHTML('beforeend',`<label><span>${v}</span><select id="nb-${k}" aria-label="${v}"><option value="unknown">Не проверено</option><option value="ok">Работает</option><option value="issue">Есть проблема</option></select></label>`)
  const status=t=>setText('nbStatus',t)
+ $('nbManual').onclick=()=>$('nb-charger').focus()
+ $('nbReturn').onclick=()=>{$('nbStart').focus({preventScroll:true});window.scrollTo(0,0)}
+ let chart,recording,stageSamples=[],latest,details=false
+ const controls=value=>{
+  details=value
+  $('nbSimple').setAttribute('aria-pressed',String(!value))
+  $('nbAdvanced').setAttribute('aria-pressed',String(value))
+  $('nbDetails').hidden=!value
+  $('nbScroll').scrollTop=0
+  if(latest)readings(latest)
+ }
+ $('nbSimple').onclick=()=>controls(false)
+ $('nbAdvanced').onclick=()=>controls(true)
+ // Reuse the measurements sent by the active notebook worker. Sensor
+ // capabilities reset at each component boundary, not on a missing value.
+ const rows=new Map()
+ function readings(m){
+  latest=m
+  const s=m.sample,v=m.counters||{},kind=sequence[i],gpu=kind==='gpu',mem=kind==='ram'
+  const unit=(n,u='',fraction=0)=>Number.isFinite(n)?n.toLocaleString('ru-RU',{maximumFractionDigits:fraction})+u:null
+  function row(label,value,extra=false,primary=false){
+   let r=rows.get(label)
+   if(!r){
+    const node=document.createElement('div'),key=document.createElement('span'),number=document.createElement('b')
+    node.className='flowRow'+(primary?' primaryStat':'')
+    key.textContent=label;node.append(key,number)
+    $(extra?'nbExtra':'nbSensors').append(node)
+    rows.set(label,r={node,number,seen:false})
+   }
+   if(value!=null)r.seen=true
+   r.node.hidden=!r.seen&&!details
+   const text=value??'Нет данных'
+   if(r.number.textContent!==text)r.number.textContent=text
+  }
+  const temp=unit(s.temp,' °C',1)
+  $('nbTemp').parentElement.classList.toggle('nbLost',!temp&&['gpu','cpu'].includes(kind))
+  $('nbTemp').parentElement.hidden=!temp&&!details&&!['gpu','cpu','ram'].includes(kind)
+  setText('nbTemp',temp??'Нет данных')
+  setText('nbTempLabel',gpu?'Температура GPU':mem||kind==='cpu'?'Температура CPU':'Температура')
+  row(gpu?'Загрузка GPU':'Загрузка',unit(s.load,'%'),false,true)
+  if(gpu||mem)row(mem?'Температура ОЗУ':'Температура VRAM',unit(s.memoryC,' °C'))
+  if(gpu){
+   row('Hotspot',unit(s.hotspot,' °C'))
+   row('FPS',s.phase==='render'?unit(v.sceneFps??m.sceneFps,'',1):null)
+   row('Видеопамять',Number.isFinite(v.gpuUsedMiB)?unit(v.gpuUsedMiB)+(Number.isFinite(v.gpuTotalMiB)?' / '+unit(v.gpuTotalMiB):'')+' МиБ':null)
+   row('Вентилятор',unit(v.fan0Pct,'%')??unit(s.rpm,' об/мин'))
+   row('Сверка',s.phase==='render'?unit(s.rate,' пар/с',1):null,true)
+   row('Проверено пар',s.phase==='render'?unit(v.dxFrames):null,true)
+   row('Ошибки кадров',s.phase==='render'&&(v.dxFrames>0||v.dxErrors>0)?unit(v.dxErrors):null,true)
+   row('Ошибки VRAM',unit(v.vramErrors),true)
+   row('Порог GPU',unit(v.stopC,' °C'),true)
+  }
+  if(kind==='ssd'||kind==='hdd'||mem)row(mem?'Скорость ОЗУ':'Чтение',unit(s.rate,' МиБ/с',1))
+  if(gpu||mem||kind==='cpu'){
+   row('Частота ядра',unit(s.mhz,' МГц'))
+   row('Потребление',unit(s.watts,' Вт'))
+   row('Частота памяти',unit(s.memoryMhz,' МГц'),true)
+   row('Обороты',unit(s.rpm,' об/мин'),true)
+  }
+ }
+ function plot(elapsed,state='running'){
+  if(!recording)return
+  chart.render({kind:recording.kind,seconds:recording.seconds,samples:stageSamples,elapsed,state,
+   level:+$('nbLevel').value,write:false,device:{}})
+ }
+ function resetStage(plan=null,at=0){
+  latest=recording=null;stageSamples=[]
+  chart?.reset()
+  rows.clear();$('nbSensors').replaceChildren();$('nbExtra').replaceChildren()
+  $('nbReadings').hidden=!plan
+  $('nbTemp').parentElement.classList.remove('nbLost')
+  $('nbTemp').parentElement.hidden=true
+  $('nbScroll').scrollTop=0
+  const graph=plan&&plan.kind!=='gpu'&&plan.seconds>0
+  $('nbChart').hidden=!graph
+  $('nbPlan').hidden=!!graph||plan?.kind==='gpu'
+  if(graph){
+   chart??=window.componentChart($('nbChart'))
+   recording=plan
+   plot(at)
+  }
+ }
  let graphicsName=''
  const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
  const progress=n=>{
+  panel.classList.toggle('nbPending',n===0&&!running&&!continuingCycle())
   setText('nbPercent',n+'%');$('nbBar').style.width=n+'%'
   $('nbBar').parentElement.setAttribute('aria-valuenow',n)
  }
@@ -120,7 +228,16 @@
    const row=document.createElement('div'),n=secondsFor(k)/60
    min+=n;row.className='step';row.innerHTML=`<span>${j+1}</span>${names[k]}<small>${n} мин</small>`;return row
   }))
-  setText('nbTime',min+' мин + до 1 мин прогрева 3D');progress(0);setText('nbTitle','Этапы проверки')
+  FlowHUD.reset($('nbLive'));resetStage()
+  $('nbTrack').replaceChildren(...sequence.map(k=>{
+   const stage=document.createElement('div')
+   const text=({mb:'Плата',ram:'ОЗУ',cpu:'CPU',gpu:'GPU'})[k]||names[k]
+   stage.textContent=text
+   stage.title=names[k]+' · '+lengthText(secondsFor(k))
+   stage.style.flexGrow=secondsFor(k)
+   return stage
+  }))
+  setText('nbTime',lengthText(min*60)+' + до 1 мин прогрева 3D');progress(0);setText('nbTitle','Этапы проверки')
   setText('nbPhase','Ожидание запуска')
   for(const key of ['nbStage','nbTemp','nbElapsed'])setText(key,'—')
  }
@@ -144,6 +261,7 @@
   setText('nbKept','Готово этапов — '+resumeIndex+' из '+sequence.length+'. '+detail+' Срок сохранения — сутки с начала теста.')
   for(let n=0;n<resumeIndex;n++)$('nbSteps').children[n].className='step ok'
   if(sequence[resumeIndex]){
+   $('nbReadings').hidden=false
    setText('nbStage',names[sequence[resumeIndex]])
    setText('nbElapsed',clock(at))
   }
@@ -200,6 +318,7 @@
   scanning=false
   $('nbRefresh').textContent='Проверить датчики ещё раз'
   graphicsName=m.name||''
+  setText('nbGpuModel',graphicsName)
   const errors=m.blocks||[]
   const groups=new Map()
   for(const [index,opt] of Array.from($('nbMode').options).entries()){
@@ -228,7 +347,7 @@
   setText('nbModeHint',m.reason||cpu+[m.name+' · '+summary,...details].join(' '))
   if(!running){
    lock(false)
-   status(ready?'Заполните осмотр под показателями.':'Нажмите «Начать проверку», чтобы узнать причину и выбрать, что делать дальше.')
+   status(ready?'Заполните осмотр ноутбука.':'Нажмите «Начать проверку», чтобы узнать причину и выбрать, что делать дальше.')
   }
  }
  $('nbDisk').onchange=()=>{$('nbDisk').dataset.chosen='1';plan()}
@@ -246,12 +365,14 @@
  }
  function lock(value){
   if(!value){hideFrame();FlowHUD.end($('nbLive'))}
-  running=value;panel.classList.toggle("testing",value)
+  else panel.classList.remove('nbPending')
+  running=value;panel.classList.toggle('nbRunning',value)
   $('nbSurvey').disabled=value||comparing||scanning
   $('nbSurvey').hidden=$('nbSurveyNote').hidden=value||comparing
   $('nbPair').disabled=cpuMissing||value||!!pairIssue
   $('nbMode').disabled=value||!ready
   $('nbStart').disabled=value||comparing||scanning
+  $('nbManual').hidden=value||comparing
   $('nbRefresh').hidden=value
   $('nbSize').disabled=$('nbLevel').disabled=$('nbDisk').disabled=$('nbSetup').disabled=value
   $('nbSetup').hidden=$('nbStart').hidden=value
@@ -279,6 +400,8 @@
  tab.onclick=()=>{
   if(!local()||running||!panel.hidden)return
   highlight(true);window.scrollTo(0,0);scene?.update(true,false);ready=false;zoom=false
+  controls(false)
+  for(const key of ['nbCpuModel','nbGpuModel','nbPower','nbBattery'])setText(key,'')
 
   cpuMissing=false;setText('nbName','Определяем модель…');$('nbStart').disabled=true
   $('nbSurveyResult').hidden=true
@@ -290,7 +413,6 @@
   if(conf.laptopCheck){
    panel.classList.add('identityOnly')
    setText('nbTitle','Сверка с паспортом')
-   panel.querySelector('h1').textContent='Проверка ноутбука'
    $('nbMatch').hidden=false
    if(!requested){
     requested=comparing=true
@@ -501,7 +623,7 @@
      b.textContent=name;b.className='secondary'
      b.onclick=()=>{$('nbPick').replaceChildren();send('choose',{index})}
      $('nbPick').append(b)
-    });break
+    });$('nbPick').firstElementChild?.focus();break
    case 'laptopInfo':{
     const a=m.info,p=Laptop3D.identify(a)
     $('nbHistoryOption').hidden=!conf.history||!!conf.laptopId
@@ -511,6 +633,7 @@
     setText('nbName',[a.maker,a.family||a.model].join(' '))
     try{render??=Laptop3D.viewer($('nbView'));render(p)}
     catch{status('3D недоступно. Диагностика работает отдельно.')}
+    setText('nbBattery',a.batteries.map(b=>display(b.full)+' / '+display(b.design)+' мВт·ч').join(' · '))
     setText('nbPower',(a.online?'От сети':'Подключите зарядку')+' · '+(a.batteries.map(b=>'Ёмкость '+Math.round(b.full/b.design*100)+'%').join(', ')||'Нет данных батареи'))
     if(m.cycle&&!continuingCycle()){
      const c=m.cycle
@@ -541,16 +664,21 @@
     status('');$('nbPick').replaceChildren()
     hideFrame()
     stopClocks();i=m.index;warmup=warmupSeconds(m.counters?.profileWarmup??m.dxWarmupSec);preparing=false
+    resetStage(m.plan,m.at||0)
     if(m.plan?.kind==='gpu')FlowHUD.begin($('nbLive'),m.plan.seconds,Math.max(0,secondsFor('gpu')-m.plan.seconds))
     else FlowHUD.reset($('nbLive'))
-    $('nbSteps').children[i].classList.add('live')
+    for(const [index,row] of Array.from($('nbSteps').children).entries())
+     row.className='step'+(index<i?' ok':index===i?' live':'')
+    $('nbProcess').scrollTop=0
     setText('nbPhase','Измерение показателей');setText('nbStage',names[sequence[i]])
     setText('nbElapsed','0:00');setText('nbTemp','—')
     stageClock.start(m.at||0);break
    case 'laptopPick':
     stageClock.stop();status('Выберите устройство');$('nbPick').replaceChildren()
-    m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();stageClock.start();send('choose',{index})};$('nbPick').append(b)});break
-   case 'laptopTick':if(running)stageClock.sync(m.sec);break
+    m.names.forEach((n,index)=>{const b=document.createElement('button');b.textContent=n;b.className='secondary';b.onclick=()=>{$('nbPick').replaceChildren();stageClock.start();send('choose',{index})};$('nbPick').append(b)});$('nbPick').firstElementChild?.focus();break
+   case 'laptopTick':
+    if(running){stageClock.sync(m.sec);plot(m.sec)}
+    break
    case 'laptopSample':
     if(running&&graphicsStart&&(m.sample.phase==='stress'||m.sample.phase==='gpuRest'))
      render?.warning?.sync(m.sample.phase==='gpuRest'?restTime(m.counters):graphicsStart-m.sample.sec+(m.counters?.gpuRestPlanSec||0),matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -570,13 +698,21 @@
      FlowHUD.sample($('nbLive'),{...m.sample,sec},m.counters||{sceneFps:m.sceneFps},+$('nbSize').value,graphicsName)
      FlowHUD.refresh()
     }
-    if(running)stageClock.sync(sec)
-    setText('nbTemp',m.sample.temp==null?'—':m.sample.temp+' °C');break
+    if(running){
+     stageClock.sync(sec)
+     readings(m)
+     if(recording){
+      stageSamples.push(m.sample)
+      plot(sec)
+     }
+    }
+    break
    case 'laptopStage':
     FlowHUD.end($('nbLive'))
     hideFrame()
     stageClock.stop()
     if(Number.isFinite(m.stage.elapsed))setText('nbElapsed',clock(m.stage.elapsed))
+    plot(m.stage.elapsed??stageSamples.at(-1)?.sec??0,'done')
     $('nbSteps').children[i].title=m.stage.model;break
    case 'laptopHistory':
     if(running)break
@@ -585,6 +721,7 @@
     break
    case 'laptopPause':
     i=m.index??i;restSeconds=m.seconds||120
+    $('nbReadings').hidden=true;$('nbExtra').replaceChildren();latest=null
     $('nbSteps').children[i].className='step ok';progress(Math.floor((i+1)*100/sequence.length))
     setText('nbPhase','Охлаждение');stageClock.stop();restClock.start();break
    case 'problem':if(scanning){modes(m);break}if(!running&&!comparing&&ready)return false
@@ -599,6 +736,7 @@
     if(success){progress(100);$('nbSteps').lastChild.className='step ok'}
     setText('nbTitle',success?'Проверка завершена':'Проверка прервана')
     setText('nbPhase',success?'Готово':'Остановлено')
+    plot(stageSamples.at(-1)?.sec??0,'done')
     unlock();if(!success&&!continuingCycle())progress(0);$('nbSave').hidden=!m.canSave;status(m.reason||(success?'Готово. Сохраните JSON.':'Проверка не завершена.'))
     if(!success&&m.reason&&!/отменена|вручную/i.test(m.reason))showHelp(m.reason)
     break

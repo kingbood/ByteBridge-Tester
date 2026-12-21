@@ -1,0 +1,45 @@
+.componentChart{
+ display:flex;align-items:center;gap:2.4em;font-size:.96em;
+ margin:2.4vh var(--pad) 0;padding-right:.5em;height:calc(var(--chart) - 2vh);
+ font-variant-numeric:tabular-nums
+}
+.ccLegend{display:grid;gap:.95em;font-weight:650;min-width:12.8em}
+.ccLegend div{display:flex;align-items:center;gap:.61em;white-space:nowrap}
+.ccLegend div:before{content:'';width:.65em;height:.65em;border-radius:50%;background:currentColor}
+.ccLegend span{color:var(--ink)}
+.ccLegend b{margin-left:auto;text-align:right;font-size:1.22em;font-weight:800}
+.ccWarm{color:var(--amber)}
+.ccCool{color:var(--cyan)}
+.ccPlot{
+ position:relative;flex:1;align-self:stretch;margin:1px 2px 1.85em 2em;
+ color:var(--muted);font-size:.94em;line-height:1;cursor:crosshair
+}
+.ccPlot svg{width:100%;height:100%;overflow:visible}
+.ccPlot path{fill:none;stroke:currentColor;vector-effect:non-scaling-stroke;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ccPlot .ccGrid{stroke-width:1;opacity:.25}
+.ccPlot .ccStages{stroke-width:1;stroke-dasharray:3 4;opacity:.65}
+.ccAxis{position:absolute;top:calc(100% + .95em);width:100%}
+.ccAxis span{position:absolute;transform:translateX(-50%)}
+.ccAxis span:first-child{transform:none}
+.ccAxis span:last-child{transform:translateX(-100%)}
+.ccRate .ccPlot{margin-right:4.7em}
+.ccRate .ccLeft{color:var(--amber)}
+.ccRate .ccRight{left:calc(100% + .55em);right:auto;align-items:start;white-space:nowrap;color:var(--cyan)}
+.ccNow,.ccCursor{position:absolute;inset:0 auto 0 0;width:1px;background:var(--ink);opacity:.72;pointer-events:none}
+.ccNow:before{content:'';position:absolute;inset:-.2em auto auto -.2em;width:.47em;height:.47em;background:var(--ink);border-radius:50%}
+.ccCursor{background:var(--cyan)}
+.ccHint{position:absolute;bottom:calc(100% + 8px);padding:.68em .88em;border-radius:9px;color:var(--ink);background:var(--paper);box-shadow:0 2px 18px #0003;white-space:pre;line-height:1.5;font-weight:690;pointer-events:none;z-index:5}
+.ccBoard{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;gap:1em;color:var(--muted)}
+.ccBoard b{display:block;color:var(--ink);font-size:1.2em;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+@media(max-width:980px){
+ .componentChart{gap:1.1em}
+ .ccLegend{font-size:.92em;min-width:12em}
+ .ccLegend b{font-size:1.12em}
+}
+@media(max-width:730px){
+ .componentChart{display:grid;grid-template-rows:auto 1fr;gap:10px;height:max(100px,var(--chart))}
+ .ccLegend{display:flex;justify-content:space-between;font-size:11px}
+ .ccLegend div{gap:.4em}
+ .ccPlot{margin-left:2.3em}
+ .ccBoard{grid-column:1;grid-row:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));font-size:11px}
+}

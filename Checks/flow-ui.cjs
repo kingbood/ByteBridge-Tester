@@ -95,7 +95,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
      assert(chart.x>=box.x+box.width||chart.x+chart.width<=box.x||chart.y>=box.y+box.height||chart.y+chart.height<=box.y,'chart overlaps '+id+' at '+width)
     }
     for(const theme of ['night','day']){
-     if(fixture)await p.evaluate(()=>{document.getElementById('flowBrand').textContent='ByteBridge / Flow · демо'})
+     assert.equal(await p.locator('#flowBrand').count(),0)
      if(fixture)await p.waitForTimeout(280)
      if(fixture)await p.screenshot({path:'../flow-'+theme+'-'+width+'-'+nb+'.png'})
      await p.click('#flowTheme')

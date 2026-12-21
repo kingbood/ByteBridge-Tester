@@ -2,6 +2,7 @@ using ByteBridge;
 static class DualTests {
     public static void Run(){
         GpuRestTests.Run();
+        GpuAgreementTests.Run();
         void Require(bool ok){if(!ok)throw new Exception("Dual graphics evidence");}
         foreach(int duration in new[]{1200,1800,2700,5400})
         foreach(int width in Plan.SelectableRenderWidths){

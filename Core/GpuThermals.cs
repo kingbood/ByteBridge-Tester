@@ -35,9 +35,19 @@ public sealed partial class GpuThermals {
             throw new Stop($"Достигнут температурный предел полной подачи GPU · {sample.Temp:0.#} °C при пороге {RestC} °C. Нагрузка снята.",protection:true);
         if(sample.Hotspot>=Hotspot-Reserve||sample.MemoryC>=Memory-Reserve)
             throw new Stop("Достигнут температурный предел полной подачи Hotspot или VRAM. Нагрузка снята.",protection:true);
-        if(CoreReadings is not {Channels:>0,Spread:<=4}||Tracked&&!CoreReadings.Consistent||
-           sample.Mhz is not (>0 and <=30000)||sample.Load is not (>=0 and <=100))
-            throw new Stop("Не удалось подтвердить показания GPU при полной подаче.",protection:true);
+        CheckReadings(sample);
+        if(Tracked&&!CoreReadings!.Consistent)throw LostAgreement();
+    }
+    static Stop LostAgreement()=>new("Не удалось подтвердить показания GPU · потеряно согласование каналов температуры ядра.",protection:true);
+    void CheckReadings(Sample sample){
+        if(CoreReadings is not {Channels:>0})
+            throw new Stop("Нет показаний температуры ядра GPU. Нагрузка снята.",protection:true);
+        if(CoreReadings.Spread>4)
+            throw new Stop($"Источники температуры ядра GPU расходятся на {CoreReadings.Spread:0.#} °C. Нагрузка снята.",protection:true);
+        if(sample.Mhz is not (>0 and <=30000))
+            throw new Stop("Нет достоверной частоты ядра GPU. Нагрузка снята.",protection:true);
+        if(sample.Load is not (>=0 and <=100))
+            throw new Stop("Нет показаний загрузки GPU. Нагрузка снята.",protection:true);
     }
     public void BeginSustained(){
         if(!ShortFlight||Resting)throw new InvalidOperationException();
@@ -242,8 +252,7 @@ public sealed partial class GpuThermals {
         if(fixedSession&&s.Phase=="render"){
             FullQueueActive=true;
             CheckFullQueue(s);
-            if(previouslyTracked&&!Tracked)
-                throw new Stop("Не удалось подтвердить показания GPU при полной подаче.",protection:true);
+            if(previouslyTracked&&!Tracked)throw LostAgreement();
             return;
         }
         if(Reconciling){
@@ -348,9 +357,7 @@ public sealed partial class GpuThermals {
         Verify("VRAM",s.MemoryC,Memory);
         Guard.Check(s,Core,idle);
         if(MonitoredCycle){
-            if(CoreReadings is not {Channels:>0,Spread:<=4}||
-               s.Load is not (>=0 and <=100)||s.Mhz is not (>0 and <=30000))
-                throw new Stop("Не удалось подтвердить показания GPU при полной подаче.",protection:true);
+            CheckReadings(s);
             if(s.Hotspot>=Hotspot-Reserve||s.MemoryC>=Memory-Reserve)
                 throw new Stop("Достигнут температурный предел полной подачи Hotspot или VRAM. Нагрузка снята.",protection:true);
         }

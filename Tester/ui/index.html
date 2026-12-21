@@ -5,9 +5,9 @@
 <script src="theme.js"></script>
 <title>ByteBridge Hardware Tester</title>
 <link rel="icon" href="favicon.svg"><link rel="stylesheet" href="style.css">
-<script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="recovery.js"></script><link rel="stylesheet" href="inspector.css"><script defer src="inspector.js"></script><link rel="stylesheet" href="builder.css"><script defer src="builder.js"></script><script defer src="laptops.js"></script><script defer src="flow-timeline.js"></script><script defer src="flow.js"></script><script defer src="app.js"></script><script defer src="laptop-ui.js"></script><link rel="stylesheet" href="laptop.css">
-<link rel="stylesheet" href="flow.css"><link rel="stylesheet" href="studio.css"></head>
-<body>
+<script defer src="hardware.js"></script><script defer src="particles.js"></script><script defer src="recovery.js"></script><link rel="stylesheet" href="inspector.css"><script defer src="inspector.js"></script><link rel="stylesheet" href="builder.css"><script defer src="builder.js"></script><script defer src="laptops.js"></script><script defer src="flow-timeline.js"></script><script defer src="flow.js"></script><script defer src="component-chart.js"></script><script defer src="component-panel.js"></script><script defer src="app.js"></script><script defer src="laptop-ui.js"></script><link rel="stylesheet" href="laptop.css">
+<link rel="stylesheet" href="flow.css"><link rel="stylesheet" href="studio.css"><link rel="stylesheet" href="component-chart.css"></head>
+<body class="studio">
 <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
  <defs><filter id="bb-paper-ink" colorInterpolationFilters="sRGB" x="0%" y="0%" width="100%" height="100%">
             <feColorMatrix values="0 -.27 -.16 0 .47   1 0 -1 0 0   0 0 0 0 0   0 0 0 1 0" />
@@ -43,8 +43,19 @@
 <div id="saveWarning" role="alert" hidden>Не удалось сохранить прогресс. Проверьте свободное место перед закрытием тестера.</div>
 <main>
 <nav id="tabs" aria-label="Комплектующие"></nav>
-<section class="head"><h1 id="heading">Проверка видеокарты</h1><button id="notebook" hidden>Ноутбук целиком</button><div id="options"></div></section>
+<section class="head"><h1 id="heading">Проверка видеокарты</h1><button id="notebook" hidden>Ноутбук целиком</button></section>
 <div class="grid">
+<section id="partPanel" aria-label="Показатели комплектующего">
+ <h2 id="partTitle"></h2>
+ <div id="partMode"></div>
+ <div id="partState" role="status"></div>
+ <div id="partSwitch" role="group" aria-label="Показатели">
+  <button id="partSimple" aria-pressed="true">Простой</button>
+  <button id="partAdvanced" aria-pressed="false">Расширенный</button>
+ </div>
+ <div id="partScroll" tabindex="0"><div id="partRows"></div><div id="partExtra" hidden></div></div>
+ <div class="historyLinks"><button id="history" class="link" hidden>Графики</button><button id="more" class="link">Подробнее</button></div>
+</section>
 <section class="scene">
  <div class="scenehead"><div><div class="eyebrow" id="chipLabel"></div><h2 id="model"></h2></div><div class="scene-tools"><button id="reset" class="icon" title="Исходный ракурс" aria-label="Исходный ракурс"></button><button id="zoom" class="icon" title="Приблизить или отдалить" aria-label="Приблизить или отдалить"></button><button id="motion" class="icon" aria-label="Приостановить анимацию"></button></div></div>
  <div id="modelWait" hidden class="bbWaiting" role="status" aria-label="Загрузка"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 74" fill="currentColor">
@@ -73,23 +84,26 @@
 <section class="control card">
  <div class="line"><h2 id="stepTitle">Этапы проверки</h2><strong id="percent">0%</strong></div>
  <div class="track" role="progressbar" aria-label="Проверка" aria-valuemin="0" aria-valuemax="100"><div id="bar"></div></div>
+ <div id="options"></div>
  <div id="steps"></div>
+ <small id="resumeInfo" hidden></small>
  <div id="status" role="status"></div>
  <button class="primary" id="action" disabled>Подготовка…</button>
 </section>
 </div>
-<section class="monitor"><div class="line"><h2>Показатели</h2><div class="historyLinks"><button id="history" class="link" hidden>Графики</button><button id="more" class="link">Подробнее</button></div></div>
+<section id="componentChart" class="componentChart" hidden></section>
+<section class="monitor"><div class="line"><h2>Показатели</h2></div>
  <div class="metrics" id="metrics"></div>
 </section>
 <div class="foot">
- <small id="resumeInfo" hidden></small>
+
  <div id="safety"></div>
  <div class="utilities">
   <button class="link" id="dxDiagnostic" hidden>Совместимость DirectX 11</button>
   <button class="link" id="memoryDiagnostic" hidden>Диагностика памяти Windows</button>
   <button class="link" id="logs" hidden>Журналы</button>
   <button class="link" id="manual" hidden>Инструкция</button>
-  <span id="buildVersion">v1.6.33</span>
+  <span id="buildVersion">v1.6.44</span>
  </div>
 </div>
 </main>

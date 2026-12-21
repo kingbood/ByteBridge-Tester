@@ -8,7 +8,7 @@ body.studio{
 }
 html:not(.dark) body.studio{--cyan:#1069a0;--amber:#bc5100;--ink:#162634;--muted:#4b6170;--line:#25395433;--bg:#fff;background:radial-gradient(ellipse at 50% 46%,#d1e8f4,white 59%)}
 body.studio header,.studio #tabs{padding-inline:var(--pad);background:color-mix(in srgb,var(--bg) 72%,transparent);border-bottom:1px solid var(--line);height:var(--head)}
-.studio header .brand b{font-size:clamp(23px,2vw,54px);letter-spacing:-.05em}
+@media(min-width:911px){.studio header .brand b,.studio #dialogTitle .brand b{font-size:clamp(23px,2vw,40px);letter-spacing:-.05em}}
 .studio header .brand img{height:clamp(30px,2.65vw,65px)}
 .studio header .brand .software{--mark:clamp(27px,2.3vw,63px);color:var(--ink)}
 .studio #tabs{height:var(--tabs);gap:8px}
@@ -21,9 +21,9 @@ body.studio header,.studio #tabs{padding-inline:var(--pad);background:color-mix(
 .studio .tools{gap:.82em}
 .studio #mode{color:var(--ink);font-size:.97em}
 .studio #mode:before{background:var(--cyan)}
-.studio #watch{display:none}
+.studio.running #watch{display:none}
 .studio main{width:100%;margin:0;padding:0}
-.studio :is(.head,.monitor,.foot,.scenebottom,#gpuHud,.scenehead>div:first-child,.step small){display:none}
+.studio :is(.head,.monitor,.scenebottom,#gpuHud,.scenehead>div:first-child,.step small){display:none}
 .studio .grid{grid-template-rows:minmax(0,1fr);min-height:320px;height:calc(100vh - var(--head) - var(--tabs) - var(--chart) - 3.2vh);position:relative;grid-template-columns:var(--side) minmax(0,1fr) var(--side);gap:0;padding:3.4vh var(--pad) 2.45vh}
 .studio .control,.studio .scene{border:none;background:none;box-shadow:none;padding:0;min-height:0;border-radius:0;overflow:visible;position:relative}
 .studio .control{z-index:2;display:flex;flex-direction:column}
@@ -32,14 +32,14 @@ body.studio .grid>.scene:has(#picture){z-index:1;background:none;min-height:0}
 .studio.dxScene .scene-tools{display:flex!important}
 .studio .scene>#dxLive{visibility:hidden}
 .studio #builder:disabled,.studio #systemInfo:disabled{opacity:.82}
-.studio .grid>#flowData{
+.studio .grid>:is(#flowData,#partPanel){
  position:relative;left:auto;z-index:2;min-height:0;overflow:auto;overflow-wrap:anywhere;line-height:1.45;
  font-size:clamp(12px,min(1.05vw,1.76vh),24px);font-variant-numeric:tabular-nums;
  --tone:#1464a4;--heat:#ac4700
 }
-.dark .studio .grid>#flowData{--tone:#88c8ff;--heat:#ffaf60}
-.studio .grid #flowModel{margin:.32em 0;font:400 1.65em/1.2 var(--display);letter-spacing:0;text-transform:uppercase}
-.studio .grid :is(#flowData,#flowScroll){overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
+.dark .studio .grid>:is(#flowData,#partPanel){--tone:#88c8ff;--heat:#ffaf60}
+.studio .grid :is(#flowModel,#partTitle){margin:.32em 0;font:400 1.65em/1.2 var(--display);letter-spacing:0;text-transform:uppercase}
+.studio .grid :is(#flowData,#flowScroll,#partPanel,#partScroll){overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
 .studio .grid .historyLinks{display:flex;justify-content:space-between;margin-top:.3em;padding-right:.7em}
 .studio .grid .historyLinks button{font-size:.94em;padding:.35em 0;color:var(--tone)}
 .studio .grid #steps{overflow:auto;scrollbar-width:thin}
@@ -49,7 +49,7 @@ body.studio .grid>.scene:has(#picture){z-index:1;background:none;min-height:0}
 .studio .scene-tools button:hover,.studio #action:hover{background:var(--soft)}
 
 .studio #picture{inset:-4% -4.5% 1%;mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent),linear-gradient(to bottom,transparent,#000 6%,#000 91%,transparent);mask-composite:intersect}
-.studio .scene:before{content:'';position:absolute;inset:2% 1% 4%;background:radial-gradient(ellipse at center,#78cfff40,transparent 58%);transform:rotate(-15deg)}
+.studio .scene:before{pointer-events:none;content:'';position:absolute;inset:2% 1% 4%;background:radial-gradient(ellipse at center,#78cfff40,transparent 58%);transform:rotate(-15deg)}
 .studio .scenehead{position:absolute;inset:auto 0 0;padding:0;background:none;justify-content:center}
 .studio .scene-tools{gap:1em}
 .studio .scene-tools button{width:2.58em;height:2.58em;background:color-mix(in srgb,var(--bg) 72%,transparent);border:1px solid color-mix(in srgb,var(--ink) 54%,transparent);color:var(--ink);font-size:1em}
@@ -69,7 +69,7 @@ body.studio .grid>.scene:has(#picture){z-index:1;background:none;min-height:0}
 .studio #status{font-size:1.02em;color:var(--ink);margin:1.12em 0;min-height:1.4em;display:flex;align-items:center;gap:.66em}
 .studio #status:before{content:'';width:1em;height:1em;border-radius:50%;border:1.5px solid var(--muted);background:linear-gradient(var(--muted),var(--muted)) 50% 26% / 1px 28% no-repeat,linear-gradient(32deg,transparent 39%,var(--muted) 40% 54%,transparent 55%) 75% 65% / 34% 30% no-repeat}
 .studio #action{font:760 1.04em/1.22 Manrope;border:1.4px solid currentColor;height:2.82em;min-height:2.62em;border-radius:.64em;color:var(--ink);padding:0 .5em;background:none}
-.studio #action svg{fill:var(--red);color:var(--red);height:1.5em;width:1.5em}
+.studio #action.danger svg{fill:var(--red);color:var(--red);height:1.5em;width:1.5em}
 .studio main>#flowChart{margin:2.4vh var(--pad) 0;padding:0 .5em 0 0;height:calc(var(--chart) - 2vh);gap:2.4em;font-size:.96em;background:none;border:0;--util:var(--cyan);--heat:var(--amber)}
 .studio main #flowPlot{margin-bottom:1.85em;font-size:.94em}
 .studio main #flowLegend{gap:.95em}
@@ -84,26 +84,27 @@ body.studio .grid>.scene:has(#picture){z-index:1;background:none;min-height:0}
 .studio main #flowAxis span{top:.45em}
 .studio main #flowMarks span{opacity:.4}
 @media(max-height:650px),(max-width:980px){
-
-
  .studio .grid{padding-block:1.9vh}
  .studio #status{margin:.5em 0}
  .studio #tabs button{font-size:.91em;gap:.34em}
 }
 @media(max-width:1050px){
- .studio header .brand .software{display:none}
+ .studio header #mode{display:none}
  .studio .tools{gap:.44em}
  .studio #tabs button{font-size:.88em}
 }
 @media(max-width:860px){
- .studio header #mode{display:none}
+ .studio header :is(#builder,#systemInfo){padding-inline:.72em}
+ .studio header .tools .icon{width:30px}
  .studio #tabs{display:flex;gap:4px}
  .studio #tabs button{font-size:11px}
  .studio #tabs button svg{display:none}
  .studio #tabs button.active:after{display:block}
 }
 @media(max-width:730px){
- .studio header :is(#builder,#systemInfo){display:none}
+ .studio header :is(#builder,#systemInfo){font-size:11px;padding-inline:.52em}
+ .studio header .tools{flex-wrap:wrap}
+ .studio header .tools .icon{width:28px}
  .studio #tabs{overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
  .studio .grid{grid-template-columns:1fr 1fr;grid-template-rows:minmax(300px,1fr) 240px;min-height:580px;column-gap:1em}
  .studio .grid>.scene{grid-row:2;grid-column:1/-1}
@@ -114,4 +115,85 @@ body.studio .grid>.scene:has(#picture){z-index:1;background:none;min-height:0}
  .studio .grid .flowRow{padding-block:.065em}
  .studio .grid #flowSwitch{margin-block:.45em}
  .studio .grid .control #percent{font-size:1.55em}
+}
+.studio .scene .bb-noise{container-type:size;left:0;bottom:clamp(42px,10%,88px)}
+.studio .scene .bb-noise span{top:auto;bottom:3%}
+.studio .scene .bb-noise strong{font-size:min(18cqw,31cqh);margin-bottom:.24em;max-width:96%}
+
+/* The model, panel and stage list keep their positions from launch to results. */
+.studio main.notebookMode>:is(.grid,.head,.foot,.monitor,#componentChart,#flowChart),
+.studio.gpuDashboard #partPanel{display:none}
+.studio main>.grid>.scene{grid-column:2}
+.studio main>.grid>.control{grid-column:3;min-width:0}
+#partPanel{display:flex;flex-direction:column;min-width:0}
+#partPanel>*{flex:none}
+#partPanel #partScroll{flex:1 1 auto;min-height:5.5em;scrollbar-gutter:stable;outline-offset:-2px}
+#partMode,#partState{font-size:.94em;color:var(--muted)}
+#partState{display:flex;align-items:center;gap:.62em;font-weight:730;margin-top:.7em;color:var(--ink);--led:var(--muted)}
+#partState:before{content:'';flex:none;width:.65em;height:.65em;border-radius:50%;background:var(--led);box-shadow:0 0 0 3px color-mix(in srgb,var(--led) 14%,transparent);margin-left:3px}
+#partState[data-tone=live]{--led:var(--tone)}
+#partState[data-tone=ok]{--led:var(--green)}
+#partState[data-tone=warn]{--led:#f3a332}
+#partState[data-tone=error]{--led:var(--red);color:var(--red)}
+#partSwitch{display:flex;gap:.95em;margin:.83em 0 .76em;border-bottom:1px solid var(--line);margin-right:8px}
+#partSwitch button{font-size:.93em;color:var(--muted);border-radius:0;padding:.24em 0 .53em;border-bottom:2px solid transparent;margin-bottom:-1px}
+#partSwitch button[aria-pressed=true]{color:var(--tone);border-color:currentColor}
+#partSwitch button:hover{background:none;color:var(--tone)}
+#partExtra{border-top:1px solid var(--line);margin-top:.65em;padding-top:.7em}
+#partPanel .flowRow{padding-block:.27em;align-items:start}
+#partPanel .flowRow.primaryStat{align-items:center}
+#partPanel .flowRow b{min-width:0}
+#partPanel .flowRow:not(.primaryStat){grid-template-columns:46% 54%}
+.studio[data-test=idle] #partExtra .flowRow:last-child{display:block}
+.studio[data-test=idle] #partExtra .flowRow:last-child b{display:block;text-align:left;margin-top:.35em}
+.studio:not(.running) main:not(.notebookMode){--footer:clamp(34px,5vh,68px)}
+.studio:not(.running) main>.grid{height:calc(100vh - var(--head) - var(--tabs) - var(--chart) - 3.2vh - var(--footer));padding-bottom:1.55vh}
+.studio:not(.running) main:not(.notebookMode)>.foot{display:flex;min-height:var(--footer);padding:.25em var(--pad);flex-wrap:wrap;font-size:clamp(11px,.83vw,19px);gap:.45em}
+.studio .foot .utilities{gap:.65em}
+.studio.running main>.foot{display:none}
+.studio .utilities .link{font-size:inherit;color:var(--muted)}
+.studio .utilities .link:hover{color:var(--cyan)}
+.studio .foot #safety{flex:1;min-width:15em}
+.studio #options{display:flex;flex-direction:column;align-items:stretch;gap:.38em;margin:.55em 0;font-size:.92em;line-height:1.4;overflow-wrap:anywhere}
+.studio #duration{min-width:0;width:100%;border-radius:.7em;padding:.6em;color:var(--ink);background:var(--paper)}
+.studio[data-test=idle] :is(#percent,main>.grid>.control>.track){display:none}
+.studio .grid #status{font-size:.9em;margin:.72em 0;line-height:1.42;flex:none}
+.studio:not(.running) #action{background:var(--cyan);color:var(--bg);border:none;box-shadow:none}
+.studio:not(.running) #action:hover{filter:brightness(.92)}
+.studio #resumeInfo{max-height:4em;overflow:auto;color:var(--tone,var(--cyan));font-size:.85em}
+.studio:not(.running) #status:before{display:none}
+.studio #steps .step.failed{color:var(--red)}
+.studio[data-test=done] #status{max-height:4.3em;overflow:auto;align-items:start}
+.studio[data-test=done] #stepTitle{font-size:calc(var(--tall)*.86)}
+@media(max-height:650px){
+ .studio:not(.running) main>.grid{padding-block:1.1vh;min-height:270px}
+ .studio #partSwitch{margin-block:.45em}
+ .studio #options{margin:.25em 0}
+ .studio #options>span{display:none}
+ .studio .grid #status{margin:.4em 0}
+ .studio .grid #steps .step{font-size:.94em}
+ .studio .grid #partRows .flowRow{padding-block:.1em}
+}
+@media(min-width:861px) and (max-width:1180px){
+ .studio header #mode{display:none}
+ .studio .tools{gap:.42em}
+}
+@media(max-width:980px){
+ .studio .foot .utilities{gap:.3em}
+ .studio #partRows .flowRow{font-size:.98em}
+ .studio .grid .control #stepTitle{font-size:21px}
+}
+@media(max-width:730px){
+ .studio main>.grid>.control{grid-column:2;grid-row:1}
+ .studio main>.grid>.scene{grid-row:2;grid-column:1/-1}
+ .studio:not(.running) main>.grid{min-height:580px}
+ .studio .grid #partSwitch{gap:.6em;flex-wrap:wrap}
+ .studio #partSwitch button{font-size:11px}
+ .studio .grid #steps .step{padding-left:0;font-size:11px;gap:.4em}
+ .studio #steps .step:not(:last-child):before{left:.71em}
+ .studio #action{font-size:.88em}
+ .studio header .tools{gap:0}
+ .studio header .brand .software{--mark:22px}
+ .studio #partPanel .flowRow{grid-template-columns:1fr;gap:0}
+ .studio #partPanel .flowRow b{text-align:left}
 }

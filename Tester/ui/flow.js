@@ -12,7 +12,6 @@ window.FlowHUD=(()=>{
  <div id="flowSky"></div>
  <div id="flowFrame"></div>
  <section class="flowPanel" id="flowData" aria-label="Показатели">
-  <div class="flowKicker" id="flowBrand">ByteBridge / Flow</div>
   <h2 id="flowModel"></h2>
   <div id="flowMode"></div>
   <div id="flowHealth" role="status"></div>
@@ -47,7 +46,7 @@ window.FlowHUD=(()=>{
  // Move the existing panel with the inspected frame. Both views keep one
  // sensor history, one set of warnings and the user's current detail mode.
  const panel=el('flowData'),grid=document.querySelector('main>.grid')
- const links=document.querySelector('.monitor .historyLinks'),linkSlot=links.parentElement
+ const links=document.querySelector('#partPanel .historyLinks'),linkSlot=links.parentElement
  let dashboard=null
  function dock(on){
   if(on){
@@ -325,7 +324,7 @@ window.FlowHUD=(()=>{
   if(dashboard){
    dashboard=null
    dock(false)
-   document.body.classList.remove('studio')
+   document.body.classList.remove('gpuDashboard')
   }
   release()
   running=false
@@ -347,7 +346,7 @@ window.FlowHUD=(()=>{
    reset()
    target=node;running=true
    if(node.id==='dxLive'){
-    document.body.classList.add('studio')
+    document.body.classList.add('gpuDashboard')
     dashboard={s:{},v:{}}
     dock(true)
     overview()
