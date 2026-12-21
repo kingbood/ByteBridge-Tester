@@ -87,7 +87,22 @@ static class GpuThermalTests {
         }
         {
             var profile=new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920};
-            foreach(int delay in new[]{225,675}){
+            var watch=new GpuSensorWindow();
+            watch.Validate(0,.01,60);
+            Require(watch.SubmitUntil==.2&&watch.StopAt==2,"sensor hold vs stop");
+            // Slow polls cannot renew the age. Another fast reading can recover before 2 s.
+            watch.Validate(.15,.698,60);
+            Require(watch.Stale&&watch.SubmitUntil==.2&&watch.StopAt==2,"548 ms read after 150 ms");
+            watch.Validate(.70,1.96,60);
+            Require(watch.Stale&&watch.SubmitUntil==.2&&watch.StopAt==2,"second stale read");
+            watch.Validate(1.97,1.999,60);
+            Require(!watch.Stale&&watch.SubmitUntil>2&&watch.StopAt>3.9,"fresh before deadline");
+            var expired=new GpuSensorWindow();
+            expired.Validate(0,.01,60);
+            expired.Validate(.15,.90,60);
+            Protected(()=>expired.Validate(1.99,2,60),"exact timeout after stale reading");
+            Protected(()=>new GpuSensorWindow().Validate(0,2,60),"first poll timeout");
+            foreach(int delay in new[]{225,675,1200,2050}){
                 var result=new Report(profile);
                 var limits=new GpuThermals(result,GpuPlatform.Mobile,dualCycle:true);
                 int polls=0,steps=0;
@@ -103,10 +118,10 @@ static class GpuThermalTests {
                         throw new OperationCanceledException();
                     });
                     throw new Exception("unexpected completion");
-                }catch(OperationCanceledException)when(delay==225){
-                    Require(steps==1&&polls>=3&&result.Samples.Count==2,"no dispatch on stale poll, no duplicate sample");
-                }catch(Stop e)when(delay==675&&e.Protection){
-                    Require(steps==0&&e.Message.Contains("650"),"OpenCL watchdog timeout");
+                }catch(OperationCanceledException)when(delay<2000){
+                    Require(steps==1&&polls>=3&&result.Samples.Count is 2 or 3,"no dispatch on stale poll, no duplicate sample");
+                }catch(Stop e)when(delay>=2000&&e.Protection){
+                    Require(steps==0&&e.Message==GpuSensorWindow.TimeoutMessage,"OpenCL watchdog timeout");
                 }
             }
         }

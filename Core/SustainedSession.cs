@@ -112,7 +112,7 @@ public sealed partial class Engine {
             CheckPump();
             bool warm=s.Phase=="gpuWarmup";
             grantedAt=Active;
-            // Keep the 650 ms watchdog running across the API's phase
+            // Keep the sensor watchdog running across the API's phase
             // boundary. A change of phase cannot renew a stale permit.
             freshness.Validate(at,grantedAt,warm?GpuTiming.MaxWarmupSec:Deadline);
             if(probe&&warm){
@@ -210,7 +210,7 @@ public sealed partial class Engine {
                         // A monitor refresh can replace a permit between
                         // reading the reference and sampling the clock.
                         if(!ReferenceEquals(Volatile.Read(ref grant),p))continue;
-                        throw new Stop("Нет свежей температуры GPU за 650 мс. Нагрузка снята.",protection:true);
+                        throw new Stop(GpuSensorWindow.TimeoutMessage,protection:true);
                     }
                     // Retire pending comparisons even if the brief grant expired.
                     // Poll the empty queue as a protective wait, not full duty.

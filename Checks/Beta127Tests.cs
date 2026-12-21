@@ -144,7 +144,7 @@ static class Beta127Tests {
             int reads=0;
             Sample Read(){
                 reads++;
-                if(reason=="опрос датчиков GPU"&&reads==4)Thread.Sleep(720);
+                if(reason=="опрос датчиков GPU"&&reads==4)Thread.Sleep(2100);
                 if(reason=="свежих показаний"&&reads%12==0)Thread.Sleep(230);
                 return next.Read(Point(0,reason=="100 °C"&&reads==5?100:86));
             }
@@ -161,7 +161,7 @@ static class Beta127Tests {
                 engine.Sustained(frames,Read,(_,_,_,_,_)=>throw new Exception("Unverified GL measurement"),Warmup);
                 throw new Exception("Missing GL interlock");
             }catch(Stop e)when(e.Protection&&!e.Fault){
-                Check(e.Message.Contains(reason)||reason=="опрос датчиков GPU"&&e.Message.Contains("650 мс"),e.Message);
+                Check(e.Message.Contains(reason)||reason=="опрос датчиков GPU"&&e.Message==GpuSensorWindow.TimeoutMessage,e.Message);
                 Console.WriteLine(e.Message);
             }
             Check(gl.Results["glProbePassed"]==0&&gl.Results.GetValueOrDefault("dxFrames")==0&&

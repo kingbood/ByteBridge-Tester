@@ -48,13 +48,13 @@ static class GpuRestTests {
                 ms=0;
                 Trip(()=>GpuRest.Run(new(plan),360,outer,()=>{
                     var s=Read();
-                    if(failure=="timeout")ms+=650;
+                    if(failure=="timeout")ms+=2000;
                     if(failure=="disagree")outer.CoreReadings!.Observe(88,78,null);
                     return failure switch{
                         "missing"=>s with{Temp=null},"hot"=>s with{Temp=100},
                         "hotspot"=>s with{Hotspot=outer.Hotspot},"memory"=>s with{MemoryC=outer.Memory},_=>s};
                 },()=>{if(failure=="power")throw new Stop("AC");},_=>throw new Exception("unsafe sample"),()=>ms/1000d,t=>ms+=t));
-                Require(ms<=650);
+                Require(ms<=2000);
             }
         }
         Console.WriteLine("60 s idle, warm DX11 handoff, single-channel GPU stops, loss, AC and timeout passed");
