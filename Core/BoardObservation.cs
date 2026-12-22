@@ -12,7 +12,7 @@ public sealed class BoardObservation {
 
     public BoardObservation(Report report) {
         this.report=report;
-        if(report.Plan.Kind!="mb"||!report.Plan.Valid()||report.Plan.Level==0)
+        if(report.Plan.Kind!="mb"||!report.Plan.Valid()||report.Plan.Level==0&&report.Plan.LocalTask!="observe")
             throw new Stop("Неверная длительность наблюдения за устройствами.");
         interval=report.Plan.Level switch {1=>60,2=>45,_=>30};
         duration=report.Plan.Seconds;

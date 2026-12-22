@@ -1,7 +1,7 @@
 namespace ByteBridge;
 
 // Bound work between sensor polls. Duty is a scheduler budget, not measured utilization.
-public sealed class AdaptiveDuty(bool graphics=false) {
+public sealed class AdaptiveDuty(bool graphics=false,bool pacedCpu=false) {
     double budget=.18;
     public double Budget {get;private set;}=.18;
     public bool Watching {get;private set;}
@@ -56,7 +56,12 @@ public sealed class AdaptiveDuty(bool graphics=false) {
         if(graphics && !Cooling) {
             cap=render?GpuThermals.DutyCeiling(margin,true):Math.Min(1,(margin-3)/12);
             budget=Math.Min(1,budget+dt*.013);
-        } else if(!Cooling)budget=Math.Min(1,budget+dt*.013);
+        } else if(!Cooling){
+            // Standalone and full CPU checks reach steady load well before
+            // the minute ends. Keep the existing cuts, hold and margin cap.
+            double riseRate=pacedCpu&&margin>=18?.16:.013;
+            budget=Math.Min(1,budget+dt*riseRate);
+        }
         else if(memoryStableSince is double since && elapsed-since>=5 && rise<=0) {
             // Recover only on flat or falling temperatures. This can only
             // restore a reduced budget, never bypass the current sensor cap.

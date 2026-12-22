@@ -152,13 +152,14 @@ public sealed class PagesJob {
     }
     // Never pass a long encrypted payload to ShellExecute. Opening the existing
     // listing/order wakes its authenticated loopback receiver in the original profile.
+    public string ListingUrl=>Site+(Buyer?"#orders/":"#product/")+Guid.ParseExact(Id,"N").ToString("D");
     public string BrowserDestination(string link) {
         if(link.Length<1900)return link;
-        return Site+(Buyer?"#orders/":"#product/")+Guid.ParseExact(Id,"N").ToString("D");
+        return ListingUrl;
     }
     public string ReturnLink(JsonElement r) {
         Plan? plan=r.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
-        if(plan==null||plan.Kind!=Kind||plan.DxProbe||plan.Combined||plan.Scenario||(plan.LocalSensors&&!History)||
+        if(plan==null||plan.Isolated||plan.Kind!=Kind||plan.DxProbe||plan.Combined||plan.Scenario||(plan.LocalSensors&&!History)||
            plan.CpuProfile!=null||plan.CpuThreads!=0||(plan.Level==0&&Kind!="gpu"&&plan.Seconds!=Seconds)||(SellerPlan!=null&&plan!=SellerPlan)||(Buyer&&SellerPlan==null&&plan.Level!=0)||!plan.Valid())
             throw new Stop("Неверное задание.");
         var (peaks,values)=Measurements(r);

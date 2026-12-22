@@ -68,6 +68,37 @@ sealed partial class MainForm {
     CancellationTokenSource? connecting;
     Task connection=Task.CompletedTask;
     bool openingProfile;
+    // The per-installation label never grants access. Browser authentication
+    // and an explicit confirmation are required to associate it with an account.
+    static string TesterSite=>Slots.Origin.StartsWith("https://",StringComparison.Ordinal)&&Slots.Origin.EndsWith('/')?Slots.Origin:PagesJob.Site;
+    static string PairingPage(){
+        if(TesterSite==PagesJob.Site)return PagesJob.Site+"#profile";
+        Directory.CreateDirectory(Root);
+        var file=Path.Combine(Root,"installation-id.txt");
+        if(!File.Exists(file))File.WriteAllText(file,Guid.NewGuid().ToString("N"));
+        if(!Guid.TryParseExact(File.ReadAllText(file),"N",out var id))return TesterSite+"#profile";
+        return TesterSite+"#tester-profile/"+id.ToString("N");
+    }
+    void OpenMarket(System.Text.Json.JsonElement m){
+        string? route=m.GetProperty("route").GetString();
+        if(route=="draft"&&submitted&&confirmedReceipt!=null&&assignment?.Purpose=="sale"&&
+            Guid.TryParseExact(assignment.Listing,"D",out var lot)){
+            OpenInBrowser(TesterSite+"#tester-draft/"+lot.ToString("D"));
+            return;
+        }
+        if(!LocalOnly||launch.Notebook!=null)return;
+        if(route=="buy")OpenInBrowser(TesterSite+"#tester-buy");
+        if(route=="guide"){
+            var path=Path.Combine(AppContext.BaseDirectory,"ByteBridge-Journal.html");
+            if(Slots.Portable&&File.Exists(path)){
+                try{Process.Start(new ProcessStartInfo(path){UseShellExecute=true})?.Dispose();return;}
+                catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException){}
+            }
+            OpenInBrowser(TesterSite+"#tester-guide");
+        }
+        if(route=="sell"&&m.TryGetProperty("kind",out var field)&&field.GetString() is string k&&Plan.Options.ContainsKey(k))
+            OpenInBrowser(TesterSite+"#tester-sale/"+k);
+    }
     async Task OpenProfile(bool choose){
         if(openingProfile)return;
         if(!choose&&launch.Pages is { } job&&!submitted){
@@ -81,7 +112,7 @@ sealed partial class MainForm {
                 if(tabOpened||submitted||IsDisposed)return;
             }finally{openingProfile=false;}
         }
-        OpenInBrowser((NotebookSite(launch.Notebook)?.AbsoluteUri??PagesJob.Site)+"#profile",choose);
+        OpenInBrowser(LocalOnly&&launch.Notebook==null?PairingPage():(NotebookSite(launch.Notebook)?.AbsoluteUri??(launch.Pages!=null?PagesJob.Site:TesterSite))+"#profile",choose);
     }
     bool tabOpened;
     async Task ConnectTab(PagesJob job,bool profile=false){

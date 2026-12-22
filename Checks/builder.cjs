@@ -32,7 +32,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    const rows=p.locator('#sb-list li')
    await init()
    await size(800,610);await shot('head')
-   await click('#builder')
+   await click('#help');await click('#dialogActions button:has-text("Конструктор")')
    await shot('quick')
    assert(await p.isDisabled('#sb-start'))
    assert.equal(await rows.count(),2)
@@ -75,7 +75,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    assert(await p.isHidden('#scenarioBuilder'))
    await click('#theme')
    await size(390,790);await shot('head390')
-   await click('#builder');await size(390,790);await shot('mobile')
+   await click('#help');await click('#dialogActions button:has-text("Конструктор")');await size(390,790);await shot('mobile')
    assert.equal(await rows.count(),6)
    assert(await p.isDisabled('#sb-start'))
    await size(1200,850);await shot('light')
@@ -101,7 +101,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    for(const retired of [{kind:'gpu',seconds:60,combined:true},{kind:'combined',seconds:60},{kind:'ram',seconds:300,level:1},
        {kind:'gpu',seconds:1200,combined:true,gpuMode:1,renderWidth:1920},{kind:'gpu',seconds:1200,gpuMode:1,renderWidth:640}]){
      await store([{kind:'ssd',seconds:60},retired])
-     await click('#builder')
+     await click('#help');await click('#dialogActions button:has-text("Конструктор")')
      assert.match(await p.innerText('#sb-message'),/Не удалось/)
      assert.equal(await p.inputValue('#sb-preset'),'quick')
      assert(await p.locator('#sb-preset option[value=saved]').evaluate(o=>o.disabled))
@@ -110,7 +110,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    }
    await store([{kind:'gpu',seconds:1800,gpuMode:1,renderWidth:1920},{kind:'gpu',seconds:1200,gpuMode:1,renderWidth:2560},
      {kind:'ram',seconds:300},{kind:'mb',seconds:0}])
-   await click('#builder')
+   await click('#help');await click('#dialogActions button:has-text("Конструктор")')
    assert.equal(await p.inputValue('#sb-preset'),'saved')
    assert.match(await p.innerText('#sb-total'),/60 мин/)
    assert(await p.isEnabled('#sb-allow'))
@@ -118,10 +118,10 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    assert(await p.isDisabled('#sb-allow'))
    await click('#sb-close')
    await p.evaluate(()=>localStorage.setItem('bb.tester.scenario.v1',JSON.stringify({plans:[{kind:'ssd',seconds:60,write:true}],restSeconds:60})))
-   await click('#builder');await click('#sb-allow');await click('#sb-start')
+   await click('#help');await click('#dialogActions button:has-text("Конструктор")');await click('#sb-allow');await click('#sb-start')
    assert.deepEqual(await p.evaluate(()=>window.submitted.plans),[{kind:'ssd',seconds:60}])
    await p.evaluate(()=>localStorage.setItem('bb.tester.scenario.v1','bad data'))
-   await click('#builder')
+   await click('#help');await click('#dialogActions button:has-text("Конструктор")')
    assert.match(await p.innerText('#sb-message'),/Не удалось/)
    await click('#sb-close')
    await init({online:true,kind:'gpu',seconds:1200})

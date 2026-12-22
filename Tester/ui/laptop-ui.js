@@ -387,7 +387,7 @@
   $('tabs').inert=value||comparing||scanning
   $('nbConsent').disabled=comparing
   // Keep the theme, profile and help usable. Only block competing workloads.
-  for(const key of ['builder','systemInfo','watch'])$(key).disabled=value||comparing||scanning
+  for(const key of ['systemInfo','watch'])$(key).disabled=value||comparing||scanning
   panel.classList.toggle('testing',value||comparing||scanning)
   if(!comparing)showProgress()
  }

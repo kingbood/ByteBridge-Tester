@@ -10,7 +10,7 @@ internal sealed partial class Worker {
         if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
         var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
         if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
-        var card=pin!=null?GpuSelection.Pinned(cards,pin):GpuSelection.Preferred(cards) ?? cards[Pick(cards.Select(v=>
+        var card=pin!=null?GpuSelection.Pinned(cards,pin):(r.Plan.LocalGpu==null?GpuSelection.Preferred(cards):null) ?? cards[Pick(cards.Select(v=>
             $"{v.Name} · {(GpuSelection.Integrated(v)?"встроенная графика":"GPU")} · {v.Bytes>>20} МиБ"+
             (v.Bus.HasValue?$" · PCI {v.Bus}":"")).ToArray())];
         if(probe)GpuSelection.Pinned(cards,GpuSelection.Key(card));
@@ -39,6 +39,38 @@ internal sealed partial class Worker {
             }
             if(nv) ml.Bind(card.Bus,address);
             WarmSensors(comp);
+            // Optional display-only channels. Never open another monitor
+            // process, request elevation or change safety sensor selection.
+            IHardware? headerCpu=null;
+            if(r.Plan.LocalGpu!=null&&SensorAccess.Check(null)=="open"){
+                try{
+                    comp.IsCpuEnabled=true;
+                    headerCpu=comp.Hardware.FirstOrDefault(x=>x.HardwareType==HardwareType.Cpu);
+                }catch(Exception){}
+            }
+            void HeaderValues(){
+                foreach(string key in new[]{"headerCpuC","headerCpuV","headerCpuW","headerCpuMHz","headerGpuV"})
+                    r.Results.Remove(key);
+                void Store(string key,double? value,double max){
+                    if(value is >0&&value<=max)r.Results[key]=Math.Round(value.Value,3);
+                }
+                try{
+                    Store("headerGpuV",Peak(gpu?.Sensors??[],SensorType.Voltage,"GPU Core"),3);
+                    if(headerCpu==null)return;
+                    headerCpu.Update();
+                    var src=headerCpu.Sensors;
+                    Store("headerCpuC",Peak(src,SensorType.Temperature,"CPU Package")??
+                        Peak(src.Where(x=>!x.Name.Contains("Distance")),SensorType.Temperature,"Core #"),145);
+                    Store("headerCpuV",Peak(src.Where(x=>x.Name is "CPU Core" or "Vcore"),SensorType.Voltage,""),3);
+                    Store("headerCpuW",Peak(src,SensorType.Power,"CPU Package"),5000);
+                    Store("headerCpuMHz",Peak(src,SensorType.Clock,"CPU Core #"),50000);
+                }catch(Exception){headerCpu=null;}
+            }
+            using var self=r.Plan.LocalGpu!=null?System.Diagnostics.Process.GetCurrentProcess():null;
+            long nextHeader=0;
+            long cpuStart=0,timedStart=0;
+            double timedCpu=0;
+            double cpuSeconds=0;
             string? pnp=single?win[0].Get("PNPDeviceID"):gpu?.DeviceId;
             if(single) {
                 if(GraphicsInfo.PciDisagrees(pnp,ml.Pci)||GraphicsInfo.PciDisagrees(pnp,gpu?.DeviceId))
@@ -104,7 +136,8 @@ internal sealed partial class Worker {
             }
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
-            using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid){Present=Preview,
+            using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid,
+                telemetryOnly:r.Plan.LocalGpu is "vram" or "compute" or "gl"){Present=Preview,
                 PreviewSize=initial.TotalMiB>4608&&initial.AvailableMiB>1536&&r.Plan.Width>640?640:320};
             if(!pci.Success){
                 r.Field("PCI ID",dx.PciId);
@@ -153,6 +186,29 @@ internal sealed partial class Worker {
             Sample Read() {
                 // Catch device loss during OpenCL and VRAM phases as well.
                 dx.CheckDevice();
+                if(self!=null&&Environment.TickCount64>=nextHeader){
+                    nextHeader=Environment.TickCount64+750;
+                    HeaderValues();
+                    long now=System.Diagnostics.Stopwatch.GetTimestamp();
+                    double elapsed=System.Diagnostics.Stopwatch.GetElapsedTime(cpuStart,now).TotalSeconds;
+                    if(cpuStart==0||elapsed>=.5){
+                        double used=self.TotalProcessorTime.TotalSeconds;
+                        if(r.Samples.Count>0){
+                            if(timedStart==0){
+                                timedStart=now;timedCpu=used;
+                            }else{
+                                double duration=System.Diagnostics.Stopwatch.GetElapsedTime(timedStart,now).TotalSeconds;
+                                r.Results["workerCpuMeanPct"]=Math.Round(Math.Clamp(100*(used-timedCpu)/duration/Environment.ProcessorCount,0,100),1);
+                            }
+                        }
+                        if(cpuStart!=0){
+                            double load=Math.Clamp(100*(used-cpuSeconds)/elapsed/Environment.ProcessorCount,0,100);
+                            r.Results["workerCpuPct"]=Math.Round(load,1);
+                            r.Results["workerCpuPeakPct"]=Math.Max(r.Results.GetValueOrDefault("workerCpuPeakPct"),Math.Round(load,1));
+                        }
+                        cpuStart=now;cpuSeconds=used;
+                    }
+                }
                 var sample=monitor.Read();
                 CheckSpace();
                 return limits.MonitoredCycle?sample with{CoreSources=null}:sample;
@@ -163,9 +219,10 @@ internal sealed partial class Worker {
                 GpuMemoryBudget.Observe(r,memory.AvailableMiB,memory.CommitMiB);
                 CheckSpace();
             }
+            bool fullCycle=r.Plan.LocalGpu==null&&!r.Plan.Combined&&!r.Plan.Scenario&&!r.Plan.DxProbe&&!saturation;
             GpuMemoryBudget.Allocation Estimate(SystemMemory now,double? room) =>
                 GpuMemoryBudget.PlanAllocation(now.AvailableMiB,now.CommitMiB,room,
-                    shared,mib,card.Bytes);
+                    shared,mib,card.Bytes,r.Plan.LocalGpu=="vram",fullCycle);
             if(probe){
                 // Preview never draws. Only the explicit paired request can run the short probe.
                 var cpuReport=new Report(Laptop.Plans(1,"ssd")[^3]);
@@ -240,7 +297,7 @@ internal sealed partial class Worker {
             var idle=Read();
             limits.Check(idle,true);
             r.ObserveGpuSignals(idle);
-            if(automatic){
+            if(automatic&&!limits.Standalone){
                 var samples=new List<Sample>{idle};
                 for(int i=0;i<2;i++){
                     Thread.Sleep(500);
@@ -264,7 +321,7 @@ internal sealed partial class Worker {
                 }
                 Send(new{type="gpuSelected",mode,flow99=saturation});
             }
-            if(!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
+            if(!limits.Standalone&&!r.Plan.DxProbe)RenderControl.CheckStart(r.Plan.SelectedMode,idle,limits.Core,limits);
             if(r.Plan.DxProbe){
                 r.Field("Direct3D · совместимость","Три пары кадров без длительного теста. Сцены 1, 997, 1991.");
                 var clock=System.Diagnostics.Stopwatch.StartNew();
@@ -281,8 +338,33 @@ internal sealed partial class Worker {
                 }finally{r.Elapsed=clock.Elapsed.TotalSeconds;}
                 return;
             }
-            Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,bios}));
-            bool dual=!saturation&&DualEvidence.Eligible(r);
+            if(r.Plan.LocalGpu is "dx" or "gl"){
+                DuringAllocation();
+                bool gl=r.Plan.LocalGpu=="gl";
+                r.GraphicsApi=gl?"OpenGL":"DirectX 11";
+                monitor.BeginWindow();
+                try{
+                    if(gl){
+                        using var context=new GlContext(card,r);
+                        var renderer=new GlFlight(r,context.Get,Preview,dx.PreviewSize);
+                        DuringAllocation();
+                        monitor.BeginWindow();
+                        Engine(limits).LocalGraphics(Read,renderer.Pump);
+                    }else Engine(limits).LocalGraphics(Read,dx.Pump);
+                }finally{FinishPreview();}
+                return;
+            }
+            if(r.Plan.LocalGpu=="compute"){
+                DuringAllocation();
+                var room=SystemMemory.Read();
+                GpuMemoryBudget.AfterDeviceMiB(room.AvailableMiB,room.CommitMiB,Free(),shared);
+                using var compute=new OpenCl(card with {Shared=shared},GpuMemoryBudget.MinMiB,DuringAllocation);
+                monitor.BeginWindow();
+                Engine(limits).LocalCompute(compute,Read);
+                return;
+            }
+            if(r.Plan.LocalGpu==null)Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,bios}));
+            bool dual=r.Plan.LocalGpu==null&&!saturation&&DualEvidence.Eligible(r);
             if(dual){
                 limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,dualCycle:true);
                 monitor.CrossCheck=limits.CoreReadings;
@@ -307,23 +389,44 @@ internal sealed partial class Worker {
                 budget=Estimate(current,free);
             }
             if(budget.Required>0)r.Results["vramRequiredMiB"]=budget.Required;
-            if(budget.Required>GpuMemoryBudget.MaxMiB)
-                r.Miss("Для оценки нужно больше 16 ГиБ тестового буфера. Доступна частичная проверка.");
+            if(budget.Required>(budget.Exact?GpuMemoryBudget.LocalMaxMiB:GpuMemoryBudget.MaxMiB))
+                r.Miss("Для оценки нужен буфер больше доступного предела. Доступна частичная проверка.");
             else if(!shared&&budget.Required==0)
                 r.Miss("Доля проверенной видеопамяти неизвестна. Доступна частичная проверка.");
             r.Results["ramAfterDxMiB"]=current.AvailableMiB;
             r.Results["commitAfterDxMiB"]=current.CommitMiB;
             if(free.HasValue)r.Results["videoBudgetMiB"]=Math.Round(free.Value,1);
+            bool exact=budget.Exact;
+            if(exact)r.Results["vramStepMiB"]=1;
+            else r.Results.Remove("vramStepMiB");
             if(r.Resume!=null&&(
                r.Resume.Values.TryGetValue("gpuShared",out double wasShared)&&wasShared!=(shared?1:0)||
                r.Resume.Values.TryGetValue("vramTotalMiB",out double before)&&before!=mib))
                 throw new Stop("Параметры задания не совпали. Изменились сведения о памяти GPU. Начните новый тест.");
             int? prior=r.Resume==null?null:checked((int)r.Resume.Values["vramBufferMiB"]);
-            if(prior!=null||!r.Plan.Combined&&!r.Plan.Scenario)budget.CheckFit(prior);
             int requested=prior??budget.Size;
+            bool custom=r.Plan.LocalGpu=="vram"&&(r.Plan.VramMiB>0||r.Plan.VramPercent>0);
+            // The target and its denominator describe the original run.
+            // CheckFit and the allocation probe still apply today's limits.
+            if(fullCycle&&exact&&r.Resume!=null&&r.Resume.Values.GetValueOrDefault("vramStepMiB")==1){
+                foreach(string key in new[]{"videoBudgetMiB","vramRequestedMiB","vramRequestedPercent"})
+                    if(r.Resume.Values.TryGetValue(key,out double original))r.Results[key]=original;
+            }
+            if(fullCycle&&exact&&prior==null){
+                r.Results["vramRequestedPercent"]=80;
+                r.Results["vramRequestedMiB"]=Math.Ceiling(free!.Value*.8);
+            }
+            if(custom){
+                int wanted=GpuMemoryBudget.LocalRequest(r.Plan,free,budget.Size,shared);
+                r.Results["vramRequestedMiB"]=wanted;
+                r.Results["vramRequestedPercent"]=r.Plan.VramPercent;
+                requested=GpuMemoryBudget.LocalSize(wanted,budget.Size,exact);
+                r.Results.Remove("vramRequiredMiB");
+            }else if(prior!=null||!r.Plan.Combined&&!r.Plan.Scenario)budget.CheckFit(prior);
             r.Results["vramPlannedMiB"]=requested;
             // A restored buffer keeps its size and still must fit safely today.
-            bool measure=budget.Probe&&requested>GpuMemoryBudget.StressBudget(
+            int growthLimit=0;
+            bool measure=exact||budget.Probe&&requested>GpuMemoryBudget.StressBudget(
                 current.AvailableMiB,current.CommitMiB,free,shared).Size;
             var poll=System.Diagnostics.Stopwatch.StartNew();
             Sample? previous=null;
@@ -338,7 +441,7 @@ internal sealed partial class Worker {
                     do{
                         double at=poll.Elapsed.TotalSeconds;
                         var reading=Read();
-                        limits.Check(reading,!dual);
+                        limits.Check(reading,!dual&&!limits.Standalone);
                         if(!dual&&previous!=null)limits.CheckRise(previous,reading);
                         pageWatch.Validate(at+reading.GpuRetryOffset,poll.Elapsed.TotalSeconds,double.MaxValue);
                         previous=reading;
@@ -346,16 +449,28 @@ internal sealed partial class Worker {
                 }
                 var space=SystemMemory.Read();
                 GpuMemoryBudget.Observe(r,space.AvailableMiB,space.CommitMiB);
-                GpuMemoryBudget.CheckProbe(touched,requested,space.AvailableMiB,space.CommitMiB,Free());
+                var remaining=Free();
+                if(exact&&prior==null&&(custom||fullCycle&&touched>=budget.Required)&&touched>=GpuMemoryBudget.MinMiB){
+                    growthLimit=GpuMemoryBudget.GrowthLimit(touched,requested,space.AvailableMiB,space.CommitMiB,remaining);
+                    if(growthLimit!=0)return;
+                }
+                GpuMemoryBudget.CheckProbe(touched,requested,space.AvailableMiB,space.CommitMiB,remaining);
             }
-            using var workload=new OpenCl(card with {Shared=shared},requested,DuringAllocation,measure?ObservePage:null);
+            using var workload=new OpenCl(card with {Shared=shared},requested,DuringAllocation,measure?ObservePage:null,exact||r.Plan.LocalGpu=="vram",exact?()=>growthLimit!=0:null);
+            if(fullCycle&&exact&&workload.MiB<budget.Required&&budget.Required<=GpuMemoryBudget.LocalMaxMiB)
+                throw new Stop("Проверка VRAM не покрывает обязательный минимум для продажи.");
             if(!measure)monitor.BeginWindow();
             var allocated=SystemMemory.Read();
             r.Results["ramAfterClMiB"]=allocated.AvailableMiB;
             r.Results["commitAfterClMiB"]=allocated.CommitMiB;
             GpuMemoryBudget.Observe(r,allocated.AvailableMiB,allocated.CommitMiB);
-            r.Results["vramLimit"]=workload.MiB<budget.Size?6:budget.Reason;
+            r.Results["vramLimit"]=growthLimit!=0?growthLimit:workload.MiB<requested?6:
+                custom&&r.Results["vramRequestedMiB"]<budget.Size+(exact?1:GpuMemoryBudget.SegmentMiB)?7:budget.Reason;
             WarmSensors(comp);
+            if(r.Plan.LocalGpu=="vram"){
+                Engine(limits).Gpu(workload,Read,limits.Core,_=>throw new Stop("Рендеринг в режиме VRAM запрещён."));
+                return;
+            }
             bool allowPulses=!dual&&(automatic||cycle&&!restoring||restoring&&r.Results.ContainsKey("dxPulseCount")) &&
                 !shared && r.Plan.SelectedMode==2 && (idle.Hotspot==null||idle.MemoryC==null);
             if(allowPulses&&!saturation){

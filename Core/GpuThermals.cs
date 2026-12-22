@@ -16,6 +16,7 @@ public sealed partial class GpuThermals {
     readonly int? normalRest;
     readonly bool flight;
     public bool ShortFlight {get;}
+    public bool Standalone {get;}
     public bool MonitoredCycle {get;}
     bool sustained;
     readonly Report? fullQueueReport;
@@ -85,6 +86,15 @@ public sealed partial class GpuThermals {
     public GpuThermals(Report r,GpuPlatform platform,int? warning=null,int? damage=null,
         uint? nvCore=null,uint? nvMemory=null,bool localSaturation=false,bool dualCycle=false) {
         if(dualCycle&&(localSaturation||!DualEvidence.Eligible(r)))throw new ArgumentException("Expected a dual GPU profile");
+        Standalone=r.Plan.LocalGpu!=null&&r.Plan.Valid()&&!dualCycle&&!localSaturation;
+        if(Standalone){
+            Platform=platform;
+            Source="Только мониторинг";
+            CoreReadings=new GpuCoreReadings(r);
+            r.Field("Температура GPU","Только мониторинг. Без регулирования и остановки по температуре.");
+            r.Results["gpuMonitorOnly"]=1;
+            return;
+        }
         MonitoredCycle=dualCycle;
         if(dualCycle)CoreReadings=new GpuCoreReadings(r);
         if(localSaturation&&(r.Plan is not {Kind:"gpu",Level:1,Seconds:1200 or 600 or 120 or 900 or 1350 or 2700,Combined:false,Scenario:false,DxProbe:false}
@@ -336,6 +346,10 @@ public sealed partial class GpuThermals {
 
     public bool HasStartMargin(Sample s)=>Margin(s)>8&&s.Temp<startLimit-8;
     public void Check(Sample s,bool idle=false) {
+        if(Standalone){
+            if(s.Temp is not (>=5 and <=145))throw new Stop(GpuSensorWindow.TimeoutMessage,protection:true);
+            return;
+        }
         void Verify(string name,double? value,int limit) {
             if(value>=limit)
                 throw new Stop($"Достигнут температурный предел {name} · {value:0.#} °C при пороге {limit} °C.",protection:true);
@@ -394,7 +408,7 @@ public sealed partial class GpuThermals {
     public void CheckRise(Sample before,Sample now) {
         // Every live OpenCL poll has passed the absolute, device and
         // channel checks. A rise alone is not a new temperature limit.
-        if(MonitoredCycle)return;
+        if(MonitoredCycle||Standalone)return;
         if(fixedSession||Continuing){
             Check(now);
             if(now.Temp-before.Temp>=12||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12){

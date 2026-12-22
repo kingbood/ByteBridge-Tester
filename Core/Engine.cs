@@ -20,6 +20,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
     Action<Sample,double>? publishGrant;
     static bool Graphics(string phase)=>phase is "render" or "gpuWarmup";
     public void Run(Func<Sample> read, double limit, Func<double,string> stage, Func<double,double?> step, bool gentle=false,bool continuous=false) {
+        if(report.Plan.LocalGpu!=null){RunLocal(read,stage,step);return;}
         bool saturation=continuous&&report.Results.GetValueOrDefault("dxFlow99")==1;
         if(gpuLimits?.RestC!=null&&!saturation)throw new Stop("Неподходящий режим диагностики GPU.",protection:true);
         if(continuous)governor=publishGrant!=null?new FixedQueueDispatch(report.Plan.SelectedMode):saturation&&report.Plan.DxOnly?new FlightGovernor(report.Plan.SelectedMode):new ContinuousGovernor(report.Plan.SelectedMode,saturation);
@@ -45,7 +46,8 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         bool DirectDispatch(string phase)=>report.Plan.Kind=="gpu" && !gentle &&
             !report.Plan.Combined && !report.Plan.DxProbe &&
             (phase is "vram" or "warmVram" || cycle&&phase is "stress" or "bench");
-        var adaptive=report.Plan.Kind=="cpu" || control!=null&&!cycle ? new AdaptiveDuty(control!=null):null;
+        bool pacedCpu=report.Plan.Kind=="cpu"&&!report.Plan.Combined&&!report.Plan.Scenario;
+        var adaptive=report.Plan.Kind=="cpu" || control!=null&&!cycle ? new AdaptiveDuty(control!=null,pacedCpu):null;
         if(control!=null && report.Plan.SelectedMode==3)report.Results["dxAdaptive"]=1;
         report.ObserveGpuSignals(last);
         report.Samples.Add(last); notify(last); checkPower();
@@ -345,13 +347,18 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             }
             // Slow batches can require several seconds of cooling. Wait in
             // short slices so temperature, power and memory are still polled.
-            if(waitCredit>=.001 || (gentle&&waitCredit>0)) {
+            // Amortise OS scheduler ticks across small verified CPU batches.
+            // Never borrow idle time across a hot sample or phase change.
+            bool stableCpu=pacedCpu&&adaptive?.Cooling==false&&last.Temp is double cpuC&&
+                limit-cpuC>=18&&!powerLimited&&sec-sampleAt<1.5;
+            if(pacedCpu&&!stableCpu)waitCredit=Math.Max(0,waitCredit);
+            if(waitCredit>=(stableCpu?.010:.001) || (gentle&&waitCredit>0)) {
                 double start=Active;
                 var span=Math.Min(waitCredit,Math.Min(.2,Math.Min(next,Deadline)-start));
                 if(span>0) Thread.Sleep(Math.Max(1,(int)(span*1000)));
                 // Windows may round a short sleep up by one timer tick.
                 // Count this idle time once, never bank long scheduler stalls.
-                bool credit=measuredPhase=="render"&&control?.CanCreditSleep==true;
+                bool credit=stableCpu||measuredPhase=="render"&&control?.CanCreditSleep==true;
                 // Carry timer overshoot across short OpenCL dispatches too.
                 if(control!=null && measuredPhase is ("vram" or "warmVram" or "stress" or "bench")
                     && adaptive?.Cooling==false && gpuLimits?.Margin(last)>12)credit=true;
@@ -392,7 +399,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 if(report.Plan.Kind=="cpu")duty=adaptive.Budget;
                 else duty=Math.Min(duty,adaptive.Budget);
             }
-            if(waitCredit<0 && (measuredPhase=="render"
+            if(!stableCpu && waitCredit<0 && (measuredPhase=="render"
                 ? control?.CanCreditSleep!=true || duty<control.Duty
                 : control==null || adaptive?.Cooling!=false || !(gpuLimits?.Margin(last)>12)))waitCredit=0;
             try {
@@ -404,6 +411,10 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                     && last.Load is >=0 and <=100 && !powerLimited
                     && report.Results.GetValueOrDefault("slowdownFlags")==0;
                 bool streaming=continuous&&Graphics(measuredPhase);
+                if(!streaming&&measuredPhase=="render"&&report.Plan.LocalGpu is "dx" or "gl"){
+                    renderDuty=last.GpuCooling?0:duty;
+                    canDrawLoad=false;
+                }
                 if(streaming){
                     // Charge the actual in-flight interval inside the pump,
                     // never a single tiny poll as if it were the whole job.
@@ -427,7 +438,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 activity+=cost;
                 if(DirectDispatch(measuredPhase)){waitCredit=0;continue;}
                 // CPU verification may overlap GPU work; never subtract it from the duty budget.
-                waitCredit+=Math.Max(gentle?.020:0,Math.Max(cost,.0001)*(1/duty-1));
+                waitCredit+=Math.Max(gentle?.020:0,(stableCpu?cost:Math.Max(cost,.0001))*(1/duty-1));
                 if(measuredPhase=="render" && control!=null) {
                     if(canOverlap&&!pacing.Queued) {
                         report.Results.TryAdd("dxFirstOverlapSec",Math.Round(begin,3));
@@ -454,11 +465,13 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             (report.Results.GetValueOrDefault("dxFrames")==0||report.Results.GetValueOrDefault("dxContinuous")==1);
         if(continuous)report.Results["dxContinuous"]=1;
         if(benchmark!=null)report.Results["gpuProof"]=1;
+        bool memoryOnly=report.Plan.LocalGpu=="vram";
         var scene=new GraphicsBenchmark(report);
         report.Results["vramBufferMiB"]=gpu.MiB;
         report.Results["vramPatterns"]=OpenCl.MemoryPatterns;
         report.Results["vramSegments"]=gpu.Segments;
-        var schedule=RenderControl.Schedule(report.Plan.Seconds);
+        var schedule=memoryOnly?(Vram:report.Plan.Seconds,Compute:0,Render:0,Warm:0,Bench:0)
+            :RenderControl.Schedule(report.Plan.Seconds);
         double baseStart=schedule.Vram+schedule.Compute;
         bool timed=continuous && warmup!=null && (offset<baseStart||report.Results.ContainsKey("dxWarmupSec"));
         bool warming=timed && !report.Results.ContainsKey("dxWarmupReady");
@@ -476,6 +489,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         if(report.Resume!=null&&report.Resume.Values.GetValueOrDefault("vramBufferMiB")!=gpu.MiB)
             throw new Stop("Параметры задания не совпали. Изменился объём буфера VRAM.");
         string Phase(double t) {
+            if(memoryOnly)return "vram";
             scene.Observe(t);
             if(t<schedule.Vram)return "vram";
             if(t<baseStart||dualPass!=null)return "stress";
@@ -541,8 +555,9 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             for(int i=0;i<16;i++) {
                 Memory(phase);
                 if(Stopwatch.GetElapsedTime(start).TotalMilliseconds>=12 ||
-                    gpuLimits==null || gpuLimits.Margin(report.Samples[^1])<=12 ||
-                    (phase=="vram"?Active>=schedule.Vram:Active>=Deadline-schedule.Bench))break;
+                    gpuLimits==null || (!memoryOnly&&gpuLimits.Margin(report.Samples[^1])<=12) ||
+                    (memoryOnly&&Active>=localSubmitUntil) ||
+                    (memoryOnly?Active>=Deadline:phase=="vram"?Active>=schedule.Vram:Active>=Deadline-schedule.Bench))break;
             }
         }
         void CheckRender() {
@@ -580,6 +595,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 Thread.Sleep(10);
                 return null;
             }
+            if(memoryOnly){Sweep("vram");return null;}
             if(preflight) {
                 var diff=gpu.ComputeStep(0,1);
                 Verify("gpuPreflightErrors",diff,"Пробная сверка OpenCL");
@@ -667,6 +683,11 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             report.Passes=runs;
             return speed;
         },continuous:continuous);
+        if(memoryOnly){
+            if(gpu.Rounds<OpenCl.MemoryPatterns||!report.Results.ContainsKey("vramErrors"))
+                throw new Stop("Не все 12 шаблонов VRAM проверены за выбранное время.");
+            return;
+        }
         CheckRender();
         if(report.Results.GetValueOrDefault("vramWarmRounds")<OpenCl.MemoryPatterns||integers==0||dispatches==0||time<=0)
             report.Results["gpuIncompleteStages"]=1;
@@ -674,7 +695,13 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         report.Results["clBenchActiveSec"]=Math.Round(time,6);
         report.Results["checkedGflops"]=Math.Round(dispatches*OpenCl.OpsPerDispatch/time/1e9,2);
     }
-    public void Cpu(Func<Sample> read, double limit) {
+    public void Cpu(Func<Sample> read, double limit,Func<(long physical,long commit)>? available=null) {
+        if(report.Plan.CpuWork!=null){
+            var focused=new FocusedCpu(report,available??throw new Stop("Не видны ресурсы Windows."));
+            Run(read,limit,t=>t<30?"ramp":"stress",focused.Step);
+            focused.Finish();
+            return;
+        }
         var cycle=new CpuCycle(report);
         Run(read,limit,cycle.Phase,cycle.Step);
         cycle.Finish();
@@ -691,6 +718,10 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         report.Results["availableRamMiB"]=before.physical;
         report.Results["availableCommitMiB"]=before.commit;
         int mib=RamBuffer(before.physical,before.commit,gentle);
+        if(report.Plan.RamMiB>0){
+            report.Results["ramRequestedMiB"]=report.Plan.RamMiB;
+            mib=Math.Min(mib,report.Plan.RamMiB);
+        }
         if(gentle) report.Miss("Полная нагрузка ОЗУ без термодатчика CPU недоступна");
         if(report.Resume!=null){
             int old=(int)report.Resume.Values["bufferMiB"];
@@ -698,7 +729,9 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             mib=old;
         }
         report.Results["bufferMiB"]=mib;
-        report.Results["ramPatterns"]=12;
+        int requiredPatterns=report.Plan.RamPattern==0?12:2;
+        report.Results["ramPatterns"]=requiredPatterns;
+        if(requiredPatterns==2)report.Results["ramPatternStart"]=report.Plan.RamPattern+1;
         var buffer=GC.AllocateUninitializedArray<uint>(mib*262144);
         var sweep=new RamSweep(gentle);sweep.Restore(report.Passes);
         Run(read,Math.Min(70,Guard.Limit("ram")),_=>sweep.Filling?"fill":"verify",t=>{
@@ -711,7 +744,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             if(gentle&&sweep.Passes>=8) throw new Stop("Проверены восемь шаблонов на малой выборке. Без температуры CPU полный тест ОЗУ недоступен.");
             return Math.Round(1/Math.Max(.000001,Stopwatch.GetElapsedTime(stamp).TotalSeconds),2);
         },gentle);
-        if(sweep.Passes<12) throw new Stop("Не все 12 шаблонов ОЗУ проверены.");
+        if(sweep.Passes<requiredPatterns) throw new Stop($"Не все шаблоны ОЗУ проверены. Требуется {requiredPatterns}.");
         if(gentle) throw new Stop("Проверена только малая выборка ОЗУ без интенсивной нагрузки. Термодатчик CPU недоступен.");
     }
 }

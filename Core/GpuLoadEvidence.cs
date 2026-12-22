@@ -81,7 +81,7 @@ public static class GpuLoadEvidence {
     public static bool ProfileReached(Report report) => Measure(report);
     static bool Measure(Report report) {
         var plan=report.Plan;
-        if(plan.Kind!="gpu"||plan.DxProbe||plan.Combined||!plan.Valid())return false;
+        if(plan.Kind!="gpu"||plan.LocalGpu!=null||plan.DxProbe||plan.Combined||!plan.Valid())return false;
         if(!plan.DxOnly)MinuteLoads(report);
         var (low,high)=plan.SelectedMode switch {
             1=>(40,60), 2=>(70,85), 3=>(90,report.Results.GetValueOrDefault("dxAdaptive")==1?100:95),

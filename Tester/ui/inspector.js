@@ -53,6 +53,7 @@ const InspectorUI=(()=>{
    mode='';request++;clear()
    dlg.close();render()
  }
+ let preferredGroup=null
  function show(next){
    if(next!=='test'&&(!local()||state==='running'))return
    mode=next;request++;clear()
@@ -94,7 +95,7 @@ const InspectorUI=(()=>{
      b.innerHTML=icon(icons[group]||'file',19)+esc(group)
      b.onclick=()=>select(group);menu.append(b);buttons.set(group,b)
    }
-   select('Сводка')
+   select(groups.has(preferredGroup)?preferredGroup:'Сводка');preferredGroup=null
  }
  function packet(p){
    if(p.request!==request||!dlg.open||mode==='test')return
@@ -329,5 +330,5 @@ const InspectorUI=(()=>{
  el('sensorsMode').onclick=()=>show('sensors')
  el('exitInspector').onclick=close
  dlg.oncancel=e=>{e.preventDefault();close()}
- return {open:()=>show('overview'),close,packet,history,sample}
+ return {open:group=>{preferredGroup=group;show('overview')},sensors:()=>show('sensors'),close,packet,history,sample}
 })()

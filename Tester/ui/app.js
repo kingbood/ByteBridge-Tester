@@ -5,6 +5,7 @@ const demo=!host
 const send=(action,fields={})=>host?.postMessage({action,...fields})
 let scene
 const shapes={
+ computer:'M3 4h18v13H3zM12 17v4M7 21h10',
  zoom:'M20 20l-5-5M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM10 7v6M7 10h6',
  reset:'M3 5v5h5M4 10a8.6 8.6 0 1 1 .6 6',
 
@@ -38,6 +39,9 @@ const profiles={
 }
 const keys={ temp:['Температура','°C','#ed7946','temp'],hotspot:['Hotspot','°C','#ed7946','temp'],load:['Загрузка','%','var(--blue)','load'],mhz:['Частота ядра','МГц','#8262de','mhz'],watts:['Мощность','Вт','var(--blue)','watts'],rpm:['Вентилятор','об/мин','#5685ce','load'],memoryMhz:['Частота памяти','МГц','#7654d9','mhz'],memoryC:['Память','°C','#ed7946','temp'],rate:['Скорость','МиБ/с','var(--blue)','mhz'],sec:['Время','с','#7493ab','time'],passes:['Проходы','','#427ed6','check'],errors:['Ошибки','','#e58638','help']}
 const labels={
+ ataThresholdCount:'Порогов SMART производителя',ataThresholdRestores:'Опросов с восстановлением порогов по ID',storageElevationNeeded:'Нужно повышение прав',
+ cpuBufferSweeps:'Полных сверок буфера',cpuBufferCheckedMiB:'Проверенный буфер, МиБ',cpuFocusedErrors:'Ошибки сверки',cacheKiBPerWorker:'Размер на поток, КиБ',readBlockKiB:'Размер блока, КиБ',ramPatternStart:'Первый шаблон пары',
+ activeSec:'Активная работа, с',vramStepMiB:'Шаг выделения VRAM, МиБ',vramTargetReached:'Достигнута цель с учётом шага (1 — да)',vramBudgetCoveragePct:'Проверено от доступного бюджета, %',vramAlignedRequestMiB:'Цель проверки, МиБ',ramRequestedMiB:'Запрошено ОЗУ, МиБ',
  gpuLoadMissing:'Пропуски замеров загрузки GPU',gpuClockMissing:'Пропуски замеров частоты GPU',
  gpuSensorDisagreement:'Расхождения показаний датчиков',gpuPerformanceDrops:'Падения частоты под нагрузкой',
  gpuTemperatureRise:'Быстрый рост температуры GPU',gpuTemperatureRetries:'Попытки восстановить контроль температуры',
@@ -119,7 +123,7 @@ const local=()=>!demo&&!locked&&!conf.online
 const disk=()=>kind==='ssd'||kind==='hdd'
 const levelNames=['','Basic','Standard','Pro']
 const levelTimes=(k=kind)=>conf.levels?.[k]
-const extended=()=>disk()&&local()&&!level&&seconds===3600
+const extended=()=>disk()&&local()&&!level&&(partTest?partTest==='sequential':seconds===3600)
 const sequential=()=>disk()&&(level===3||extended())
 const lengthText=n=>{
  const h=Math.floor(n/3600),m=Math.floor(n%3600/60),s=n%60
@@ -129,7 +133,240 @@ const glWindowSeconds=600,gpuRestSeconds=60
 const graphicsExtra=glWindowSeconds+gpuRestSeconds
 const restTime=v=>Math.max(0,Math.ceil((v?.gpuRestPlanSec||0)-(v?.gpuRestSec||0)))
 const gpuWallSec=(s,v)=>s.sec+(s.phase==='gpuRest'?0:v?.gpuRestSec||0)+(v?.glExtensionSec||0)
-const plansOpenGL=()=>kind==='gpu'&&!probing&&!demo&&renderWidth>=1920&&!flow99Plan()&&(!conf.buyer||gpuMode>1)
+let singleTest=null
+const localGpuTests={
+ vram:['Видеопамять (VRAM)','Запись и сверка 12 шаблонов без 3D-нагрузки. Процент рассчитывается от доступной памяти.'],
+ compute:['Точность вычислений GPU','Видеокарта решает задачи с целыми и дробными числами через OpenCL. Тестер сверяет ответы с эталоном.'],
+ dx:['3D-нагрузка (DirectX 11)','Нагрузка на графическое ядро и сверка пар кадров в DirectX 11.'],
+ gl:['3D-нагрузка (OpenGL)','Нагрузка на графическое ядро и сверка пар кадров в OpenGL.']
+}
+const canChooseGpu=()=>kind==='gpu'&&local()&&!conf.buyer&&!conf.pages&&!conf.laptopId&&!series&&state==='idle'
+let desktopTest='vram',desktopSeconds=300,desktopWidth=1920
+let memoryUnit='%',memoryValues={'%':80,'МиБ':512}
+const presetKey='bb.local.diagnostics.v1'
+function restorePreset(){
+ try{
+   const p=JSON.parse(localStorage.getItem(presetKey))
+   if(!p||!Object.hasOwn(localGpuTests,p.id)||!Number.isInteger(p.minutes)||p.minutes<1||p.minutes>60||
+     !gpuWidths.includes(p.width)||!['%','МиБ'].includes(p.unit)||!Number.isInteger(p.amount)||
+     (p.unit==='%'?p.amount<1||p.amount>100:p.amount<32||p.amount>32768))return
+   desktopTest=p.id;desktopSeconds=p.minutes*60;desktopWidth=p.width
+   memoryUnit=p.unit;memoryValues[p.unit]=p.amount
+ }catch{}
+}
+function savePreset(){
+ try{localStorage.setItem(presetKey,JSON.stringify({id:desktopTest,minutes:desktopSeconds/60,width:desktopWidth,unit:memoryUnit,amount:memoryValues[memoryUnit]}))}catch{}
+}
+const desktopHome=()=>local()&&!conf.buyer&&!conf.pages&&!conf.laptopId&&!series&&!conf.resumeKind&&state==='idle'
+const focused=['integer','fpu','cache','memory']
+const diskTests={
+ smart:['Состояние SMART','Считывает состояние, температуру и доступные счётчики ошибок. Без сканирования поверхности.'],
+ sample:['Выборочное чтение','Читает отдельные блоки в разных областях накопителя. Измеряет скорость и задержки без записи.'],
+ random:['Случайное чтение 4 КиБ','Читает по одному блоку в разных зонах диска без записи. Измеряет задержки и число операций в секунду при глубине очереди 1.'],
+ sequential:['Последовательное чтение','Читает диск по порядку до конца или до заданного времени. В отчёт попадёт только прочитанная часть.']
+}
+const componentTests={
+ gpu:localGpuTests,
+ cpu:{
+  cpu:['Стресс-тест процессора','Проверяет целые числа, дроби и матрицы. Автоматически чередует доступные наборы инструкций.'],
+  integer:['Целые числа','Проверяет умножение 64-битных чисел. Каждое произведение сверяет с расчётом по частям.'],
+  fpu:['Дробные числа · FPU','Проверяет точность FP32 и умножение матриц FP64 по независимым эталонам.'],
+  cache:['Кэш процессора','Проверяет небольшие блоки данных. Точно определить неисправный уровень кэша нельзя.'],
+  memory:['Процессор и ОЗУ','Проверяет вычисления и буфер в ОЗУ. При нехватке памяти буфер уменьшается.'],
+  vector:['Профиль вычислений','Добавляет к основной нагрузке выбранный набор инструкций процессора. В конце измеряет производительность.']
+ },
+ ram:{
+  ram:['Проверка по шаблонам','Записывает и сверяет данные в выделенной ОЗУ. Объём зависит от свободной памяти и доступности датчиков.'],
+  windows:['Диагностика Windows','Для проверки памяти вне работающей Windows потребуется перезагрузка. Сначала сохраните открытые документы.']
+ },
+ ssd:diskTests,hdd:diskTests,
+ mb:{
+  board:['Устройства и ошибки','Проверяет данные платы и BIOS, состояния PCIe, SATA, USB, сети и звука в Windows. Физические разъёмы проверяются вручную.'],
+  observe:['Наблюдение за устройствами','Каждые 30 секунд проверяет список устройств Windows. В конце сверяет события WHEA и Kernel-PnP в системном журнале.'],
+  bios:['Сведения о BIOS','Показывает доступные сведения о прошивке и режиме загрузки. Настройки BIOS сохраняются без изменений.']
+ }
+}
+const selection={cpu:'cpu',ram:'ram',ssd:'smart',hdd:'smart',mb:'board'}
+const currentChoice=()=>kind==='gpu'?desktopTest:selection[kind]
+const minutes={integer:5,fpu:5,cache:5,memory:5,cpu:5,vector:5,ram:5,ssd:10,hdd:10,observe:5}
+const deviceGroup={cpu:'Процессор',gpu:'Видеокарты',ram:'ОЗУ',ssd:'Накопители',hdd:'Накопители',mb:'Плата'}
+let partTest=null
+const soloName=()=>singleTest?localGpuTests[singleTest][0]:partTest?componentTests[kind][partTest][0]:''
+function configurePart(id){
+ if(!desktopHome()||kind==='gpu'||currentChoice()!==id)return
+ if(id==='windows')return $('memoryDiagnostic').click()
+ if(id==='bios')return InspectorUI.open('BIOS')
+ const [label,details]=componentTests[kind][id]
+ const plan={kind,localTask:kind==='cpu'?'cpu':id,seconds:0}
+ const mins=$('partMinutes')
+ if(mins)plan.seconds=mins.valueAsNumber*60
+ if(id==='sample'||id==='random')plan.seconds=kind==='ssd'?60:120
+ if(id==='sequential')plan.extended=true
+ if(kind==='cpu'){
+   if(focused.includes(id)){
+     plan.cpuWork=id
+     plan.steady=$('operandMode').value==='fixed'
+     if(id==='cache')plan.cacheKiB=Number($('cacheSize').value)
+     if(id==='memory')plan.ramMiB=Number($('mixSize').value)
+   }
+   plan.cpuThreads=Number($('partThreads').value)
+   plan.cpuProfile=id==='vector'?$('partProfile').value:'auto'
+ }
+ if(kind==='ram'){plan.ramMiB=$('partAmount').valueAsNumber;plan.ramPattern=Number($('ramPattern').value)}
+ const info=[plan.seconds?(disk()?'До ':'')+lengthText(plan.seconds):'Разовый опрос',
+   kind==='cpu'?'Потоки · '+(plan.cpuThreads||'авто')+' · '+(plan.cpuWork?$('operandMode').selectedOptions[0].textContent:plan.cpuProfile.toUpperCase()):'',
+   plan.cacheKiB?plan.cacheKiB+' КиБ на поток':plan.cpuWork==='memory'?plan.ramMiB+' МиБ':'',
+   kind==='ram'?$('ramPattern').selectedOptions[0].textContent:'',
+   kind==='ram'?'Буфер · '+(plan.ramMiB?plan.ramMiB+' МиБ':'авто'):''].filter(Boolean).join(' · ')
+ const warn=disk()?id==='smart'?'Если дисков несколько, выберите нужный после запуска.':'Сделайте резервную копию важных данных. При признаках неисправности откажитесь от нагрузки. Запись отключена.':kind==='mb'?'Нагрузка не создаётся.':'Сохраните работу и проверьте охлаждение перед нагрузкой.'
+ modal(label,'<p>'+esc(details)+'</p><p><b>'+esc(info)+'</b></p><p>'+warn+'</p>'+
+   '<label><input id="allowLocal" type="checkbox">'+(plan.extended?'Разрешаю последовательное чтение диска и локальный сбор показаний':'Разрешаю локальную проверку и сбор показаний')+' без отправки на сайт</label>',
+   [['Назад',null,'secondary'],['Запустить',()=>{
+    if(!desktopHome()||currentChoice()!==id||!$('allowLocal').checked)return false
+    partTest=id;seconds=plan.seconds;level=0
+    componentClock.stop();clockSec=0;gpuStats={};state='running';samples=[];result=null;idx=0;render()
+    send('start',{plan,consent:true,localConsent:true,extendedConsent:!!plan.extended,share:false})
+   }]])
+ const start=$('dialogActions').lastChild
+ start.disabled=true
+ $('allowLocal').onchange=()=>start.disabled=!$('allowLocal').checked
+}
+function partSettings(box,id){
+ const field=(title,html)=>'<label>'+title+html+'</label>'
+ const timed=[...focused,'cpu','vector','ram','sequential','observe'].includes(id)
+ const key=disk()?kind:id
+ const choices=(name,list)=>'<select id="'+name+'">'+list.map(([val,text])=>'<option value="'+esc(val)+'">'+esc(text)+'</option>').join('')+'</select>'
+ const profiles=(conf.cpuProfiles||['fpu']).filter(p=>p!=='auto')
+ let html=timed?'<fieldset><legend>'+(disk()?'Лимит времени':'Длительность')+', мин</legend>'+[1,5,10].map(v=>'<button data-minute="'+v+'">'+v+'</button>').join('')+'<input id="partMinutes" type="number" aria-label="Минуты от 1 до 60" required min="1" max="60" value="'+minutes[key]+'"></fieldset>':''
+ if(kind==='cpu'){
+   if(id==='cache')html+=field('На каждый поток',choices('cacheSize',[[16,'16 КиБ'],[256,'256 КиБ'],[2048,'2 МиБ']]))
+   if(id==='memory')html+=field('Буфер ОЗУ',choices('mixSize',[64,128,256,512,1024].map(n=>[n,n+' МиБ'])))
+   if(focused.includes(id))html+=field('Данные',choices('operandMode',[['vary','Менять каждый проход'],['fixed','Повторять один набор']]))
+   if(id==='vector')html+=field('Набор инструкций',choices('partProfile',profiles.map(x=>[x,x.toUpperCase()])))
+   html+=field('Потоки',choices('partThreads',[[0,'Авто · '+(conf.maxCpuThreads||1)],...Array.from({length:conf.maxCpuThreads||1},(_,i)=>[i+1,i+1])]))
+ }
+ if(id==='ram')html+=field('Шаблоны',choices('ramPattern',[[0,'Все 12 шаблонов'],[4,'Псевдослучайные данные и инверсия'],[6,'Бегущий бит и инверсия'],[8,'Адрес и обратный адрес']]))
+ if(id==='ram')html+='<fieldset><legend>Буфер ОЗУ, МиБ</legend>'+[0,256,512].map(v=>'<button data-ram="'+v+'">'+(v||'Авто')+'</button>').join('')+'<input id="partAmount" type="number" aria-label="Буфер ОЗУ в МиБ" min="0" max="4096" step="16" required value="0"></fieldset><small>0 — авто. Вручную от 64 до 4096 МиБ с шагом 16.</small>'
+ if(id==='sample'||id==='random')html+='<small>До '+(kind==='ssd'?'1 минуты':'2 минут')+' · только чтение</small>'
+ if(id==='smart')html+='<small>Разовый опрос · только чтение</small>'
+ box.insertAdjacentHTML('beforeend',html)
+ const timeBox=$('partMinutes'),ram=$('partAmount')
+ function validate(){
+   if(ram)ram.setCustomValidity(ram.valueAsNumber>0&&ram.valueAsNumber<64?'Минимум 64 МиБ':'')
+   $('action').disabled=!!box.querySelector('input:invalid')||id==='vector'&&!profiles.length
+   if(timeBox&&timeBox.validity.valid)minutes[key]=timeBox.valueAsNumber
+   for(const b of box.querySelectorAll('[data-minute]'))b.setAttribute('aria-pressed',String(+b.dataset.minute===timeBox.valueAsNumber))
+   for(const b of box.querySelectorAll('[data-ram]'))b.setAttribute('aria-pressed',String(+b.dataset.ram===ram.valueAsNumber))
+ }
+ for(const b of box.querySelectorAll('[data-minute]'))b.onclick=()=>{timeBox.value=b.dataset.minute;validate()}
+ for(const b of box.querySelectorAll('[data-ram]'))b.onclick=()=>{ram.value=b.dataset.ram;validate()}
+ for(const input of box.querySelectorAll('input'))input.oninput=validate
+ validate()
+}
+function desktopView(){
+ const home=desktopHome(),box=$('testSetup'),menu=$('testMenu')
+ document.body.classList.toggle('desktopHome',home)
+ $('marketTools').hidden=!home
+ $('openGuide').onclick=()=>send('market',{route:'guide'})
+ $('openBuy').onclick=()=>send('market',{route:'buy'})
+ $('openSell').onclick=()=>send('market',{route:'sell',kind})
+ box.hidden=menu.hidden=!home
+ menu.replaceChildren()
+ if(!home){box.replaceChildren();return}
+ const gpu=kind==='gpu',selected=currentChoice(),isolated=gpu&&selected!=='full'
+ const item=(text,mark,id,handler)=>{
+   const el=document.createElement('button')
+   if(id){
+     el.dataset.test=id
+     el.setAttribute('aria-pressed',String(selected===id))
+   }
+   el.onclick=handler||(()=>{if(gpu)desktopTest=id;else selection[kind]=id;setup(kind)})
+   el.innerHTML=icon(mark,18)+'<span>'+esc(text)+'</span>'
+   menu.append(el)
+   return el
+ }
+ const short={vram:'Видеопамять',compute:'Вычисления GPU',dx:'3D · DirectX 11',gl:'3D · OpenGL',cpu:'Стресс-тест',vector:'Инструкции CPU',integer:'Целые числа',fpu:'Дробные числа',cache:'Кэш',memory:'CPU и ОЗУ',random:'Чтение 4 КиБ',ram:'Тест памяти',windows:'Тест Windows',sample:'Выборочное чтение',sequential:'Чтение по порядку',board:'Устройства',observe:'Наблюдение',bios:'Версия BIOS'}
+ const marks={vram:'ram',compute:'cpu',smart:'shield',bios:'file',windows:'ram'}
+ menu.classList.toggle('many',kind==='cpu')
+ menu.innerHTML='<div class="menuHead">Выбор теста</div>'
+ for(const [id,[label]] of Object.entries(componentTests[kind]))item(short[id]||label,marks[id]||kind,id)
+ item('Полная проверка','shield','full')
+ menu.insertAdjacentHTML('beforeend','<div class="menuHead">Инструменты</div>')
+ item(kind==='ram'?'Модули памяти':'Характеристики','file',null,()=>InspectorUI.open(deviceGroup[kind]))
+ item('Датчики','time',null,()=>InspectorUI.sensors())
+ item('Свой сценарий','play',null,()=>Builder.open()).id='deskScenario'
+ const descriptions={
+   cpu:'Проверка стабильности процессора и точности вычислений под нагрузкой.',
+   ram:'Запись и чтение шаблонов в свободной оперативной памяти.',
+   mb:'Сведения о плате и наблюдение за ошибками подключённых устройств.',
+   ssd:'Проверка SMART, скорости и стабильности чтения SSD.',
+   hdd:'Проверка SMART, скорости и стабильности чтения жёсткого диска.',
+   gpu:'Видеопамять до и после прогрева, вычисления, графическая нагрузка и бенчмарк.'
+ }
+ const [title,description]=selected!=='full'?componentTests[kind][selected]:['Полная проверка'+(gpu?' GPU':''),descriptions[kind]]
+ const graphics=isolated&&['dx','gl'].includes(desktopTest)
+ box.innerHTML='<div class="deskKicker">'+esc(profiles[kind][0])+'</div><h1 id="testName">'+esc(title)+'</h1><p>'+esc(description)+'</p>'+
+   (isolated?'<fieldset><legend>Длительность, мин</legend>'+[60,300,600].map(n=>'<button data-sec="'+n+'" aria-pressed="'+(n===desktopSeconds)+'">'+n/60+'</button>').join('')+
+    '<input aria-label="Время в минутах от 1 до 60" title="От 1 до 60 минут" type="number" id="deskMinutes" min="1" max="60" required value="'+desktopSeconds/60+'"></fieldset>'+
+    (desktopTest==='vram'?'<fieldset><legend>Объём видеопамяти</legend><input id="deskAmount" aria-label="Объём видеопамяти" type="number" required>'+['%','МиБ'].map(u=>'<button data-unit="'+u+'">'+u+'</button>').join('')+'</fieldset><small id="memoryHint"></small>':'')+
+    (graphics?'<label>Разрешение<select id="deskSize">'+gpuSizeOptions(desktopWidth)+'</select></label>':'')+
+    (desktopTest==='vram'?'':'<small>Выбор видеокарты перед началом нагрузки.</small>'):'')
+ function validate(){
+   const valid=Array.from(box.querySelectorAll('input')).every(x=>x.validity.valid)
+   $('action').disabled=!valid
+   if(!valid)return
+   desktopSeconds=$('deskMinutes').valueAsNumber*60
+   box.querySelectorAll('[data-sec]').forEach(x=>x.setAttribute('aria-pressed',String(Number(x.dataset.sec)===desktopSeconds)))
+   if($('deskAmount'))memoryValues[memoryUnit]=$('deskAmount').valueAsNumber
+ }
+ for(const b of box.querySelectorAll('[data-sec]'))b.onclick=()=>{
+   $('deskMinutes').value=Number(b.dataset.sec)/60;validate()
+ }
+ if(isolated)$('deskMinutes').oninput=validate
+ if($('deskAmount')){
+   const amount=$('deskAmount')
+   function switchUnit(u){
+     memoryUnit=u
+     const pct=u==='%'
+     amount.min=pct?1:32;amount.max=pct?100:32768;amount.value=memoryValues[u]
+     box.querySelectorAll('[data-unit]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.unit===u)))
+     setText('memoryHint',(pct?'Цель до 80% доступного бюджета. Для встроенной графики — доля общего буфера.':'32–32 768 МиБ.')+' Шаг 1 МиБ при измеренном бюджете дискретной карты, иначе 16 МиБ. Объём зависит от ОЗУ и драйвера.')
+     validate()
+   }
+   amount.oninput=validate
+   for(const b of box.querySelectorAll('[data-unit]'))b.onclick=()=>switchUnit(b.dataset.unit)
+   switchUnit(memoryUnit)
+ }
+ if(isolated){
+   const reset=document.createElement('button')
+   reset.id='resetPreset';reset.textContent='Сбросить настройки'
+   reset.onclick=()=>{desktopSeconds=300;desktopWidth=1920;memoryUnit='%';memoryValues={'%':80,'МиБ':512};try{localStorage.removeItem(presetKey)}catch{};desktopView()}
+   box.append(reset)
+ }
+ if(graphics)$('deskSize').onchange=e=>desktopWidth=Number(e.target.value)
+ const full=selected==='full'
+ $('options').hidden=!full
+ if(!full)$('resumeInfo').hidden=true
+ if(!full&&!gpu)partSettings(box,selected)
+ if(disk()&&conf.elevated===false){
+   const note=document.createElement('small')
+   note.id='storageNote'
+   note.textContent='Для SMART и чтения может потребоваться доступ администратора.'
+   const open=document.createElement('button')
+   open.id='storageAdmin'
+   open.textContent='Открыть '+kind.toUpperCase()+' от имени администратора'
+   open.onclick=()=>{
+     if(!desktopHome()||!disk()||conf.elevated!==false)return
+     open.disabled=true
+     send('openStorageAdmin',{kind})
+   }
+   box.append(note,open)
+ }
+ const action=$('action')
+ action.innerHTML=icon('play',17)+(full?'Начать полную проверку':selected==='windows'?'Открыть диагностику Windows':selected==='bios'?'Показать BIOS':'Начать тест')
+ action.onclick=full?chooseScope:gpu?()=>configureGpuTest(desktopTest,true):()=>configurePart(selected)
+}
+const plansOpenGL=()=>!singleTest&&kind==='gpu'&&!probing&&!demo&&renderWidth>=1920&&!flow99Plan()&&(!conf.buyer||gpuMode>1)
 const levelTime=(n,i)=>plansOpenGL()?lengthText(n+graphicsExtra):((disk()&&(i===3||!i))?'до ':'')+lengthText(n)
 const duration=()=>levelTime(seconds,level)
 function completedLevel(r){
@@ -141,13 +378,14 @@ function completedLevel(r){
  return levelNames[p.level]
 }
 function optionsView(){
+ if(soloName()){$('options').textContent=soloName()+(seconds?' · '+lengthText(seconds):'');return}
  const timings=levelTimes(),canPick=state==='idle'&&!conf.buyer&&!series
  const quick=[...(conf.options[kind]||[])]
  if(disk()&&local()&&!quick.includes(3600))quick.push(3600)
  if(canPick&&(timings||(!locked&&kind!=='gpu'&&quick.length>1))){
    const label=timings?'Уровень проверки':disk()?'Режим чтения':'Длительность'
    const variants=timings?'<optgroup label="Уровень проверки">'+timings.map((n,i)=>'<option value="level'+(i+1)+'">'+levelNames[i+1]+' · '+levelTime(n,i+1)+'</option>').join('')+'</optgroup>':''
-   const localModes=!locked&&!conf.online&&!demo?'<optgroup label="Локально · без уровня">'+quick.sort((a,b)=>a-b).map(n=>'<option value="'+n+'">'+(disk()?(n===3600?'Последовательно · ':'Выборка · '):'')+levelTime(n,0)+'</option>').join('')+'</optgroup>':''
+   const localModes=!(desktopHome()&&currentChoice()==='full'&&timings)&&!locked&&!conf.online&&!demo?'<optgroup label="Локально · без уровня">'+quick.sort((a,b)=>a-b).map(n=>'<option value="'+n+'">'+(disk()?(n===3600?'Последовательно · ':'Выборка · '):'')+levelTime(n,0)+'</option>').join('')+'</optgroup>':''
    $('options').innerHTML='<span>'+label+'</span><select id="duration" aria-label="'+label+'">'+variants+localModes+'</select>'
    $('duration').value=level?'level'+level:String(seconds)
    $('duration').onchange=e=>{
@@ -244,7 +482,7 @@ const phaseIndex=phase=>{
 const setText=(id,text)=>{$(id).textContent=text}
 function holdPreview(){
  const phase=samples.at(-1)?.phase
- return !demo&&state==='running'&&(phase==='bench'||isWarmup()||(kind==='gpu'&&phase==='render'))
+ return !demo&&state==='running'&&(singleTest==='vram'||phase==='bench'||isWarmup()||(kind==='gpu'&&phase==='render'))
 }
 function toggleMotion(){
  scene.update(paused||holdPreview(),state==='running',samples.at(-1)?.load);document.body.classList.toggle('paused',paused)
@@ -253,9 +491,10 @@ function toggleMotion(){
 }
 $('motion').onclick=()=>{if(!scene)return;paused=!paused;toggleMotion()}
 if(!demo){
- $('profile').title='Профиль ByteBridge · правой кнопкой выбрать браузер'
+ $('profile').title='Войти или зарегистрироваться · правой кнопкой выбрать браузер'
  $('profile').oncontextmenu=e=>{e.preventDefault();send('openProfile',{choose:true})}
 }
+$('systemInfo').innerHTML=icon('computer',20)
 $('profile').innerHTML=icon('profile',21)
 $('profile').onclick=()=>demo?window.open('https://kingbood.github.io/ByteBridge/#profile','_blank','noopener,noreferrer'):send('openProfile')
 $('help').innerHTML=icon('help',21)
@@ -265,6 +504,7 @@ $('zoom').innerHTML=icon('zoom',17);$('zoom').onclick=()=>scene?.zoom()
 function theme(dark) {
  document.documentElement.classList.toggle('dark',dark)
  scene?.setTheme(dark)
+ if($('passportPanel')&&result)mountPassport(result)
  $('theme').innerHTML=icon(dark?'sun':'moon',21)
  $('theme').title=dark?'Светлая тема':'Тёмная тема'
 }
@@ -304,6 +544,7 @@ function setup(k,preferred=null,keepSeries=false) {
  panel.reset()
  componentClock.stop()
  if(!keepSeries)resetSeries()
+ singleTest=null;partTest=null;lastPointAt=0
  probing=false;renderWidth=1920;gpuMode=1;gpuStats={};flow99Selected=false
  kind=k;state='idle';result=null;device={};samples=[];idx=0;transfer='';write=false
  const p=profiles[k],seller=conf.buyer?conf.sellerPlan:null
@@ -361,7 +602,7 @@ function updateHud(live,s){
 
 function render(){
  const run=state==='running',end=state==='done',last=samples.at(-1)
- const pass=(result?.state==='completed'||flow99Finished(result))&&!(kind==='gpu'&&(result?.errors>0||gpuNotices.failed(result?.results)))
+ const pass=(result?.state==='completed'||flow99Finished(result)||soloName()&&result?.state==='diagnostic'&&!result?.errors)&&!(kind==='gpu'&&(result?.errors>0||gpuNotices.failed(result?.results)))
  const studio=document.body.classList.contains('gpuDashboard')
  updateHud(run&&!studio,last)
  const in3d=run&&!demo&&kind==='gpu'&&last?.phase==='render'
@@ -369,8 +610,8 @@ function render(){
  document.body.classList.toggle('dxScene',in3d||calibrating&&!$('dxLive').hidden)
  if(!in3d&&!calibrating)clearPreview($('dxLive'))
  const secs=(end&&result?result.elapsed+(result.results?.glExtensionSec||0)+(result.results?.gpuRestSec||0):null)??Math.max(clockSec,last?.sec||0)
- $('notebook').hidden=$('builder').hidden=$('systemInfo').hidden=!local()||run&&!studio
- $('builder').disabled=$('systemInfo').disabled=run
+ $('notebook').hidden=$('systemInfo').hidden=!local()||run&&!studio
+ $('systemInfo').disabled=run
  document.body.dataset.test=state
  $('history').hidden=demo||kind==='mb'||!samples.length
  $('watch').disabled=run
@@ -381,7 +622,10 @@ function render(){
  $('resumeInfo').hidden=!point||state!=='idle'
  if(point)setText('resumeInfo','Сохранено '+time(point.at)+' из '+time(point.plan.seconds+warmupSeconds(point.dxWarmupSec))+(conf.live?'. Продолжить можно с интернетом. Для нового теста запросите задание на сайте.':'. Нажмите «Начать проверку», чтобы продолжить или начать заново.'))
  $('safety').innerHTML=icon('shield',17)+(kind==='mb'?'Наблюдение без нагрузки. Настройки BIOS не меняются.':disk()&&level?(level===3?'Без записи. Полное чтение может занять до 24 часов.':'Без записи. Тест охватывает выборку участков диска.'):extended()?'Без записи. За час может быть прочитана только часть диска.':kind==='hdd'?'Без записи на диск. Тест охватывает только выборку секторов.':kind==='ssd'?'Пробная запись включается только с вашего согласия.':kind==='ram'?'Тест охватывает только выделенную память.':'Контроль температуры и автоматическая остановка нагрузки.')
- if(kind==='gpu'&&!demo&&(run||end)){
+ if(disk()&&(partTest||desktopHome()&&currentChoice()!=='full'))$('safety').innerHTML=icon('shield',17)+'Только чтение. Данные на диске не изменяются.'
+ if(kind==='gpu'&&(singleTest||desktopHome()&&desktopTest!=='full')){
+   $('safety').innerHTML=icon('time',17)+'Температура записывается. При перегреве остановите тест вручную.'
+ }else if(kind==='gpu'&&!demo&&(run||end)){
    const v=end?result.results||{}:gpuStats
    if(Number.isFinite(v.hotspotStopC)&&Number.isFinite(v.vramStopC)&&Number.isFinite(v.stopC)){
      const reserve=Math.min(v.stopC-(last?.temp??0),v.hotspotStopC-(last?.hotspot??0),v.vramStopC-(last?.memoryC??0))
@@ -393,12 +637,15 @@ function render(){
  scene.update(paused||holdPreview()||$('inspector').open,run,last?.load)
  $('tabs').querySelectorAll('button').forEach(b=>b.disabled=locked||run)
  if((run||end)&&$('options').dataset.state!==state)optionsView()
+ $('options').hidden=false
  $('options').dataset.state=state
  let percent=pass?100:seconds?Math.min(99,Math.floor((FlowHUD.progress($('dxLive'))??Math.max(0,secs-gpuExtra()+extraGL())/(seconds+extraGL()))*100)):run?25:0
  setText('percent',percent+'%')
  $('bar').style.width=percent+'%'
  document.querySelector('.track').setAttribute('aria-valuenow',percent)
  setText('stepTitle',end?(pass?'Проверка завершена':result?.state==='fault'?'Обнаружена ошибка':'Неполная проверка'):studio?'Проверка GPU':run?'Идёт проверка':'Этапы проверки')
+ $('stepTitle').toggleAttribute('data-isolated',!!soloName())
+ if(soloName()&&(end||run))setText('stepTitle',soloName())
  const stages=[...profiles[kind][3]]
  const dual=dualCycle()||state==='idle'&&plansOpenGL()||studio&&!last&&plansOpenGL()
  if(dual){
@@ -411,24 +658,26 @@ function render(){
  if(sequential())stages[2]='Последовательное чтение'
  if(kind==='mb'&&level)stages[2]='Наблюдение за PnP'
  if(write)stages.splice(2,0,'Запись и сверка файла')
- const outcomes=end&&!demo?stageEvidence(result):null
+ if(soloName())stages.splice(0,stages.length,soloName())
+ const outcomes=end&&!demo&&!soloName()?stageEvidence(result):null
  // Progress can move on while a mismatch remains recorded on its own step.
  const issues=kind==='gpu'&&run?[gpuStats.gpuPreflightErrors,gpuStats.vramInitialErrors,
    gpuStats.computeErrors||gpuStats.integerErrors,gpuStats.dxErrors,...(dual?[gpuStats.glErrors]:[]),
    gpuStats.vramWarmErrors,gpuStats.gfxErrors]:[]
  $('steps').innerHTML=stages.map((s,i)=>{
-   const outcome=outcomes?.[i],failed=outcome?.fault||issues[i]>0,active=run&&i===idx
-   const done=outcome?outcome.ok:!failed&&(pass||i<idx)
+   const outcome=outcomes?.[i],failed=soloName()?result?.state==="fault":outcome?.fault||issues[i]>0,active=run&&(soloName()||i===idx)
+   const done=soloName()?pass:outcome?outcome.ok:!failed&&(pass||i<idx)
    const phaseStart=active&&last?(gpuStats.glRunning&&Number.isFinite(gpuStats.apiSec)?last.sec-gpuStats.apiSec+(isWarmup()?0:gpuStats.dxWarmupSec||0):samples.find(sample=>sample.phase===last.phase)?.sec):0
    return `<div class="step ${done?'ok':active?'live':''}${failed?' failed':''}"><span>${done?icon('check',15):failed?'!':i+1}</span>${s}${active&&seconds?'<small title="Время этапа" data-start="'+(phaseStart??secs)+'">'+time(Math.max(0,secs-(phaseStart??secs)))+'</small>':''}</div>`
  }).join('')
- setText('sceneStatus',end?(pass?'Завершено':'Остановлено'):run?(last?.phase==='gpuRest'?'Отдых · '+time(restTime(gpuStats)):isWarmup()?'Прогрев · вне зачёта':last?.phase==='render'?(gpuStats.glRunning?'OpenGL':'DirectX 11')+' · сверка кадров':last?'Измерение показателей':'Инициализация'):'Ожидание запуска')
+ setText('sceneStatus',end?(pass?'Завершено':'Остановлено'):run?(last?.phase==='gpuRest'?'Отдых · '+time(restTime(gpuStats)):isWarmup()?'Прогрев · вне зачёта':last?.phase==='render'?(singleTest==='gl'||gpuStats.glRunning?'OpenGL':'DirectX 11')+' · сверка кадров':last?'Измерение показателей':'Инициализация'):'Ожидание запуска')
  $('sceneInfo').innerHTML=icon('time',15)+' '+(seconds?(run||end?time(secs)+' / ':'')+time(seconds+gpuExtra()):duration())
  let button=$('action')
  button.disabled=false; button.classList.toggle('danger',run)
- button.innerHTML=run?icon('stop',16)+'Остановить тест':end?icon('file')+'Открыть отчёт':icon('play',17)+(demo?'Запустить демо':'Начать проверку')
- button.onclick=run?cancel:end?report:chooseScope
- const remaining=clockStatus(secs)
+ button.innerHTML=run?icon('stop',16)+'Остановить тест':end?icon('file')+'Открыть отчёт':icon('play',17)+(demo?'Запустить демо':canChooseGpu()?'Выбрать тест':'Начать проверку')
+ button.onclick=run?cancel:end?report:canChooseGpu()?chooseGpuTest:chooseScope
+ desktopView()
+ const remaining=partTest&&!seconds?'Опрос устройства…':clockStatus(secs)
  setText('status',run?(last?remaining:'Чтение сведений об устройстве…'):end?(transfer==='waitingTab'?'Ожидаем исходную вкладку сайта…':transfer==='manualTab'?'Откройте ссылку в исходном браузере.':transfer==='browser'?'Сводка передана во вкладку сайта.':transfer==='copied'?'Ссылка скопирована':transfer==='sent'?'Отчёт принят сервером':transfer==='retry'?'Не удалось отправить отчёт':transfer==='sending'?'Отправка отчёта…':result.reason.slice(0,125)):demo?'Демонстрация без нагрузки на оборудование':conf.online?(conf.buyer?'Заказ № ':'Объявление № ')+conf.listing:'Устройство определится при запуске')
  if(probing){
    const ok=result?.state==='diagnostic'
@@ -441,14 +690,20 @@ function render(){
    document.querySelector('.track').setAttribute('aria-valuenow',pct)
    setText('steps','Только сверка кадров. Без оценки и паспорта.')
  }
+ if(singleTest&&run){
+   const x=gpuStats
+   setText('stepTitle',localGpuTests[singleTest][0])
+   setText('sceneStatus',singleTest==='vram'?(x.vramBufferMiB?'Буфер '+x.vramBufferMiB+' МиБ · проходов '+(x.vramRounds||0):'Подготовка буферов'):
+     singleTest==='compute'?'Целочисленных сверок '+(x.integerRuns||0):'Сверено пар кадров '+(x.dxFrames||0))
+ }
  metrics()
- $('options').hidden=run
+ $('options').hidden=run||desktopHome()&&currentChoice()!=='full'
  const planSec=probing?0:seconds+(kind==='gpu'&&dual?graphicsExtra:0)
  const hasTimeline=studio||kind==='gpu'&&end&&$('flowChart')?.hidden===false
  $('componentChart').hidden=hasTimeline
  if(!hasTimeline)partChart.render({kind,seconds:planSec,samples,elapsed:secs,state,device,level,write})
  if(!studio)panel.render({kind,samples,elapsed:secs,state,device,level,write,dual,planSec,
-    renderWidth,seconds,result,stats:end?result?.results||{}:gpuStats,probing})
+    renderWidth,seconds,result,singleLabel:soloName()||null,stats:end?result?.results||{}:gpuStats,probing})
  if((in3d||calibrating)&&!probing)FlowHUD.refresh()
  if(end&&series?.finish){
    button.textContent='Итоги сценария';button.onclick=scenarioSummary
@@ -512,6 +767,43 @@ function gpuSettings(){
  <output aria-live="polite" id="gpuHint"></output>
  <p>Фактическая загрузка может отличаться от цели. При полосах или мерцании нажмите «Остановить тест».</p></section>`
 }
+function chooseGpuTest(){
+ if(!canChooseGpu())return
+ modal('Что проверить на видеокарте?',`<button class="choice" id="gpuFull"><b>Полная проверка</b> · все этапы</button>
+ <p>После отдельной проверки откроется паспорт с её результатами. Подтверждение для продажи выдаёт сервер.</p>
+ ${Object.entries(localGpuTests).map(([id,[label]])=>'<button class="choice" data-test="'+id+'">'+label+'</button>').join('')}`,[['Отмена',null,'secondary']])
+ $('gpuFull').onclick=()=>{dialog.close();chooseScope()}
+ for(const b of $('content').querySelectorAll('[data-test]'))b.onclick=()=>configureGpuTest(b.dataset.test)
+}
+function configureGpuTest(id,fromHome=false){
+ if(!canChooseGpu()||!Object.hasOwn(localGpuTests,id))return
+ const graphics=id==='dx'||id==='gl'
+ const [title,description]=localGpuTests[id]
+ const memory=id==='vram'?(memoryUnit==='%'?{vramPercent:memoryValues['%']}:{vramMiB:memoryValues['МиБ']}):{}
+ const summary=id==='vram'?'<p><b>Запрошено '+memoryValues[memoryUnit]+' '+memoryUnit+'</b>. Для дискретной карты цель ограничена 80% доступного бюджета. Объём зависит от ОЗУ и драйвера. Минимум 32 МиБ. Для дискретной карты с известным бюджетом процент округляется вверх до целого МиБ.</p>':''
+ modal(title,`<section class="gpuPlan"><p>${description}</p>${summary}<div>
+ <label>Длительность<select id="localTime">${Array.from({length:60},(_,i)=>'<option value="'+(i+1)*60+'">'+(i+1)+' мин</option>').join('')}</select></label>
+ ${graphics?'<label>Разрешение<select id="localSize">'+gpuSizeOptions(1920)+'</select></label>':''}</div>
+ <p>Если видеокарт несколько, выберите нужную перед началом нагрузки.</p></section>
+ <p><b>Температура только записывается.</b> В этом тесте ByteBridge не снизит нагрузку и не остановит её при нагреве. Следите за показаниями и остановите тест вручную при перегреве.</p>
+ <p>Сохраните работу, закройте игры и проверьте охлаждение. Возможны зависание и потеря данных. Оставайтесь рядом. При сбоях изображения остановите тест.</p>
+ <label><input id="allowLocal" type="checkbox">Согласен на нагрузку и сбор локальных показаний без отправки на сайт</label>`,
+ [['Назад',()=>{if(fromHome)return true;chooseGpuTest();return false},'secondary'],['Запустить',()=>{
+   if(!canChooseGpu()||!$('allowLocal').checked)return false
+   singleTest=id;seconds=Number($('localTime').value);level=0;gpuMode=1
+   renderWidth=graphics?Number($('localSize').value):0
+   desktopTest=id;desktopSeconds=seconds;if(graphics)desktopWidth=renderWidth;savePreset()
+   componentClock.stop();clockSec=0;gpuStats={};state='running';samples=[];result=null;idx=0;render()
+   send('start',{plan:{kind:'gpu',seconds,localGpu:id,renderWidth,gpuMode,...memory},consent:true,localConsent:true,share:false})
+ }]])
+ if(fromHome){
+   $('localTime').value=String(desktopSeconds)
+   if(graphics)$('localSize').value=String(desktopWidth)
+ }
+ const startButton=$('dialogActions').lastChild
+ startButton.disabled=true
+ $('allowLocal').onchange=()=>startButton.disabled=!$('allowLocal').checked
+}
 function chooseScope(){
  if(!local()||!conf.notebookDetected||conf.laptopId||series)return consent()
  const single={gpu:'видеокарту',cpu:'процессор',ram:'оперативную память',ssd:'SSD',hdd:'HDD',mb:'материнскую плату'}[kind]
@@ -537,7 +829,7 @@ function consent(){
  <p>В отчёт войдут модель, характеристики, хеш доступного идентификатора, показания датчиков и результаты${kind==='mb'&&!level?'':', включая число аппаратных ошибок в журнале Windows за время теста'}. Файлы, экран и звук не собираются.</p>
  ${disk()?'<p><b>Сначала сохраните резервную копию на другом носителе.</b> Если диск уже сбоит, откажитесь от нагрузки.</p>':''}
  ${disk()&&(extended()||level)?'<label id="readConsent" '+(sequential()?'':'hidden')+'><input id="allowExtended" type="checkbox">Разрешаю последовательное чтение выбранного диска до '+(level?'24 часов':'60 минут')+' без записи</label>':kind==='ssd'&&!conf.buyer?'<label><input id="allowWrite" type="checkbox">Разрешить запись и сверку 64 МиБ в новом временном файле на выбранном SSD</label>':''}
- ${conf.history&&level?'<label><input type="checkbox" id="saveHistory" checked>Сохранить сводку в «Мои тесты» на ByteBridge</label><p>Откроется браузер профиля или браузер по умолчанию. Сводка без подписи сервера останется в этом браузере. Для передачи разрешите доступ к локальной сети. Паспорт действует 7 дней.</p>':''}
+ ${conf.history&&level?'<label><input type="checkbox" id="saveHistory">Сохранить сводку в «Мои тесты» на ByteBridge</label><p>Откроется браузер профиля или браузер по умолчанию. Сводка без подписи сервера останется в этом браузере. Для передачи разрешите доступ к локальной сети. Паспорт действует 7 дней.</p>':''}
  <label><input type="checkbox" id="allowTest">Согласен на диагностику и сбор указанных данных</label>
  ${conf.pages?'<label><input type="checkbox" id="allowSend">Вернуть сводку проверки в '+target+' № '+esc(conf.listing)+' через '+esc(conf.origin)+'</label><p>Оставьте исходную вкладку открытой. Если результат не появился, вставьте в неё ссылку из тестера. Сводка включает модель, результаты, поминутные максимумы температуры и хеш идентификатора детали, если он доступен. Серийный номер не передаётся. Файл установки содержит одноразовый ключ, не пересылайте его.</p>':conf.online?'<label><input type="checkbox" id="allowSend">Передать отчёт и хеш идентификатора устройства, если доступен. '+target+' № '+esc(conf.listing)+' на '+esc(conf.origin)+'</label>':'<p>Проверка локальная. Данные не отправляются.</p>'}
  ${conf.live?'<p>Во время теста сервер получает контрольные замеры. При отмене они останутся на сервере без итогового отчёта. Назначение задания и получатель заданы сервером.</p>':''}`,[['Отмена',null,'secondary'],['Запустить',()=>{if(!approved())return false
@@ -749,6 +1041,26 @@ function disclosure(title,body,detail='',tone='',open=false){
 }
 function evidence(r){
  const x=r.results||{},complete=r.state==='completed'
+
+ if(r.plan?.localGpu||r.plan?.localTask){
+   const fields={integer:['workers','cpuIntegerChecks','cpuFocusedErrors'],fpu:['workers','cpuFloatChecks','cpuFp64Checks','cpuFocusedErrors'],cache:['workers','cacheKiBPerWorker','cpuBufferSweeps','cpuBufferCheckedMiB','cpuFocusedErrors'],memory:['workers','ramRequestedMiB','bufferMiB','cpuBufferSweeps','cpuBufferCheckedMiB','cpuIntegerChecks','cpuFocusedErrors'],random:['readBlockKiB','readOps','readIOPS','readMeanMs','readP95Ms','readErrors'],cpu:['workers','cpuIntegerChecks','cpuFloatChecks','cpuFp64Checks','cpuVectorErrors'],ram:['bufferMiB','ramErrors'],board:['pnpGroupErrors'],observe:['boardPnpScans','boardPnpAdded','boardPnpRemoved','boardPnpErrors','wheaEvents','boardPnpEvents'],smart:['smartSamples','percentageUsed','mediaErrors','pending','reallocated','uncorrectable'],sample:['sampleMiB','sampleReadMiBs','readMeanMs','readErrors'],sequential:['extendedMiB','extendedReadMiBs','readCoveragePct','readErrors']}
+   const primary=Object.fromEntries((fields[r.plan.cpuWork||r.plan.localTask]||[]).filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]]))
+   if(r.plan.localTask==='ram')primary['Шаблоны']=({4:'Псевдослучайные данные',6:'Бегущий бит',8:'Адрес'})[r.plan.ramPattern]||'Все 12'
+   if(r.plan.localTask==='smart'&&r.facts?.SMART)primary.SMART=r.facts.SMART
+   if(r.plan.localTask==='board')Object.assign(primary,Object.fromEntries(['BIOS','Опрошено устройств PnP','Установлено модулей'].filter(k=>r.facts?.[k]!=null).map(k=>[k,r.facts[k]])))
+   if(r.plan.localTask==='cpu'&&Number.isFinite(x.activeSec)){
+     primary.activeSec=x.activeSec
+     if(Number.isFinite(r.elapsed)&&r.elapsed>0)primary['Доля активного времени, %']=Math.round(1000*x.activeSec/r.elapsed)/10
+     if(Number.isFinite(x.stressLoad))primary['Загрузка на основном этапе, %']=x.stressLoad
+   }
+   if(r.plan.cpuWork)primary['Данные']=r.plan.steady?'Повтор одного набора':'Переменные'
+   else if(r.plan.localTask==='cpu')primary['Профиль']=String(r.plan.cpuProfile||'auto').toUpperCase()
+   const partial=r.plan.localTask==='sequential'&&x.extendedComplete===0?'<p>Прочитана часть накопителя. Полное чтение не подтверждено.</p>':''
+   const missing=r.missing?.filter(v=>v!=='Полный цикл выбранного профиля')||[]
+   return partial+(Object.keys(primary).length?rows(primary):'')+
+     disclosure('Показания и параметры',rows({...x,...r.facts}))+
+     (missing.length?disclosure('Ограничения','<ul>'+missing.map(t=>'<li>'+esc(labels[t]||t)+'</li>').join('')+'</ul>',String(missing.length),'missing'):'')
+ }
  if(r.plan?.dxProbe)return '<h3>Подробности</h3>'+disclosure('Измерения DirectX',rows({...x,...r.facts}), '', '',true)
  const stages=stageEvidence(r).map(stage=>{
    const label=stage.fault?'Ошибка':stage.ok?'Готово':stage.partial?'Частично':'Нет данных'
@@ -883,15 +1195,51 @@ function directXLoadSummary(r){
 }
 function gpuMemorySummary(x){
  if(!x.vramBufferMiB||!x.vramLimit)return ''
- const source=['','свободная ОЗУ','запас выделения Windows','доступная видеопамять','общая память или неизвестный бюджет','предел тестера','ограничение OpenCL'][x.vramLimit]||'доступная память'
+ const source=['','свободная ОЗУ','запас выделения Windows','безопасный бюджет VRAM','общая память или неизвестный бюджет','предел тестера','ограничение OpenCL','выбранный объём'][x.vramLimit]||'доступная память'
  const coverage=x.gpuShared===0&&Number.isFinite(x.vramCoveragePct)?' ('+display(x.vramCoveragePct)+'%)':''
  const tested=x.vramCheckedMiB>0?'Проверено '+display(x.vramCheckedMiB)+' МиБ'+coverage+'.':'Проверенный объём не подтверждён.'
+ const step=x.vramStepMiB||16, target=x.vramAlignedRequestMiB??Math.floor(x.vramRequestedMiB/step)*step
+ const fraction=x.gpuShared===0&&x.videoBudgetMiB>0&&x.vramCheckedMiB>0?' Это '+display(x.vramBudgetCoveragePct??Math.floor(10000*x.vramCheckedMiB/x.videoBudgetMiB)/100)+'% доступного бюджета.':''
+ const verdict=target>0?'<p><b>'+(x.vramCheckedMiB>=target?'Цель достигнута':'Цель не достигнута')+'</b> · '+display(x.vramCheckedMiB||0)+' из '+display(target)+' МиБ.'+fraction+'</p>':''
+ if(singleTest==='vram')return verdict+'<p><b>Буфер VRAM</b> · '+(x.vramRequestedMiB?'Запрошено '+(x.vramRequestedPercent?display(x.vramRequestedPercent)+'% ≈ ':'')+display(x.vramRequestedMiB)+' МиБ. Выделено ':'')+display(x.vramBufferMiB)+' МиБ. '+tested+
+  (Number.isFinite(x.videoBudgetMiB)?' Доступный бюджет '+display(x.videoBudgetMiB)+' МиБ.':'')+
+  ' Ограничение · '+source+'. Процент в скобках рассчитан от всей VRAM. Физические адреса неизвестны.</p>'+
+  (x.vramLimit===1&&x.vramGoalRamMiB>x.ramAfterDxMiB?'<p>Для цели '+display(x.vramGoalMiB)+' МиБ нужно от '+display(x.vramGoalRamMiB)+' МиБ свободной ОЗУ. При запуске было '+display(x.ramAfterDxMiB)+' МиБ. Освободите ещё хотя бы '+display(x.vramGoalRamMiB-x.ramAfterDxMiB)+' МиБ и дайте компьютеру остыть. При следующем запуске бюджет будет рассчитан заново.</p>':'')+
+  (Number.isFinite(x.workerCpuPeakPct)?'<p>Пик загрузки CPU процессом теста · '+display(x.workerCpuPeakPct)+'%.'+(Number.isFinite(x.workerCpuMeanPct)?' Средняя за измеренный интервал · '+display(x.workerCpuMeanPct)+'%.':'')+' В шапке показана загрузка всей системы.</p>':'')
  const required=x.vramRequiredMiB>0?' Для оценки нужно '+display(x.vramRequiredMiB)+' МиБ.':''
  const help=x.vramLimit<=2?'Закройте лишние программы и вкладки. Оставьте вкладку объявления открытой.':
    x.vramLimit===3?'Закройте игры и графические приложения.':''
  const insufficient=x.vramRequiredMiB>0&&!(x.vramCheckedMiB>=x.vramRequiredMiB)
- return '<p><b>Буфер VRAM</b> · '+display(x.vramBufferMiB)+' МиБ. '+tested+required+
+ return (x.vramStepMiB===1?verdict:'')+'<p><b>Буфер VRAM</b> · '+display(x.vramBufferMiB)+' МиБ. '+tested+required+
   (insufficient?' Ограничение · '+source+'. '+help:'')+' Проверка не охватывает память, занятую системой.</p>'
+}
+function mountPassport(r){
+ const root=$('passportPanel')
+ if(!root)return
+ if(conf.online)r.fromListing=true
+ const details=PassportView.data(r,soloName()||'Полная проверка · '+profiles[kind][0],r.serverReceipt)
+ const image=$('passportImage')
+ image.setAttribute('aria-label',[details.status,details.id,details.code,details.model,details.label,details.note,...details.fields.map(row=>row.join(' '))].join('. '))
+ const copy=$('passportCopy')
+ copy.onclick=async()=>{
+  try{await navigator.clipboard.writeText(details.code);copy.textContent='Номер скопирован'}catch{copy.textContent=details.code;copy.style.userSelect='text'}
+ }
+ const link=$('passportExport')
+ PassportView.draw(image,details).then(()=>{
+   link.disabled=false
+   link.onclick=()=>send('savePassport',{image:image.toDataURL('image/png').split(',')[1]})
+ }).catch(()=>{link.textContent='Изображение недоступно'})
+ if($('passportSell'))$('passportSell').onclick=()=>send('market',{route:details.verified?'draft':'sell',kind})
+ if($('passportBuy'))$('passportBuy').onclick=()=>send('market',{route:'buy'})
+}
+function passportPanel(r,ok){
+ if(!ok||demo||series||conf.buyer||conf.laptopId||r.plan?.dxProbe||r.plan?.flow99||!r.plan)return ''
+ const approved=r.serverReceipt&&conf.online&&!conf.pages&&r.state==='completed'
+ if(conf.online&&!approved&&r.state!=='completed')return ''
+ const text=approved?'Открыть черновик с паспортом':'Продать проверенное комплектующее'
+ const market=approved?'<div class="passportLinks"><button id="passportSell">'+text+'</button></div>':conf.online?'':'<div class="passportLinks"><button id="passportSell">'+text+'</button><button id="passportBuy">Купить проверенное комплектующее</button></div>'
+ const about=conf.online&&!approved?(conf.pages?'Демонстрационная проверка без подписи сервера. Откройте исходное объявление, чтобы увидеть результат.':'Подтверждение сервера ещё не получено. До подтверждения доступна локальная копия.') :approved?'Добавьте фотографии и цену. Публикацию подтверждаете вы.':'Для продажи запустите полную проверку из черновика. Сервер подтвердит результат. Локальный паспорт останется на компьютере.'
+ return '<section id="passportPanel"><canvas id="passportImage" role="img"></canvas><div class="passportTools"><button class="link" id="passportCopy">Скопировать номер</button><button class="link" id="passportExport" disabled>Сохранить паспорт PNG</button></div>'+market+'<small>'+about+'</small></section>'
 }
 function report(){
  const r=result
@@ -899,45 +1247,47 @@ function report(){
  if(!demo)actions.push(['Сохранить JSON',()=>send('save'),'secondary'])
  if(transfer==='archiveRetry')actions.push(['Повторить сохранение',()=>{send('retryHistory');return false}])
  if(conf.online&&transfer==='retry')actions.push(['Отправить ещё раз',()=>send('send')])
- if(conf.pages&&['browser','retry','copied','waitingTab','manualTab'].includes(transfer))actions.push(['Возврат на ByteBridge',()=>{send('returnToSite');return false}])
+ if(conf.online&&!demo)actions.push(['Вернуться на ByteBridge',()=>{send('returnToSite');return false}])
  if(series?.finish)actions.push(['К сценарию',()=>{scenarioSummary();return false}])
  else if(!conf.online)actions.push(['Новая проверка',()=>setup(kind)])
  const gpu=kind==='gpu'?gpuNotices.result(r):null
  const incomplete=!['completed','diagnostic'].includes(r.state)||gpu?.hardware||gpu?.protection,fault=r.state==='fault'
  const stopped=gpu?gpu.protection:r.severity==='critical'
- const title=demo?'Пример отчёта':stopped?'Защитная остановка':r.severity==='review'?'Нужна диагностика':gpu?.hardware?'Требуется диагностика':flow99Finished(r)?'Диагностика видеокарты':r.state==='diagnostic'?'Совместимость DirectX 11':fault?'Ошибка проверки':!incomplete?'Отчёт о проверке':
+ const title=demo?'Пример отчёта':stopped?'Защитная остановка':r.severity==='review'?'Нужна диагностика':gpu?.hardware?'Требуется диагностика':soloName()&&r.state==='diagnostic'?soloName():flow99Finished(r)?'Диагностика видеокарты':r.state==='diagnostic'?'Совместимость DirectX 11':fault?'Ошибка проверки':!incomplete?'Отчёт о проверке':
    r.elapsed>0||r.passes||r.results?.gpuPreflightErrors?'Проверка неполная':'Проверка не началась'
  const next=incomplete&&!demo?BBRecovery.resolve(r):null
  const passed=completedLevel(r)
  const award=passed?'<span class="passedLevel" title="Пройденный уровень">'+icon('check',15)+passed+'</span>':''
  const summary='<div class="notice '+(incomplete?'warning':'')+'"><div class="reportHead"><b>'+esc(r.model||profiles[kind][0])+'</b>'+award+'</div><p>'+esc(r.reason)+'</p>'+
    (r.results?.resumeCount?'<span>Проверка с перерывами · простой исключён</span>':'')+
-   (!r.plan?.dxProbe&&r.elapsed>0?'<span>Выполнено '+time(r.elapsed+(r.results?.glExtensionSec||0)+(r.results?.gpuRestSec||0))+(disk()&&(level===3||!level)?' · лимит ':' из ')+time(seconds+gpuExtra())+'</span>':'')+'</div>'
+   (!r.plan?.dxProbe&&r.elapsed>0?'<span>Выполнено '+time(r.elapsed+(r.results?.glExtensionSec||0)+(r.results?.gpuRestSec||0))+(seconds?(disk()&&(level===3||!level)?' · лимит ':' из ')+time(seconds+gpuExtra()):'')+'</span>':'')+'</div>'
  const followup=next?'<p><b>'+esc(next.steps[0])+'</b><br>'+helpLink(next)+'</p>':''
  const archiveNotice={archiving:'Сохраняем в «Мои тесты». Оставьте тестер и вкладку открытыми.',archived:'Сохранено в «Мои тесты» в браузере.',archiveRetry:'Сохранение не подтверждено. Повторите попытку или сохраните JSON.'}[transfer]
  const transport=transfer==='paused'?'<p>Прогресс сохранён. Откройте тестер, чтобы продолжить проверку.</p>':
    transfer==='reopened'?'<p>Проверьте черновик в исходном профиле браузера. <button class="link" id="manualReturn">Скопировать адрес отчёта</button></p>':
    archiveNotice?'<p role="status">'+archiveNotice+'</p>':transfer==='retry'?'<p>Отправка не удалась. Сохраните локальный отчёт перед повторной отправкой. '+helpLink(BBRecovery.byId(conf.pages?'return':'send'))+'</p>':
-   conf.pages&&['browser','copied','waitingTab','manualTab'].includes(transfer)?'<p>'+({browser:'Отчёт передан. Вернитесь во вкладку ByteBridge.',waitingTab:'Вернитесь во вкладку ByteBridge и оставьте тестер открытым. Разрешите сайту доступ к локальной сети для получения отчёта.',manualTab:'Вкладка не ответила.',copied:'Ссылка скопирована. Вставьте её в адресную строку исходного браузера.'}[transfer])+(transfer==='copied'?'':' Если открылся другой браузер, <button class="link" id="manualReturn">скопируйте адрес</button> и вставьте его в браузере, где начали проверку.')+'</p>':''
+   conf.pages&&['browser','copied','waitingTab','manualTab'].includes(transfer)?'<p>'+({browser:'Отчёт передан в исходный браузер. Откройте вкладку объявления или заказа.',waitingTab:'Вернитесь во вкладку ByteBridge и оставьте тестер открытым. Разрешите сайту доступ к локальной сети для получения отчёта.',manualTab:'Вкладка не ответила.',copied:'Ссылка скопирована. Вставьте её в адресную строку исходного браузера.'}[transfer])+(transfer==='copied'?'':' Если открылся другой браузер, <button class="link" id="manualReturn">скопируйте адрес</button> и вставьте его в браузере, где начали проверку.')+'</p>':''
  const tools=demo?'':'<div class="tools"><button class="link" id="reportDetails">'+(r.missing?.length?'Ограничения · '+r.missing.length:'Подробности')+icon('right',14)+'</button><button class="link" id="reportLogs">Журналы</button><button class="link" id="reportManual">Инструкция</button></div>'
- const planInfo=kind==='gpu'&&!r.plan?.dxProbe&&r.plan?.seconds?'<p><b>Нагрузка GPU</b> · '+esc(lengthText(r.plan.seconds+(r.results?.dualApi?600:0)+(r.results?.gpuRestPlanSec||0)))+(r.results?.dualApi?' · DirectX 11 → OpenGL':gpuExtra()?' + прогрев '+time(gpuExtra())+' вне зачёта':'')+' · '+(r.results?.dxFlow99===1?'Локально, без паспорта':modeLabels[r.plan.gpuMode||1])+(r.results?.dualApi?' · ':' · DirectX 11 · ')+esc(r.plan.renderWidth||640)+' × '+esc((r.plan.renderWidth||640)*9/16)+'</p>':''
+ const planInfo=soloName()?'<p>'+esc(soloName())+(seconds?' · '+lengthText(seconds):'')+' · самостоятельная проверка</p>':kind==='gpu'&&!r.plan?.dxProbe&&r.plan?.seconds?'<p><b>Нагрузка GPU</b> · '+esc(lengthText(r.plan.seconds+(r.results?.dualApi?600:0)+(r.results?.gpuRestPlanSec||0)))+(r.results?.dualApi?' · DirectX 11 → OpenGL':gpuExtra()?' + прогрев '+time(gpuExtra())+' вне зачёта':'')+' · '+(r.results?.dxFlow99===1?'Локально, без паспорта':modeLabels[r.plan.gpuMode||1])+(r.results?.dualApi?' · ':' · DirectX 11 · ')+esc(r.plan.renderWidth||640)+' × '+esc((r.plan.renderWidth||640)*9/16)+'</p>':''
  const severityNote=stopped?'<p>Нагрузка остановлена. Не повторяйте тест до выяснения причины. Оценка не выставлена.</p>':
    r.severity==='review'?'<p>Сверка с моделью требует разбора. Оценка не выставлена. Сохраните отчёт и доступные снимки.</p>':
    r.severity==='warning'&&!gpu?.messages.length?'<p>Проверка завершена с замечаниями. '+(r.results?.rateChangePct<=-5?'Скорость снизилась на '+esc(Math.abs(r.results.rateChangePct))+'%. ':'')+(r.missing?.length?'Список недоступных показателей есть в подробностях.':'')+'</p>':''
  const warningNote=gpu?.messages.length?'<p><b>Предупреждения GPU</b><br>'+gpu.messages.map(esc).join(' · ')+'</p>':''
  const limits=r.results||{}
- const protection=kind==='gpu'&&Number.isFinite(limits.hotspotStopC)&&Number.isFinite(limits.vramStopC)?
+ const protection=singleTest&&limits.gpuMonitorOnly?'<p>Температура GPU · только мониторинг.'+(Number.isFinite(limits.gpuPeakC)?' Пик '+display(limits.gpuPeakC)+' °C.':'')+'</p>':kind==='gpu'&&Number.isFinite(limits.hotspotStopC)&&Number.isFinite(limits.vramStopC)?
     '<p><b>'+esc(limits.dxFlow99===1?'Термозащита GPU':r.facts?.['Термозащита GPU']||'Термозащита GPU')+'</b><br>Пороги остановки · GPU '+esc(limits.stopC)+' °C · Hotspot '+limits.hotspotStopC+' °C · VRAM '+limits.vramStopC+' °C</p>':''
- const measured=kind==='gpu'?protection+directXLoadSummary(r)+gpuEvidence(r):''
- const memoryInfo=kind==='gpu'?gpuMemorySummary(limits):''
- modal(title,(incomplete?summary+cardHtml():cardHtml()+summary)+warningNote+planInfo+measured+memoryInfo+severityNote+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
+ const measured=singleTest?protection+'<p>Расхождений: '+esc(r.errors??0)+' · '+(singleTest==='vram'?'Полных проходов: '+esc(r.results?.vramRounds??0):singleTest==='compute'?'Проходов: '+esc(r.passes??0):'Пар кадров: '+esc(r.results?.dxFrames??0))+'</p>':kind==='gpu'?protection+directXLoadSummary(r)+gpuEvidence(r):''
+ const memoryInfo=kind==='gpu'?gpuMemorySummary(limits):partTest==='ram'&&limits.bufferMiB?'<p>Запрошено '+(limits.ramRequestedMiB?display(limits.ramRequestedMiB)+' МиБ':'авто')+' · Буфер ОЗУ '+display(limits.bufferMiB)+' МиБ · проходов '+esc(r.passes||0)+'</p>':''
+ modal(title,passportPanel(r,!incomplete&&!stopped)+(incomplete?summary+cardHtml():cardHtml()+summary)+warningNote+planInfo+measured+memoryInfo+severityNote+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
    '<p>Результат относится к этой проверке и не гарантирует дальнейшую исправность.</p>',actions)
  dialog.classList.add('report')
+ mountPassport(r)
  if($('manualReturn'))$('manualReturn').onclick=()=>send('copyReturn')
  if(!demo){
    if($('dxOpen'))$('dxOpen').onclick=()=>send('dxEvidence')
    $('reportDetails').onclick=()=>{
-     const target=$('content').querySelector('.missing')||$('content').querySelector('h3:last-of-type + details')
+     const target=$('content').querySelector('.missing')||$('content').querySelector('h3:last-of-type + details')||$('content').querySelector('details')
+     if(!target)return
      target.open=true
      target.querySelector('summary').focus()
      target.scrollIntoView({block:'start'})
@@ -946,7 +1296,7 @@ function report(){
    $('reportManual').onclick=()=>send('manual')
  }
 }
-$('builder').onclick=()=>{if(local()&&state!=='running')Builder.open()}
+
 $('manual').onclick=()=>send('manual')
 $('logs').onclick=()=>send('logs')
 $('dxDiagnostic').onclick=()=>{
@@ -965,7 +1315,7 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.5.7')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите категорию или откройте «Конструктор», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&!conf.portable&&state==='idle'&&!document.querySelector('#nb.testing')?[['Обновления',()=>{updateSettings();return false}]]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия '+esc(conf.build||'1.5.7')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите комплектующее сверху и тест слева. Используйте «Свой сценарий», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&state==='idle'&&!document.querySelector('#nb.testing')?[['Свой сценарий',()=>{dialog.close();Builder.open();return false},'secondary'],...(!conf.portable?[['Обновления',()=>{updateSettings();return false}]]:[])]:[])
 function updateSettings(){
  modal('Обновления',`<div class="notice"><b>ByteBridge Hardware Tester · ${esc(conf.build||'1.5.7')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
@@ -1012,7 +1362,8 @@ function enter(){
  if(conf.lowMemory)scene.lowMemory()
  const preview=location.hash.slice(1)
  const sample=demo?models.find(x=>preview==='model/'+x.id):null
- setup(conf.kind||(conf.resumeKind!=='laptop'&&conf.resumeKind)||sample?.kind||conf.progress?.[0]?.plan.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'),sample)
+ const storage=local()&&conf.elevated&&!conf.resumeKind&&['ssd','hdd'].includes(conf.storageTab)?conf.storageTab:null
+ setup(conf.kind||storage||(conf.resumeKind!=='laptop'&&conf.resumeKind)||sample?.kind||conf.progress?.[0]?.plan.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'),sample)
  if(!demo&&(locked||conf.resumeKind&&conf.resumeKind!=='laptop'))consent()
 }
 $('systemInfo').onclick=()=>InspectorUI.open()
@@ -1160,7 +1511,72 @@ async function presentPreview(png){
   send('previewRead')
  }
 }
+let meterExpiry,hardwareAt=0,lastPointAt=0,systemValues={},hardware=[],selectedGpu=null
+const meterFields={
+ temp:['Температура','°C',0,100,'#4fc9a2'],volts:['Напряжение','В',3,2,'#90bce9'],
+ watts:['Мощность','Вт',1,150,'#e7ac54'],load:['Загрузка','%',0,100,'#69afff'],
+ mhz:['Частота ядра','МГц',0,5000,'#a296ff'],used:['Занято памяти','МиБ',0,null,'#ebaf58']
+}
+function updateMeters(){
+ const live=state==='running'&&performance.now()-lastPointAt<3500?samples.at(-1):null
+ const sensors=performance.now()-hardwareAt<4500&&state!=='running'?hardware:[]
+ const processor=sensors.find(d=>d.cpu)
+ const adapters=sensors.filter(d=>!d.cpu)
+ const active=adapters.find(d=>d.id===selectedGpu)||adapters.find(d=>/NVIDIA|Radeon RX/i.test(d.name))||adapters[0]
+ const cpu={...processor,load:systemValues.cpu??processor?.load}
+ if(live&&kind==='cpu')Object.assign(cpu,live,{name:device.model})
+ if(live&&kind==='ram')cpu.temp=live.temp
+ if(live?.cpuC!=null)cpu.temp=live.cpuC
+ if(live&&kind==='gpu'&&singleTest){
+   cpu.temp=gpuStats.headerCpuC??cpu.temp
+   cpu.watts=gpuStats.headerCpuW
+   cpu.volts=gpuStats.headerCpuV
+   cpu.mhz=gpuStats.headerCpuMHz
+ }
+ if(!cpu.mhz)cpu.mhz=systemValues.cpuMhz
+ if(!(cpu.watts>0))cpu.watts=null
+ const gpu=live&&kind==='gpu'?{...live,name:device.model,volts:gpuStats.headerGpuV??live.volts,used:gpuStats.gpuUsedMiB,total:gpuStats.gpuTotalMiB}:
+   active||{name:'GPU · Windows',load:systemValues.gpu}
+ function draw(key,name,data,fields){
+   const el=$(key)
+   if(!el)return
+   const picker=key==='meterGpu'&&adapters.length>1
+   const title=name||el.dataset.fallback
+   const html='<div class="meterHead">'+icon(el.dataset.symbol,14)+'<b title="'+esc(title)+'">'+esc(title)+'</b>'+
+    (picker?'<button type="button" title="Следующая видеокарта в мониторинге" aria-label="Следующая видеокарта в мониторинге">'+(adapters.indexOf(active)+1)+'/'+adapters.length+' ›</button>':'')+'</div><div class="meterReadings">'+fields.map(f=>{
+      const [label,unit,precision,scale,color]=meterFields[f]
+      const v=data[f],valid=Number.isFinite(v)&&v>=0
+      const max=f==='used'?data.total:scale
+      const pct=valid&&max>0?Math.min(100,v/max*100):0
+      const str=valid?v.toFixed(precision).replace('.',','):'—'
+      let hint=label+' · '+str+' '+unit+(f==='used'&&max?' из '+Math.round(max)+' МиБ':'')
+      if(key==='meterCpu'&&f==='load')hint='Вся система · '+str+'%'+(live&&singleTest&&Number.isFinite(gpuStats.workerCpuPct)?' · процесс теста '+gpuStats.workerCpuPct+'%':'')
+      if(!valid)hint=label+' · '+(key==='meterCpu'&&cpuAccess==='denied'?'Нет доступа к PawnIO. Для чтения датчиков CPU нужны права администратора.':'Нет свежих данных от датчика')
+      return '<span class="meterValue m-'+f+'" title="'+esc(hint)+'" style="--pct:'+pct+'%;--tone:'+color+'"><strong>'+str+'</strong><small>'+unit+'</small><i></i></span>'
+    }).join('')+'</div>'
+   if(el._html===html)return
+   el._html=html;el.innerHTML=html
+ }
+ draw('meterCpu',cpu.name||hardware.find(d=>d.cpu)?.name,cpu,['temp','volts','watts','load','mhz'])
+ draw('meterRam','ОЗУ',{load:systemValues.ram,used:systemValues.used,total:systemValues.total},['load','used'])
+ draw('meterGpu',gpu.name,gpu,['temp','volts','load','mhz','used'])
+}
+$('meterGpu').onclick=e=>{
+ if(!e.target.closest('button'))return
+ const cards=hardware.filter(x=>!x.cpu)
+ if(cards.length>1){selectedGpu=cards[Number(e.target.textContent.split('/')[0])%cards.length].id;updateMeters()}
+}
+let cpuAccess=''
+updateMeters()
 function receive(m){
+ if(m.type==='headerDevices'){
+   cpuAccess=m.data?.access||'';hardware=m.data?.devices||[];hardwareAt=performance.now();updateMeters();return
+ }
+ if(m.type==='headerStats'){
+   systemValues=m;updateMeters()
+   clearTimeout(meterExpiry);meterExpiry=setTimeout(()=>{systemValues={};updateMeters()},5500)
+   return
+ }
  if(m.type==='flowWindow')return FlowHUD.windowMode(m.fullscreen===true)
  if(m.type==='preview')return presentPreview(m.png)
  if(m.type==='resumeOffers')return offerRecovery(m.items)
@@ -1206,18 +1622,27 @@ function receive(m){
    if(m.build)setText('buildVersion','v'+m.build)
    $('bootWait').hidden=true
    conf=m;locked=!!m.kind
-   setText('mode',demo?'Демо · без нагрузки':conf.portable?'Диагностика '+conf.build:conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')
+   if(desktopHome())restorePreset()
+   setText('mode',demo?'Демо · без нагрузки':conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')
+   $('mode').hidden=local()
    $('mode').className=demo?'preview':conf.online?'connected':''
-   if(conf.pages&&!demo){
+   if(conf.online&&!demo){
      const button=document.createElement('button')
      button.id='mode'
      button.className='connected siteReturn'
-     button.textContent='Возврат на ByteBridge'
+     button.textContent='Вернуться на ByteBridge'
+     button.title='Открыть '+(conf.buyer?'заказ':'объявление')+' в исходном браузере'
      button.onclick=()=>send('returnToSite')
      $('mode').replaceWith(button)
    }
    if(demo&&location.hash==='#intro')showTour(true)
    else enter()
+   break
+  case 'storageAdmin':
+   if($('storageAdmin')){
+     $('storageAdmin').disabled=false
+     setText('storageNote',m.opened?'Выберите нужный тест в новом окне. Проверка не запустится автоматически.':'Открытие отменено. Текущее окно осталось без повышения прав.')
+   }
    break
   case 'pick':
    componentClock.stop()
@@ -1236,18 +1661,18 @@ function receive(m){
   case 'sample':
    gpuStats=m.counters||{}
    if(Number.isFinite(m.passes))panel.passes(m.passes)
-   if(kind==='gpu'&&!demo&&!probing&&state==='running'&&(m.sample.phase==='stress'||m.sample.phase==='gpuRest'))
+   if(!singleTest&&kind==='gpu'&&!demo&&!probing&&state==='running'&&(m.sample.phase==='stress'||m.sample.phase==='gpuRest'))
      scene?.warning?.sync(m.sample.phase==='gpuRest'?restTime(gpuStats):seconds*.3-m.sample.sec+(gpuStats.gpuRestPlanSec||0),paused)
    else if(m.sample.phase!=='gpuWarmup')scene?.warning?.clear()
    if(m.sample.phase==='handoff')m.sample={...m.sample,phase:'gpuWarmup'}
    if(kind==='gpu')m.sample={...m.sample,sec:gpuWallSec(m.sample,gpuStats)}
-   if(kind==='gpu'&&!demo&&!probing&&state==='running')FlowHUD.sample($('dxLive'),m.sample,gpuStats,renderWidth,device.model)
-   samples.push(m.sample)
+   if(!singleTest&&kind==='gpu'&&!demo&&!probing&&state==='running')FlowHUD.sample($('dxLive'),m.sample,gpuStats,renderWidth,device.model)
+   samples.push(m.sample);lastPointAt=performance.now();updateMeters()
    if(!demo&&!probing&&state==="running")componentClock.sync(m.sample.sec)
    if(samples.length>graphLimit)samples=graphSamples(samples);idx=m.sample.phase==='afterGl'?4:phaseIndex(m.sample.phase)+(dualCycle()&&(gpuStats.glRunning||['warmVram','bench'].includes(m.sample.phase))?1:0)
    render();InspectorUI.sample(m.sample);break
   case 'done':
-   FlowHUD.end($('dxLive'),m.report)
+   if(!soloName())FlowHUD.end($('dxLive'),m.report)
    if(m.report?.state==='completed'&&conf.progress)conf.progress=conf.progress.filter(x=>x.plan.kind!==kind)
 
    componentClock.stop()
@@ -1259,6 +1684,7 @@ function receive(m){
    break
   case 'transfer':
    if(m.comparison)comparisonCard=m.comparison
+   if(result&&conf.online&&!conf.buyer&&!conf.pages&&m.state==='sent'&&/^[a-f0-9-]{36}$/i.test(m.receipt||'')){result.serverReceipt=m.receipt;result.passportFace=m.face}
    transfer=m.state;render()
    if(dialog.open&&dialog.classList.contains('report')&&result){
      const scroll=m.comparison?0:$('content').scrollTop,opened=[...$('content').querySelectorAll('details')].map(d=>d.open)
@@ -1276,7 +1702,7 @@ function receive(m){
    clearPreview($('dxLive'))
    componentClock.stop()
    $('bootWait').hidden=true
-   if(m.fatal||!conf.options){setText('mode','Нет подключения');setText('status',m.reason);setText('action','Запуск недоступен');$('action').disabled=true}
+   if(m.fatal||!conf.options){$('mode').hidden=false;setText('mode','Нет подключения');setText('status',m.reason);setText('action','Запуск недоступен');$('action').disabled=true}
    else if(state==='running')setup(kind)
    modal('Проверка недоступна','<p>'+esc(m.reason)+'</p><p>'+helpLink(BBRecovery.resolve(m))+'</p>');break
  }

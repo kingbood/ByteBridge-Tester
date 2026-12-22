@@ -52,6 +52,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   const panel=await p.waitForSelector('#flowScene #flowData',{state:'attached'})
   assert(!await panel.isVisible())
   await p.click('#action')
+    if(await p.isVisible('#gpuFull'))await p.click('#gpuFull')
   await p.check('input[name=testLevel][value="1"]')
   await p.check('#allowTest')
   await p.click('#dialogActions .primary')

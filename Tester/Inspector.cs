@@ -12,10 +12,11 @@ internal static class Inspector {
         using var output=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
         using var input=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8);
         var mode=input.ReadLine(); // parent assigns the job before sending anything
-        if(mode is not ("overview" or "sensors"))return;
+        if(mode is not ("overview" or "sensors" or "header"))return;
         using var single=new Mutex(false,@"Local\ByteBridge.Tester.Stress.v2");
         bool acquired=false;
         try {
+            if(mode=="header"){HeaderSensors(input,output,single);return;}
             try {acquired=single.WaitOne(0);}
             catch(AbandonedMutexException){acquired=true;}
             if(!acquired){
@@ -34,6 +35,51 @@ internal static class Inspector {
     }
 
     sealed record Channel(string Id,string Source,string Label,string Unit,double Value);
+
+    // Keep driver calls in the disposable inspector process. Do not retain
+    // the stress mutex between samples or enumerate disks for the header.
+    static void HeaderSensors(StreamReader input,StreamWriter output,Mutex single){
+        var access=SensorAccess.Check(null);
+        var pc=new Computer();
+        bool opened=false;
+        var timer=Stopwatch.StartNew();
+        try{
+            do{
+                try{if(!single.WaitOne(0))return;}catch(AbandonedMutexException){}
+                try{
+                    if(!opened){
+                        pc.Open();opened=true;
+                        try{pc.IsCpuEnabled=true;}catch(Exception){}
+                        try{pc.IsGpuEnabled=true;}catch(Exception){}
+                    }
+                    var devices=new List<object>();
+                    foreach(var hw in pc.Hardware){
+                        bool cpu=hw.HardwareType==HardwareType.Cpu;
+                        if(!cpu&&hw.HardwareType is not (HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel))continue;
+                        var rows=new List<Channel>();
+                        try{Sample(hw,rows,timer.Elapsed,0);}catch(Exception){continue;}
+                        double? Value(string unit,params string[] names){
+                            foreach(var name in names){
+                                var row=rows.Find(s=>s.Unit==unit&&s.Label==name);
+                                if(row!=null)return row.Value;
+                            }
+                            return null;
+                        }
+                        double? Peak(string unit)=>rows.Where(x=>x.Unit==unit&&x.Label.StartsWith("CPU Core #"))
+                            .Select(x=>(double?)x.Value).Max();
+                        devices.Add(new{cpu,name=Inventory.Clean(hw.Name),id=hw.Identifier.ToString(),
+                            temp=cpu?Value("°C","CPU Package","Core Max","Core (Tctl/Tdie)")??Peak("°C"):Value("°C","GPU Core"),
+                            load=Value("%",cpu?"CPU Total":"GPU Core"),mhz=cpu?Peak("МГц"):Value("МГц","GPU Core"),
+                            volts=Value("В",cpu?"CPU Core":"GPU Core",cpu?"Vcore":"GPU Core Voltage"),
+                            watts=Value("Вт",cpu?"CPU Package":"GPU Package","GPU Power"),
+                            used=Value("МиБ","GPU Memory Used","D3D Dedicated Memory Used"),
+                            total=Value("МиБ","GPU Memory Total","D3D Dedicated Memory Total")});
+                    }
+                    output.WriteLine(Wire.Json(new{devices,access}));
+                }finally{single.ReleaseMutex();}
+            }while(input.ReadLine()=="next");
+        }finally{if(opened)pc.Close();}
+    }
 
     // In LHM 0.9.6 Open marks the computer open only after all initial groups
     // succeed. Open without groups so one unavailable provider cannot prevent
@@ -231,7 +277,7 @@ sealed partial class MainForm {
                 var data=packet.RootElement;
                 if(data.ValueKind!=JsonValueKind.Object)throw new IOException();
                 await deliver(data.Clone());
-                if(mode!="sensors"||data.TryGetProperty("error",out _))break;
+                if(mode is not ("sensors" or "header")||data.TryGetProperty("error",out _))break;
                 first=false;
                 await Task.Delay(1000,cancel);
                 cancel.ThrowIfCancellationRequested();

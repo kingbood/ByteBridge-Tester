@@ -77,6 +77,7 @@ public sealed class GpuTemperatureWindow(Report report) {
             if(complete){
                 // Even a late hot reply is an alarm. Preserve ordinary
                 // trip recording in Engine by returning the actual sample.
+                if(retry&&now>=until&&limits.Standalone)Expire();
                 if(retry&&now>=until&&point.Temp<limits.Core&&
                     !(point.Hotspot>=limits.Hotspot||point.MemoryC>=limits.Memory))Expire();
                 mask|=present;
@@ -92,6 +93,11 @@ public sealed class GpuTemperatureWindow(Report report) {
                 limits.CoreReadings?.SuspendSubmissions?.Invoke();
                 Count("gpuTemperatureRetries");
                 retry=true;
+            }
+            if(limits.Standalone){
+                if(now>=until)Expire();
+                sleep(Math.Clamp((int)Math.Ceiling((until-now)*1000),1,(int)(GpuSensorWindow.PollPeriod*1000)));
+                continue;
             }
             // A good high value on a surviving source takes priority over
             // a missing reading on the same adapter, even during recovery.

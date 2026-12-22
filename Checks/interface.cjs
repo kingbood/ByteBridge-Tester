@@ -124,6 +124,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  const action=()=>n.evaluate(()=>window.actions.at(-1))
  const start=async()=>{
    await n.click('#action')
+    if(await n.isVisible('#gpuFull'))await n.click('#gpuFull')
    await n.check('#allowTest')
    await n.click('#dialogActions .primary')
  }
@@ -186,6 +187,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    await n.click('#dialogActions .primary')
  }
  await n.click('#action')
+    if(await n.isVisible('#gpuFull'))await n.click('#gpuFull')
  assert.deepEqual(await n.locator('#gpuMinutes option').allTextContents(),['31 мин','41 мин'])
  assert.equal(await n.locator('input[name=gpuMode]').count(),0)
  assert.match(await n.innerText('#gpuHint'),/DirectX 11 10 мин/)
@@ -275,6 +277,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    await n.click('#tabs [data-kind='+kind+']')
    assert.equal(await n.inputValue('#duration'),'level2')
    await n.click('#action')
+    if(await n.isVisible('#gpuFull'))await n.click('#gpuFull')
    assert(await n.isChecked('input[name=testLevel][value="2"]'))
    assert.deepEqual(await n.locator('.levelPicker label span').evaluateAll(nodes=>nodes.map(node=>node.firstChild.data)),['Basic','Standard','Pro'])
    await n.check('#allowTest')

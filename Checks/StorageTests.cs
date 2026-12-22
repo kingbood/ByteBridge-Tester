@@ -15,7 +15,27 @@ public static class StorageTests {
             }
             throw new Exception("Storage did not stop · "+expected);
         }
+        var metadata=new AtaThresholds([(5,10),(194,0),(231,3)]);
+        var dropped=metadata.Missing([(231,0,90),(5,0,100),(194,0,27)]);
+        Check(dropped.Count==2&&dropped[5]==10&&dropped[231]==3,"ATA separate threshold page by ID");
+        Check(metadata.Missing([(5,10,90),(231,3,95)]).Count==0,"unchanged thresholds");
+        Stops(()=>metadata.Missing([(5,0,9),(231,0,90)]),"Предупреждение SMART");
+        Stops(()=>metadata.Missing([(5,0,90)]),"Отсутствует");
+        Stops(()=>metadata.Missing([(5,11,90),(231,3,90)]),"Изменились");
+        Stops(()=>metadata.Missing([(5,0,90),(5,0,90),(231,0,90)]),"Изменились");
+        Stops(()=>new AtaThresholds([(5,10),(5,20)]),"Дублируются");
         const long m=DiskReadProfile.BlockBytes;
+        foreach(bool solid in new[]{true,false}){
+            var reads=new DiskReadProfile(120000*m,512,solid,false,false,true);
+            int totalPause=0;
+            while(!reads.Complete){
+                reads.Advance(.1);
+                int gap=reads.ShortPauseMs;
+                if(gap<0||gap>(solid?64:8))throw new Exception("Short read pause");
+                totalPause+=gap;
+            }
+            Check(totalPause==8*(reads.Blocks-1)&&reads.ShortPauseMs==0,"4K idle budget");
+        }
         var shortRead=new DiskReadProfile(1024*m,512,true,false);
         var result=new Dictionary<string,double>();
         shortRead.Publish(result);

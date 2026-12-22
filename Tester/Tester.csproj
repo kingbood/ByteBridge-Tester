@@ -9,7 +9,7 @@
     <SelfContained>true</SelfContained>
     <AssemblyName>ByteBridge</AssemblyName>
     <AssemblyTitle>ByteBridge Hardware Tester</AssemblyTitle>
-    <Version>1.6.46</Version>
+    <Version>1.6.47</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

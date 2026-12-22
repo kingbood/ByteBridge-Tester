@@ -1,0 +1,97 @@
+/* Desktop uses the same component bar as the full test. */
+.desktopHome #testMenu{grid-area:1/1/3/2;display:flex;flex-direction:column;align-self:stretch;border-right:1px solid var(--line);padding:0 1.2em 0 0;gap:.22em}
+.desktopHome #testMenu button{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:.75em;padding:.6em .9em;min-height:2.9em;border-radius:7px;color:var(--muted);font:650 1em/1.3 Manrope,sans-serif}
+.desktopHome #testMenu svg{flex:none}
+.desktopHome #testMenu button:hover{background:var(--soft);color:var(--ink)}
+.desktopHome #testMenu button[aria-pressed=true]{background:color-mix(in srgb,var(--blue) 16%,transparent);color:var(--blue);box-shadow:inset 3px 0 var(--blue);font-weight:800}
+.desktopHome .menuHead,.desktopHome .deskKicker{text-transform:uppercase;letter-spacing:.11em;font-weight:800;font-size:.84em;color:var(--muted);padding:.5em 1em .85em}
+.desktopHome .menuHead:not(:first-child){border-top:1px solid var(--line);padding-top:1.55em;margin-top:.85em}
+.desktopHome .deskKicker{padding:0;color:var(--blue)}
+.desktopHome main:not(.notebookMode) :is(#partPanel,#componentChart,.monitor,#steps,#status,.control>.line,.control>.track){display:none!important}
+body.studio.desktopHome main:not(.notebookMode)>.grid{
+ height:auto;min-height:calc(100vh - var(--head) - var(--tabs) - var(--footer));display:grid;
+ grid-template-columns:clamp(195px,19.5vw,420px) minmax(292px,32%) minmax(0,1fr);
+ grid-template-rows:auto auto;align-content:center;gap:1.35em clamp(18px,2.4vw,60px);
+ padding:1.5em var(--pad) 1.5em calc(var(--pad)*.62);overflow:hidden
+}
+body.studio.desktopHome main:not(.notebookMode)>.grid>.scene{grid-area:1/3/3/4;height:100%;min-height:270px;align-self:center}
+body.studio.desktopHome main:not(.notebookMode)>.grid>.control{grid-area:2/2/3/3;gap:1em;align-self:start;display:flex}
+.desktopHome #testSetup{grid-area:1/2;min-width:0;z-index:2;align-self:end}
+.desktopHome #testName{font:800 clamp(24px,2.4vw,47px)/1.16 Manrope,sans-serif;letter-spacing:-.04em;margin:.42em 0;display:block}
+.desktopHome #testSetup p,.desktopHome #testSetup small{display:block;color:var(--muted);line-height:1.6;font-size:1em;margin:0}
+.desktopHome #testSetup small{font-size:.92em;margin-top:1.3em}
+.desktopHome #testSetup fieldset{margin:1.1em 0 0;padding:0;border:none;min-width:0;display:flex;gap:.6em}
+.desktopHome #testSetup input{width:30%;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:var(--bg);text-align:center;font-size:1.08em;font-weight:750}
+.desktopHome #testSetup input:invalid{border-color:var(--red)}
+.desktopHome #testSetup #storageAdmin{width:100%;margin-top:.65em;color:var(--blue);font-size:.92em}
+.desktopHome #testSetup #resetPreset{color:var(--blue);font-size:.92em;margin-top:.7em;padding:0;border:0}
+
+.desktopHome #testSetup :is(legend,label){font-weight:750;margin:0 0 .65em;padding:0}
+.desktopHome #testSetup label{display:block;margin-top:1.2em}
+.desktopHome #testSetup select{display:block;width:100%;margin-top:.6em}
+.desktopHome #testSetup button{flex:1;padding:.8em .2em;border-radius:8px;color:var(--ink);border:1px solid var(--line)}
+.desktopHome #testSetup button[aria-pressed=true]{color:var(--blue);border-color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent)}
+.desktopHome main:not(.notebookMode) .control #action{margin:0;width:100%;min-height:3.2em}
+.desktopHome main:not(.notebookMode) .control #options[hidden]{display:none!important}
+body.studio.desktopHome main:not(.notebookMode)>.foot{border-top:1px solid var(--line);padding:.6em var(--pad);gap:.65em}
+
+@media(max-height:680px){
+ .desktopHome #testMenu button{min-height:2.52em;padding-block:.42em}
+ .desktopHome #testSetup fieldset{margin-top:.75em}
+ .desktopHome #testSetup small{margin-top:.7em}
+ .desktopHome #testSetup p,.desktopHome #testSetup small{line-height:1.42}
+ body.studio.desktopHome main:not(.notebookMode)>.grid{padding-block:1.1em;row-gap:1em}
+}
+@media(max-width:820px){
+ body.studio.desktopHome main:not(.notebookMode)>.grid{grid-template-columns:190px minmax(0,1fr);padding:1.4em}
+ body.studio.desktopHome main:not(.notebookMode)>.grid>.scene{display:none}
+}
+@media(max-width:560px){
+
+ body.studio.desktopHome main:not(.notebookMode)>.grid{display:flex;flex-direction:column}
+ .desktopHome #testMenu{display:grid;grid-template-columns:1fr 1fr;border:0;padding:0}
+ .desktopHome #testMenu .menuHead{grid-column:1/-1}
+ .desktopHome #testSetup,.desktopHome .control{width:100%}
+
+}
+
+.desktopHome #testSetup label:has(select){margin:1em 0 0}
+.desktopHome #testSetup select{min-width:0}
+.desktopHome #testMenu.many button{min-height:2.55em;padding-block:.42em}
+@media(max-height:700px){
+ .desktopHome #testMenu.many{gap:.15em}
+ .desktopHome #testMenu.many button{min-height:2.3em;padding-block:.36em}
+ .desktopHome #testMenu.many .menuHead:not(:first-child){padding-top:.8em;margin-top:.4em}
+ .desktopHome #testSetup label:has(select){margin-top:.65em}
+ .desktopHome #testSetup select{padding-block:.52em;margin-top:.35em}
+}
+
+@media(max-height:680px){
+ .desktopHome #testMenu.many button{height:2.48em;min-height:2.3em;padding:.35em .8em}
+ .desktopHome #testMenu.many~#testSetup label:has(select){display:grid;grid-template-columns:37% minmax(0,1fr);align-items:center;margin-top:.7em}
+ .desktopHome #testMenu.many~#testSetup select{margin-top:0;font-size:.94em}
+ .desktopHome #testMenu.many~#testSetup #testName{font-size:clamp(22px,2.2vw,30px)}
+}
+
+#marketTools:not([hidden]),.passportLinks,.passportTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#marketTools:not([hidden]){flex:1 1 100%;justify-content:center;gap:1.75em;order:3}
+#marketTools .link{font-weight:750;font-size:12px;padding:4px 0}
+#marketTools .link:hover{text-decoration:underline}
+#dialog.report:has(#passportPanel){width:min(668px,94vw)}
+#passportImage{width:100%;max-width:388px;height:auto;display:block;margin:auto}
+#passportPanel .passportTools{gap:20px;flex-wrap:wrap}
+#passportPanel{margin-bottom:18px}
+#passportPanel small{display:block;font-size:12px;line-height:1.5;margin-top:8px}
+.passportTools{justify-content:center;padding:9px}
+.passportLinks button{flex:1 1 178px;font-size:13px;font-weight:750;padding:10px 12px;border-radius:9px;background:var(--soft);color:var(--ink)}
+.passportLinks #passportSell{background:var(--blue);color:#071725}
+.passportLinks button:hover{filter:brightness(.91)}
+
+/* The listing shortcut stays available even with compact hardware meters. */
+body.studio header #mode.siteReturn:not([hidden]){display:inline-flex!important;align-items:center;justify-content:center;line-height:1.12;max-width:10em;padding:5px 8px;margin:0 4px;color:var(--blue);font:750 12px/1.15 Manrope,sans-serif;white-space:normal;text-align:center;border-radius:10px}
+body.studio header #mode.siteReturn:before{display:none}
+body.studio header:has(.siteReturn) .tools{flex-shrink:0}
+@media(max-width:1220px){body.studio header:has(.siteReturn) .brand b{display:none}}
+@media(max-width:940px){body.studio header:has(.siteReturn) #systemMeters :is(.m-volts,.m-watts){display:none}}
+@media(max-width:850px){body.studio header:has(.siteReturn) #systemMeters .m-mhz{display:none}body.studio header:has(.siteReturn) .brand{display:none}}
+#dialog.report #dialogActions{flex-wrap:wrap}

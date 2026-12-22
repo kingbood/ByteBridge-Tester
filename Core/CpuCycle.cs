@@ -135,7 +135,7 @@ internal sealed class CpuCycle {
         }
         // A custom run may not claim success based solely on SHA or matrices.
         // Preserve the original completion rules for unmodified site plans.
-        if(!checkedAny && report.Plan.Scenario){
+        if(!checkedAny && (report.Plan.Scenario||report.Plan.LocalTask=="cpu")){
             string name=requested is CpuStage chosen?CpuVectors.Name(chosen):"Авто";
             throw new Stop($"Профиль CPU «{name}» не выполнен. Для проверки не хватило температурного запаса или времени.");
         }

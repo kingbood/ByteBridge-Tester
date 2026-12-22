@@ -15,6 +15,15 @@ static class GpuThermalTests {
             return policy;
         }
         var mobile=Profile("GT 720M",GpuPlatform.Mobile);
+        foreach(string name in new[]{"vram","compute","dx","gl"}){
+            var isolatedPlan=new Plan("gpu",60){LocalGpu=name,GpuMode=1,RenderWidth=name is "dx" or "gl"?1920:0};
+            var isolatedReport=new Report(isolatedPlan){Model="GT 720M"};
+            var local=new GpuThermals(isolatedReport,GpuPlatform.Mobile);
+            local.CoreReadings!.Observe(73,52,null);
+            foreach(var c in new[]{57,73,81,100,105})local.Check(new Sample(1,"vram",c,c,c,Load:0),true);
+            Require(local.Standalone&&!isolatedReport.Results.ContainsKey("stopC"),"monitor only");
+            Protected(()=>local.Check(new Sample(1,"vram",null)),"lost sensors");
+        }
         {
             var plan=new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920};
             var cycle=new Report(plan){Model="GT 720M"};

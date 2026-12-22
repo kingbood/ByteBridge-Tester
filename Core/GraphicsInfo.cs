@@ -26,16 +26,29 @@ public static class GraphicsInfo {
         "Источник PCIe" or "Источник загрузки GPU";
 
     // A round increments only after every word in all 16 MiB buffers was
-    // written and verified. More rounds never increase distinct buffer size.
+    // written and verified, including any shorter final segment. More rounds never increase distinct buffer size.
     public static void MemoryCoverage(Report report) {
         var m=report.Results;
         if(!m.ContainsKey("gpuShared"))return;
         double allocated=m.GetValueOrDefault("vramBufferMiB");
+        bool exact=m["gpuShared"]==0&&m.GetValueOrDefault("vramStepMiB")==1&&
+            (report.Plan.LocalGpu=="vram"||report.Plan.LocalGpu==null&&m.GetValueOrDefault("vramProbeMiB")==allocated);
+        int step=exact?1:GpuMemoryBudget.SegmentMiB;
         double verified=m.GetValueOrDefault("vramRounds")>=1&&
-            allocated is >=GpuMemoryBudget.MinMiB and <=GpuMemoryBudget.MaxMiB&&
-            allocated%GpuMemoryBudget.SegmentMiB==0&&
-            m.GetValueOrDefault("vramSegments")*GpuMemoryBudget.SegmentMiB==allocated?allocated:0;
+            allocated>=GpuMemoryBudget.MinMiB&&allocated<=(exact||report.Plan.LocalGpu=="vram"?GpuMemoryBudget.LocalMaxMiB:GpuMemoryBudget.MaxMiB)&&
+            allocated%step==0&&
+            m.GetValueOrDefault("vramSegments")==Math.Ceiling(allocated/GpuMemoryBudget.SegmentMiB)?allocated:0;
         m["vramCheckedMiB"]=verified;
+
+        if(report.Plan.LocalGpu=="vram"||exact){
+            if(m["gpuShared"]==0&&m.TryGetValue("videoBudgetMiB",out var budget)&&budget>0)
+                m["vramBudgetCoveragePct"]=Math.Floor(verified*10000/budget)/100;
+            if(m.TryGetValue("vramRequestedMiB",out var wanted)){
+                var aligned=Math.Floor(wanted/step)*step;
+                m["vramAlignedRequestMiB"]=aligned;
+                m["vramTargetReached"]=verified>=aligned&&aligned>=GpuMemoryBudget.MinMiB?1:0;
+            }
+        }
         m.Remove("vramCoveragePct");
         if(m["gpuShared"]==0&&m.TryGetValue("vramTotalMiB",out double total)&&
             total is >0 and <=1048576 && verified<=total)

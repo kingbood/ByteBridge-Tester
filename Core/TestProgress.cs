@@ -27,6 +27,7 @@ public sealed record TestProgress(Plan Plan,string Device,DateTimeOffset Started
     }
     public static bool Safe(Report r)=>r.Errors==0&&Safe(r.Plan,r.Results);
     public static double LastPoint(Plan p,double warmup=0){
+        if(p.Isolated)return 0;
         if(p.Kind!="gpu")return p.Seconds-5;
         var s=RenderControl.Schedule(p.Seconds);
         // Replay at least the last 90s of rendering before testing hot VRAM.

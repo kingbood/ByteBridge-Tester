@@ -56,13 +56,14 @@ const cases=[
   async function choose(kind){
    await p.click('#tabs [data-kind="'+kind+'"]')
    await visible(kind)
-   assert.match(await p.innerText('#action'),/Начать проверку/)
+   assert.match(await p.innerText('#action'),kind==='gpu'?/Выбрать тест/:/Начать проверку/)
    assert.equal(await p.getAttribute('#partState','data-tone'),'idle')
    assert.equal(await chart.locator('g path').count(),0,'previous chart survived tab change')
    assert(!await chart.locator('.ccNow').isVisible())
   }
   async function start(kind){
    await p.click('#action')
+    if(await p.isVisible('#gpuFull'))await p.click('#gpuFull')
    await p.check('input[name=testLevel][value="1"]')
    await p.check('#allowTest')
    await p.click('#dialogActions .primary')

@@ -38,6 +38,7 @@ BoardReportTests.Run();
 ScenarioTests.Run().GetAwaiter().GetResult();
 VramTests.Run();
 VramCapacityTests.Run();
+FocusedTests.Run();
 CpuRamTests.Run();
 VectorTests.Run();
 LevelTests.Run();

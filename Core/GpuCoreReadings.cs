@@ -303,7 +303,7 @@ public sealed class GpuCoreReadings(Report report) {
             Track(0,lhm);Track(1,nvml);Track(2,windows);
             agreeing=Math.Min(3,agreeing+1);
         }
-        if(report.Plan.FixedFlow||DualEvidence.Eligible(report)){
+        if(report.Plan.LocalGpu!=null||report.Plan.FixedFlow||DualEvidence.Eligible(report)){
             if(Spread>4)v["gpuSensorDisagreement"]=v.GetValueOrDefault("gpuSensorDisagreement")+1;
             return;
         }

@@ -24,7 +24,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    const emit=data=>p.evaluate(m=>window.dispatchNative(m),data)
    const last=()=>p.evaluate(()=>window.actions.at(-1))
    await init()
-   for(const selector of ['#builder','#sb-allow','#sb-start'])await p.click(selector)
+   for(const selector of ['#help','#dialogActions button:has-text("Конструктор")','#sb-allow','#sb-start'])await p.click(selector)
    const {action,plans,share,consent}=await last()
    assert.equal(action,'scenario')
    assert(consent&&!share&&plans.length===2&&plans[0].kind==='mb')

@@ -11,6 +11,18 @@ public sealed class DiskReadProfile {
     public long Completed {get;private set;}
     public long Bytes {get;private set;}
     public bool TimedSample {get;}
+    public bool Random4K {get;}
+    // On Windows a separate 8 ms sleep per 4 KiB read can take an entire
+    // scheduler tick. Group the same pause budget for SSDs only. SMART
+    // and cancellation checks still occur before each individual read.
+    readonly int pauseGroup;
+    public int ShortPauseMs {
+        get {
+            if(Complete||Completed==0||Extended||TimedSample)return 0;
+            if(pauseGroup==1)return 8;
+            return Completed%pauseGroup==0||Completed==Blocks-1 ? 8*(int)((Completed-1)%pauseGroup+1) : 0;
+        }
+    }
     public bool Complete=>!TimedSample&&Completed==Blocks;
     public long UniqueBytes=>TimedSample?Math.Min(Bytes,sampleSpan*BlockBytes):Bytes;
     public double Coverage=>UniqueBytes==Size?100:Math.Min(99.999999,Math.Round(UniqueBytes*100d/Size,6));
@@ -24,7 +36,10 @@ public sealed class DiskReadProfile {
     readonly long sampleSpan;
     readonly int runLength;
 
-    public DiskReadProfile(long bytes,int sector,bool ssd,bool extended,bool timedSample=false) {
+    public DiskReadProfile(long bytes,int sector,bool ssd,bool extended,bool timedSample=false,bool random4K=false) {
+        if(random4K&&(timedSample||extended))throw new ArgumentException("Для 4 КиБ нужен отдельный режим.");
+        Random4K=random4K;
+        pauseGroup=random4K&&ssd?8:1;
         if(timedSample&&extended)throw new ArgumentException("Нельзя совмещать выборочное и полное чтение.");
         TimedSample=timedSample;
         if(bytes<16L*BlockBytes||sector is <512 or >4096||(sector&(sector-1))!=0||bytes%sector!=0)
@@ -34,7 +49,7 @@ public sealed class DiskReadProfile {
         // Reserve the first/last MiB in the short test. On a small device use fewer unique blocks.
         sampleSpan=Size/BlockBytes-2;
         runLength=ssd?8:32;
-        Blocks=extended?(Size-1)/BlockBytes+1:timedSample?sampleSpan:Math.Min(ssd?128:256,sampleSpan);
+        Blocks=random4K?Math.Min(ssd?4096:1024,sampleSpan):extended?(Size-1)/BlockBytes+1:timedSample?sampleSpan:Math.Min(ssd?128:256,sampleSpan);
     }
     // Visit one short run in each zone, then the next run of each zone.
     // HDD runs are longer to limit seeks. One sweep is an exact permutation
@@ -50,6 +65,15 @@ public sealed class DiskReadProfile {
     }
     public (long Offset,int Count) Next() {
         if(Complete) throw new InvalidOperationException("Все участки прочитаны.");
+        if(Random4K){
+            // Permute the strata without replacement. Pick one aligned 4 KiB
+            // block per stratum, outside the reserved first and last MiB.
+            long bin=Completed*104729%Blocks;
+            long from=bin*sampleSpan/Blocks,until=(bin+1)*sampleSpan/Blocks;
+            uint key=Patterns.Mix((uint)bin+1);
+            long block=1+from+key%(until-from);
+            return (block*BlockBytes+(Patterns.Mix(key)&255)*4096L,4096);
+        }
         long offset=Extended?Bytes:
             (1+(TimedSample?TimedBlock():(sampleSpan-1)*Completed/(Blocks-1)))*BlockBytes;
         return (offset,(int)Math.Min(BlockBytes,Size-offset));
@@ -66,7 +90,7 @@ public sealed class DiskReadProfile {
     public record Cursor(long Size,long Completed,long Bytes,double Io,double Peak,long Slow,long PeakOffset,long[] Latency);
     public Cursor Save()=>new(Size,Completed,Bytes,ioMs,peakMs,slow,peakOffset,(long[])latency.Clone());
     public void Restore(Cursor c){
-        if(c.Size!=Size||c.Completed<1||c.Latency.Length!=latency.Length||c.Latency.Sum()!=c.Completed||
+        if(Random4K||c.Size!=Size||c.Completed<1||c.Latency.Length!=latency.Length||c.Latency.Sum()!=c.Completed||
            c.Bytes!=checked(c.Completed*BlockBytes)||!TimedSample&&c.Completed>=Blocks||c.Io<=0)
             throw new Stop("Размер открытого физического диска не подтверждён. Чтение отменено.");
         Completed=c.Completed;Bytes=lastSampleBytes=c.Bytes;ioMs=lastSampleMs=c.Io;
@@ -109,6 +133,7 @@ public sealed class DiskReadProfile {
     }
     public void Publish(Dictionary<string,double> results,bool failed=false) {
         Progress(results);
+        if(Random4K)results["readBlockKiB"]=4;
         if(Extended) results["extendedComplete"]=Complete?1:0;
         if(failed||Completed>0) results["readErrors"]=failed?1:0;
         if(Completed==0) return;

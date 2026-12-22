@@ -26,6 +26,8 @@ internal sealed class RamSweep(bool gentle,int chunkWords=262144) {
         int start=reverse?data.Length-processed-length:processed;
         Span<uint> slice=data.Slice(start,length);
         uint pass=reverse?Passes+1:Passes;
+        if(report.Plan.RamPattern>0)
+            pass=(uint)report.Plan.RamPattern+pass%2+pass/2*12;
         if(Filling)Patterns.Fill(slice,(uint)start,pass);
         else {
             bool invert=phase is Phase.Forward or Phase.Reverse;

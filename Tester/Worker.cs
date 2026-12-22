@@ -55,6 +55,8 @@ internal sealed partial class Worker(Report r) {
             line=parts[2];
         }
         if(JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()||((probe||pin!=null)&&plan.Kind is not ("gpu" or "ssd" or "hdd"))) return;
+        if(plan.LocalTask!=null&&(automatic||scope!=null||resume||probe||cycle||online||pin!=null||preflight))return;
+        if(plan.LocalGpu!=null&&(!automatic||scope!=null||resume||probe||cycle||online||pin!=null))return;
         if(plan.DxOnly)return; // Only the in-process dual runner creates fixed windows.
         if(plan.Flow99&&(!automatic||scope!=null||online||cycle||resume))return;
         if(automatic&&(probe||pin!=null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
@@ -79,7 +81,9 @@ internal sealed partial class Worker(Report r) {
             }
             if(string.IsNullOrWhiteSpace(report.Model))throw new Stop("Не удалось определить модель устройства.");
             SystemIncidents.Review(report);
-            if(plan.DxProbe) report.Finish("diagnostic","Три пары кадров совпали и прошли проверку правил. Длительная нагрузка и проверка видеопамяти не выполнялись. Оценка и паспорт не выдаются.");
+            if(plan.LocalTask!=null)report.Finish("diagnostic","Самостоятельная проверка завершена. Результат относится к выбранному тесту.");
+            else if(plan.LocalGpu!=null)report.Finish("diagnostic","Самостоятельная проверка завершена. Результат относится к выбранному тесту.");
+            else if(plan.DxProbe) report.Finish("diagnostic","Три пары кадров совпали и прошли проверку правил. Длительная нагрузка и проверка видеопамяти не выполнялись. Оценка и паспорт не выдаются.");
             else if(report.Results.GetValueOrDefault("dxFlow99")==1)
                 report.Finish("diagnostic","Локальная проверка 3D завершена. Отчёт без оценки и паспорта.");
             else report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
@@ -172,7 +176,7 @@ internal sealed partial class Worker(Report r) {
             if(!margin)r.Miss("Расстояние до TjMax");
             double cap=margin||r.Model.Contains("Ryzen",StringComparison.OrdinalIgnoreCase)?Guard.Limit("cpu",processor.CoolingTarget):60;
             Attach(Wire.Json(r.Facts));
-            Engine().Cpu(processor.Read,cap);
+            Engine().Cpu(processor.Read,cap,Available);
         } finally { c.Close(); }
     }
     void Ram() {
@@ -276,7 +280,7 @@ internal sealed partial class Worker(Report r) {
         if(string.IsNullOrWhiteSpace(r.Model))throw new Stop("Не удалось определить модель платы.");
         Attach(Wire.Json(r.Facts));
         offset=r.Elapsed;
-        observation=r.Plan.Level==0?null:new BoardObservation(r);
+        observation=r.Plan.Level==0&&r.Plan.LocalTask!="observe"?null:new BoardObservation(r);
         BoardSensorReport.Collect(r,()=>Read(()=>BoardSensors.Snapshot()));
         r.Miss("Матрица поддерживаемых процессоров и версий BIOS");
         r.Miss("Физическая исправность каждого слота, разъёма и порта");

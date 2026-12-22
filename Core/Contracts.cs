@@ -52,7 +52,65 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SingleApi {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] public bool DxOnly=>Flow99&&Kind=="gpu"&&Level==1&&Seconds is 120 or 600 or 900 or 1350 or 2700;
+    // Only the desktop can launch isolated diagnostics. Keep signed plans byte-compatible.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? LocalGpu {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int VramPercent {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int VramMiB {get;init;}
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? LocalTask {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int RamMiB {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int CacheKiB {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? CpuWork {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Steady {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int RamPattern {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public bool Isolated=>LocalGpu!=null||LocalTask!=null;
     public bool Valid() {
+        if(CpuWork!=null&&(LocalTask!="cpu"||CpuProfile!="auto"||CpuWork is not ("integer" or "fpu" or "memory" or "cache")))return false;
+        if(Steady&&CpuWork==null)return false;
+        if(CpuWork=="cache"?CacheKiB is not (16 or 256 or 2048):CacheKiB!=0)return false;
+        if(RamPattern!=0&&(LocalTask!="ram"||RamPattern is not (4 or 6 or 8)))return false;
+        if(CpuWork=="memory"){
+            if(RamMiB is not (64 or 128 or 256 or 512 or 1024))return false;
+        }else if(RamMiB!=0&&(LocalTask!="ram"||RamMiB is <64 or >4096||RamMiB%16!=0))return false;
+        if(LocalTask!=null){
+            if(LocalGpu!=null||VramPercent!=0||VramMiB!=0||Level!=0||Scenario||Write||Combined||DxProbe||
+               Flow99||FlowTenMinutes||SingleApi!=null||GpuMode!=0||RenderWidth!=0||
+               (LocalSensors&&Kind!="mb")||Extended!=(LocalTask=="sequential")||
+               (LocalTask!="cpu"&&(CpuProfile!=null||CpuThreads!=0)))return false;
+            bool timed=Seconds is >=60 and <=3600&&Seconds%60==0;
+            return LocalTask switch {
+                "cpu"=>Kind=="cpu"&&timed&&CpuThreads>=0&&CpuThreads<=CpuProfiles.MaxThreads&&
+                    CpuProfile!=null&&CpuProfiles.Supported(CpuProfile),
+                "ram"=>Kind=="ram"&&timed,
+                "smart"=>Kind is "ssd" or "hdd"&&Seconds==0,
+                "sample" or "random"=>Kind is "ssd" or "hdd"&&Seconds==(Kind=="ssd"?60:120),
+                "sequential"=>Kind is "ssd" or "hdd"&&timed,
+                "board"=>Kind=="mb"&&Seconds==0,
+                "observe"=>Kind=="mb"&&timed,
+                _=>false
+            };
+        }
+        if(VramPercent!=0||VramMiB!=0){
+            if(LocalGpu!="vram"||!(VramPercent is >=1 and <=100&&VramMiB==0||
+                VramPercent==0&&VramMiB is >=GpuMemoryBudget.MinMiB and <=GpuMemoryBudget.LocalMaxMiB))return false;
+        }
+        if(LocalGpu!=null)return Kind=="gpu" && Seconds is >=60 and <=3600 && Seconds%60==0 &&
+            !Write&&!Extended&&!Scenario&&!Combined&&!DxProbe&&!LocalSensors&&!Flow99&&!FlowTenMinutes&&
+            SingleApi==null&&Level==0&&CpuThreads==0&&CpuProfile==null&&GpuMode is >=1 and <=3&&
+            (LocalGpu switch {
+                "vram" or "compute"=>RenderWidth==0,
+                "dx" or "gl"=>SelectableRenderWidths.Contains(RenderWidth),
+                _=>false
+            });
         if(FlowTenMinutes&&(!DxOnly||Seconds<600))return false;
         if(SingleApi!=null&&(!FixedFlow||SingleApi is not ("DirectX 11" or "OpenGL")))return false;
         if(DxOnly)return !Combined&&!Write&&!Extended&&!Scenario&&!DxProbe&&!LocalSensors&&CpuProfile==null&&CpuThreads==0&&GpuMode is >=1 and <=3&&SelectableRenderWidths.Contains(RenderWidth);
@@ -133,6 +191,8 @@ public class Report(Plan plan) {
     public string Version {get;}=CurrentVersion;
     public Plan Plan {get;private set;}=plan;
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? LocalPassportId {get;}=plan.Isolated?Guid.NewGuid().ToString("N"):null;
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public GpuTrace? GpuTelemetry {get;private set;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public GpuTrace? GlTelemetry {get;set;}
@@ -194,31 +254,31 @@ public class Report(Plan plan) {
     public void Finish(string state,string reason,bool protectionStop=false) {
         DiagnosticCompleted=state=="diagnostic"&&!protectionStop;
         Finished=DateTimeOffset.UtcNow;
-        if(Plan.Combined && state=="completed")state="diagnostic";
+        if((Plan.Combined||Plan.Isolated) && state=="completed")state="diagnostic";
         if(!string.IsNullOrWhiteSpace(Vendor))Field("Производитель",Vendor);
         if(Plan.Kind is "gpu" or "cpu") {
             if(!Samples.Any(s=>s.Temp.HasValue)) Miss("Температура");
             if(!Samples.Any(s=>s.Mhz.HasValue)) Miss("Частота ядра");
             if(!Samples.Any(s=>s.Load.HasValue)) Miss("Загрузка");
             if(!Samples.Any(s=>s.Watts.HasValue)) Miss("Энергопотребление");
-            if(!Plan.DxOnly&&!Samples.Any(s=>s.Phase=="bench")) Miss("Бенчмарк");
+            if(Plan.LocalGpu==null&&Plan.CpuWork==null&&!Plan.DxOnly&&!Samples.Any(s=>s.Phase=="bench")) Miss("Бенчмарк");
             if(Plan.Kind=="gpu") {
-                GraphicsInfo.MemoryCoverage(this);
+                if(Plan.LocalGpu is null or "vram")GraphicsInfo.MemoryCoverage(this);
                 if(!Samples.Any(s=>s.Hotspot.HasValue)) Miss("Hotspot");
                 if(!Samples.Any(s=>s.Rpm.HasValue)) Miss("Обороты вентиляторов");
                 if(!Samples.Any(s=>s.MemoryC.HasValue)) Miss("Температура видеопамяти");
                 if(!Samples.Any(s=>s.MemoryMhz.HasValue)) Miss("Частота видеопамяти");
-                if(!Plan.DxOnly&&Results.GetValueOrDefault("vramInitialRounds")<12) Miss("Сверка двенадцати шаблонов VRAM");
-                if(!Plan.DxOnly&&Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
-                if(!Plan.DxOnly&&Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
-                if(Results.GetValueOrDefault("dxFrames")<(Plan.DxProbe?3:60)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0)
+                if(Plan.LocalGpu is null or "vram" && !Plan.DxOnly&&Results.GetValueOrDefault("vramInitialRounds")<12) Miss("Сверка двенадцати шаблонов VRAM");
+                if(Plan.LocalGpu==null&&!Plan.DxOnly&&Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
+                if(Plan.LocalGpu is null or "compute" && !Plan.DxOnly&&Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
+                if(Plan.LocalGpu is null or "dx" or "gl" && (Results.GetValueOrDefault("dxFrames")<(Plan.DxProbe?3:60)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0))
                     Miss("Графическая нагрузка "+(GraphicsApi??"Direct3D 11")+" со сверкой кадров");
                 Miss("3DMark Time Spy и графические артефакты в играх");
                 Miss("Часы работы и процент деградации GPU");
             }
         }
-        if(Plan.Kind=="cpu" && Results.GetValueOrDefault("cpuIntegerChecks")==0) Miss("Целочисленная сверка CPU");
-        if(Plan.Kind=="ram" && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
+        if(Plan.Kind=="cpu" && Plan.CpuWork is null or "integer" or "memory" && Results.GetValueOrDefault("cpuIntegerChecks")==0) Miss("Целочисленная сверка CPU");
+        if(Plan.Kind=="ram" && Plan.RamPattern==0 && Passes<12) Miss("Полный набор из 12 шаблонов ОЗУ");
         if(Plan.Kind is "gpu" or "cpu" or "ram") Diagnostics.Summarize(this);
         if(state=="completed" && Errors==0 && Plan.Kind=="gpu" && !Plan.DxProbe && !Plan.Combined && Plan.Valid()) {
             string? missing=Results.GetValueOrDefault("gpuIncompleteStages")!=0?"Недостаточно данных об одном из этапов проверки GPU. Подробности в отчёте.":

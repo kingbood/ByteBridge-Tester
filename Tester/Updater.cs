@@ -116,7 +116,6 @@ sealed partial class MainForm {
     string? updateStatus;
     void ShowJob(){
         if(launch.Pages==null&&launch.Notebook==null&&launch.Ticket==null)return;
-        Text="ByteBridge Tester";
         if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
         Activate();
         if(!ContainsFocus)FlashWindow(Handle,true);
@@ -142,7 +141,7 @@ sealed partial class MainForm {
         if(restoredDraft||assignment!=null)ShowJob();
         if(!restoredDraft&&(launch.Pages??launch.Notebook) is {Buyer:false} draft)connection=ConnectTab(draft);
         else if(launch.Pages is {Buyer:true} order)connection=ConnectTab(order);
-        Send(new{type="init",resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,flow99=Slots.Flow99,updateStatus,build=Slots.Current,automatic=Slots.Auto,
+        Send(new{type="init",elevated=SensorAccess.Elevated(),storageTab=StorageTab,resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,flow99=Slots.Flow99,updateStatus,build=Slots.Current,automatic=Slots.Auto,
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
             origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,

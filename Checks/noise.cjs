@@ -37,6 +37,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
     await msg({type:'laptopStep',index:4,plan:{kind:'gpu',seconds:1200,level:1,gpuMode:2,renderWidth:1920},at:0,dxWarmupSec:0})
    }else{
     await p.click('#action')
+    if(await p.isVisible('#gpuFull'))await p.click('#gpuFull')
     await p.check('input[name=testLevel][value="1"]')
     await p.check('#allowTest')
     await p.click('#dialogActions .primary')

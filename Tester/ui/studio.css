@@ -197,3 +197,25 @@ body.studio .grid>.scene:has(#picture){z-index:1;background:none;min-height:0}
  .studio #partPanel .flowRow{grid-template-columns:1fr;gap:0}
  .studio #partPanel .flowRow b{text-align:left}
 }
+body.studio header #systemInfo.icon{height:32px;width:32px;background:transparent;color:var(--muted);padding:0;border:0;border-radius:50%}
+body.studio header #systemInfo.icon:hover{background:var(--soft);color:var(--ink)}
+header #mode[hidden]{display:none!important}
+#systemMeters{container-type:inline-size;flex:1;min-width:0;max-width:1400px;display:grid;grid-template-columns:2.35fr 1.1fr 2.55fr;margin-inline:clamp(10px,1.3vw,24px);font:700 clamp(10px,1.04vw,16px)/1.15 Manrope,sans-serif;font-variant-numeric:tabular-nums}
+#systemMeters>div{font-size:clamp(10px,1.58cqw,16px);min-width:0;padding:0 clamp(7px,.9vw,15px);border-left:1px solid var(--line)}
+#systemMeters .meterHead{display:flex;align-items:center;gap:5px;height:1.55em;margin-bottom:3px}
+#systemMeters .meterHead b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#systemMeters .meterHead button{padding:0 5px;color:var(--blue);font:inherit;margin-left:auto;border:1px solid var(--line);border-radius:4px;white-space:nowrap;line-height:1.4}
+#systemMeters .meterReadings{display:flex;gap:5px;align-items:baseline;justify-content:space-between}
+#systemMeters .meterValue{display:block;white-space:nowrap}
+#systemMeters strong{font-weight:800;font-size:1.15em;color:var(--ink)}
+#systemMeters small{font-size:.84em;color:var(--muted);margin-left:2px}
+#systemMeters i{display:block;height:3px;margin-top:3px;border-radius:3px;background:linear-gradient(to right,var(--tone) var(--pct,0%),var(--line) var(--pct,0%))}
+body.studio .control:has(#stepTitle[data-isolated]) #stepTitle{font-size:clamp(16px,1.75vw,28px)}
+@media(max-width:1500px){body.studio header .brand .software{display:none}body.studio header .tools{gap:2px;flex-wrap:nowrap}}
+@media(max-width:1050px){body.studio header .brand b{display:none}#systemMeters{font-size:11px}}
+@container (max-width:660px){#systemMeters .m-volts{display:none}}
+@container (max-width:570px){#systemMeters .m-watts,#systemMeters #meterGpu .m-mhz{display:none}}
+@media(max-width:910px){#systemMeters .m-volts{display:none}#systemMeters{font-size:10px}}
+@media(max-width:770px){#systemMeters .m-watts,#systemMeters #meterGpu .m-mhz{display:none}#systemMeters{grid-template-columns:1.5fr 1fr 1.5fr}}
+@media(max-width:650px){#systemMeters .m-mhz,#systemMeters .m-used{display:none}body.studio header .brand{display:none}#systemMeters{margin-inline:0 4px}#systemMeters>div{padding-inline:4px}}
+@media(max-width:470px){#systemMeters .m-temp,#systemMeters .meterHead b{display:none}#systemMeters{grid-template-columns:1fr 1fr 1.45fr}#systemMeters .meterHead{gap:1px}#systemMeters .meterHead button{padding:0 2px}}

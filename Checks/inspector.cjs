@@ -77,7 +77,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  assert((await action()).request>q.request)
  await p.keyboard.press('Escape')
  assert(await p.isHidden('#inspector'))
- await click('#action');await p.check('#allowTest');await click('#dialogActions .primary')
+ await click('#action');if(await p.isVisible('#gpuFull'))await click('#gpuFull');await p.check('#allowTest');await click('#dialogActions .primary')
  assert.equal((await action()).action,'start')
  assert(await p.isDisabled('#systemInfo'))
  const s=(sec,phase,load,rate)=>deliver({type:'sample',sample:{sec,phase,temp:60,load,rate}})

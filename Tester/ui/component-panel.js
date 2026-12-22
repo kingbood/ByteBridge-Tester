@@ -43,12 +43,14 @@ window.componentPanel=()=>{
   const name={gpu:'Видеокарта',cpu:'Процессор',ram:'Оперативная память',ssd:'SSD',hdd:'HDD',mb:'Материнская плата'}[k]
   const subtitle={gpu:dual?'OpenCL · DirectX 11 · OpenGL':'OpenCL · DirectX 11',cpu:'FP32 · FP64 · SHA-256',ram:'Шаблоны и сверка данных',ssd:'SMART · Чтение',hdd:'SMART · Чтение',mb:'BIOS · Память · Устройства'}[k]
   put(el('partTitle'),device?.model||name)
-  put(el('partMode'),probing?'Совместимость DirectX 11':subtitle)
+  put(el('partMode'),snapshot.singleLabel||(probing?'Совместимость DirectX 11':subtitle))
+  if(snapshot.singleLabel&&s.phase==='vram')phases.vram='Сверка видеопамяти'
   const status=el('partState')
   const notice=gpu&&end&&result?gpuNotices.result(result):null
+  const localDone=snapshot.singleLabel&&result?.state==='diagnostic'
   const failed=notice?notice.protection||notice.hardware&&!notice.review:end&&result?.state==='fault'
-  status.dataset.tone=failed?'error':notice?.label?'warn':end?(result?.state==='completed'?'ok':'warn'):idle?'idle':'live'
-  put(status,idle?'Ожидание запуска':end?(notice?.label|| (failed?'Обнаружена ошибка':result?.state==='completed'?'Проверка завершена':'Проверка неполная')):phases[s.phase]||'Определение устройства')
+  status.dataset.tone=failed?'error':notice?.label?'warn':end?(localDone||result?.state==='completed'?'ok':'warn'):idle?'idle':'live'
+  put(status,idle?'Ожидание запуска':end?(notice?.label|| (failed?'Обнаружена ошибка':localDone||result?.state==='completed'?'Проверка завершена':'Проверка неполная')):phases[s.phase]||'Определение устройства')
   const basic=[],more=[]
   const row=(name,value,primary=false,extended=false)=>{
    if(value!=null&&value!=='')(extended?more:basic).push([name,String(value),primary])
@@ -84,12 +86,35 @@ window.componentPanel=()=>{
    if(k==='ram')stat('Температура ОЗУ',s.memoryC,' °C',true)
    if(disk||k==='ram')stat(k==='ram'?'Обход буфера':'Скорость',s.rate,' МиБ/с',true)
    stat(k==='ram'?'Температура CPU':'Температура',s.temp,' °C',true)
-   if(k==='cpu'||gpu){
+   const memoryTest=gpu&&snapshot.singleLabel&&v.vramBufferMiB>0
+   if(memoryTest){
+    const checked=v.vramRounds>0&&v.gpuShared===0&&v.vramTotalMiB>0&&v.vramBufferMiB<=v.vramTotalMiB
+    const pct=checked?format.format(100*v.vramBufferMiB/v.vramTotalMiB)+'%':''
+    row('Буфер VRAM',format.format(v.vramBufferMiB)+' МиБ'+(pct?' · '+pct:''))
+    if(checked&&v.videoBudgetMiB>0)row('От бюджета',format.format(100*v.vramBufferMiB/v.videoBudgetMiB)+'%')
+    row('Полных проходов',v.vramRounds||0)
+    row('Ограничение',['','ОЗУ','Память Windows','Бюджет VRAM','Общая память','32 ГиБ','OpenCL','Настройки'][v.vramLimit])
+    stat('Запрошено',v.vramRequestedMiB,' МиБ')
+    stat('CPU теста',v.workerCpuPct,'%')
+    stat('Пик GPU',v.gpuPeakC,' °C')
+    stat('Средняя CPU теста',v.workerCpuMeanPct,'%',false,true)
+   }
+   if((k==='cpu'||gpu)&&(!memoryTest||detail)){
     if(finite(s.mhz))stat('Частота ядра',Math.round(s.mhz),' МГц')
     stat('Потребление',s.watts,' Вт')
     stat('Вентилятор',s.rpm,' об/мин')
    }
    if(k==='cpu'){
+    stat('Активная работа',v.activeSec,' с')
+    stat('Сверок буфера',v.cpuBufferSweeps)
+    stat('Сверено, МиБ',v.cpuBufferCheckedMiB)
+    stat('Блок на поток',v.cacheKiBPerWorker,' КиБ')
+    if(v.cpuFocusedErrors!=null){
+      stat('Потоки теста',v.workers)
+      stat('Целые числа',v.cpuIntegerChecks)
+      stat('Результаты FP32',v.cpuFloatChecks)
+      stat('Результаты FP64',v.cpuFp64Checks)
+    }
     row('Ядра',facts['Ядра']);row('Потоки',facts['Потоки'])
     stat('SHA-256',v.sha256MiBs,' МиБ/с')
     stat('Потоки теста',v.workers,'',false,true)
@@ -114,10 +139,15 @@ window.componentPanel=()=>{
     for(const key of ['Ревизия','BIOS','Слоты RAM по SMBIOS','Установлено модулей','Установленный процессор','Опрошено устройств PnP'])row(key,facts[key])
     stat('Ошибки PnP',v.pnpGroupErrors)
    }else if(gpu){
+    if(snapshot.singleLabel&&!memoryTest){
+     stat('Буфер VRAM',v.vramBufferMiB,' МиБ')
+     stat('Полные проходы',v.vramRounds)
+     stat('Сверки OpenCL',v.integerRuns)
+    }
     stat('Hotspot',s.hotspot,' °C')
     stat('FPS',v.sceneFps)
     stat('Сверено пар',v.dxFrames)
-    stat('Ошибки DirectX 11',v.dxErrors)
+    stat(snapshot.singleLabel?'Ошибки 3D':'Ошибки DirectX 11',v.dxErrors)
     stat('Ошибки OpenGL',v.glErrors)
     stat('Проба OpenCL',v.gpuPreflightErrors,'',false,true)
     stat('Ошибки VRAM',v.vramErrors,'',false,true)
@@ -129,7 +159,13 @@ window.componentPanel=()=>{
    if(end)stat('Ошибки',result?.errors)
    if(!basic.length)row('Данные',end?'Нет замеров':'Ожидание')
    if(finite(elapsed))row('Время',time(elapsed),false,true)
-   stat('Порог остановки',v.stopC,' °C',false,true)
+   if(!memoryTest)stat('Порог остановки',v.stopC,' °C',false,true)
+   else{
+    stat('Бюджет VRAM',v.videoBudgetMiB,' МиБ',false,true)
+    stat('Цель',v.vramAlignedRequestMiB??v.vramGoalMiB??v.vramRequestedMiB,' МиБ',false,true)
+    stat('Нужно ОЗУ',v.vramGoalRamMiB,' МиБ',false,true)
+    stat('Свободно ОЗУ',v.ramAfterDxMiB,' МиБ',false,true)
+   }
    if(detail)for(const [key,value] of Object.entries(facts)){
     if(!basic.some(([label])=>label===key))row(key,value,false,true)
    }
