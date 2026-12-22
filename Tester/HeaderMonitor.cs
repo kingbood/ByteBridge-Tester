@@ -74,36 +74,54 @@ sealed class HeaderMonitor : IDisposable {
 }
 
 sealed partial class MainForm {
-    async Task HeaderSensors(){
+    string? activeMeterKind;
+    bool meterSampleReady;
+    string? MeterMode(){
+        if(booting||checking||inspectorDrain!=null||updateCancel.IsCancellationRequested)return null;
+        if(!busy)return "header";
+        if(!meterSampleReady||worker==null)return null;
+        return activeMeterKind switch {
+            "gpu"=>SensorAccess.Check(null)=="open"?"headerCpu":null,
+            "cpu" or "ram"=>"headerGpu",
+            "ssd" or "hdd"=>"headerBoth",
+            _=>null
+        };
+    }
+    CancellationTokenSource? meterReader;
+    async Task HeaderSensors(string mode){
+
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(updateCancel.Token);
-        inspector=cancel;
+        inspector=cancel;meterReader=cancel;
         try{
             await inspectionGate.WaitAsync(cancel.Token);
             try{
                 Task Deliver(System.Text.Json.JsonElement data)=>InvokeAsync(()=>{
                     if(!IsDisposed&&inspector==cancel&&!cancel.IsCancellationRequested)
-                        Send(new{type="headerDevices",data});
+                        Send(new{type="headerDevices",data,mode});
                 },cancel.Token);
-                await Task.Run(()=>PumpInspector("header",Deliver,cancel.Token),cancel.Token);
+                await Task.Run(()=>PumpInspector(mode,Deliver,cancel.Token),cancel.Token);
             }finally{inspectionGate.Release();}
         }catch(Exception){ /* Optional sensors may be unavailable. */ }
-        finally{if(inspector==cancel)inspector=null;}
+        finally{if(inspector==cancel)inspector=null;if(meterReader==cancel)meterReader=null;}
     }
     async Task MonitorHeader(){
         using var sampler=new HeaderMonitor();
         long retry=0;
+        string? lastMode=null;
         while(!IsDisposed&&!Disposing){
             try{
-                if(WindowState!=FormWindowState.Minimized){
-                    if(LocalOnly&&!booting&&!busy&&!checking&&inspector==null&&inspectorDrain==null&&
-                       !updateCancel.IsCancellationRequested&&Environment.TickCount64>=retry){
-                        retry=Environment.TickCount64+15000;
-                        _=HeaderSensors();
-                    }
-                    var data=await Task.Run(sampler.Read);
-                    if(!IsDisposed&&!Disposing)Send(data);
+                var mode=MeterMode();
+                if(mode!=lastMode){
+                    meterReader?.Cancel();
+                    lastMode=mode;retry=0;
                 }
-            }catch(Exception){return;} // a missing counter must never interrupt a test
+                if(mode!=null&&inspector==null&&Environment.TickCount64>=retry){
+                    retry=Environment.TickCount64+4000;
+                    _=HeaderSensors(mode);
+                }
+                var data=await Task.Run(sampler.Read);
+                if(!IsDisposed&&!Disposing)Send(data);
+            }catch(Exception){if(IsDisposed||Disposing)return;}
             await Task.Delay(1500);
         }
     }

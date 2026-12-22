@@ -167,6 +167,15 @@ static class VramCapacityTests {
             Reject(()=>GpuMemoryBudget.CheckProbe(touched,1024,633,383+1024-touched,1691.4));
             Reject(()=>GpuMemoryBudget.CheckProbe(touched,1024,633,5775,255));
         }
+        GpuMemoryBudget.CheckStart(464,576,64,true);
+        Reject(()=>GpuMemoryBudget.CheckStart(463,576,64,true));
+        Reject(()=>GpuMemoryBudget.CheckStart(464,575,64,true));
+        Reject(()=>GpuMemoryBudget.CheckStart(575,576,64,false));
+        Reject(()=>GpuMemoryBudget.CheckStart(281,2546,64,true));
+        Require(GpuMemoryBudget.PlanAllocation(416,2546,1691.4,false,2048,2*GiB,fullCycle:true).Size==1354,"measured low RAM");
+        Reject(()=>GpuMemoryBudget.PlanAllocation(400,2546,1691.4,false,2048,2*GiB,fullCycle:true));
+        Reject(()=>GpuMemoryBudget.PlanAllocation(415,2546,1691.4,false,2048,2*GiB,fullCycle:true));
+        Require(!GpuMemoryBudget.PlanAllocation(440,2546,1691.4,true,2048,2*GiB,fullCycle:true).Exact,"shared RAM");
         Reject(()=>GpuMemoryBudget.CheckProbe(512,1024,399,5775,1691));
         Reject(()=>GpuMemoryBudget.CheckProbe(512,1024,633,5775,271));
         Reject(()=>GpuMemoryBudget.CheckProbe(512,1024,633,5775,null));

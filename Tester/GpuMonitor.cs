@@ -126,8 +126,9 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         }
         // LHM's "GPU Memory" may refer to allocated space. Only the explicit
         // memory controller channel is comparable with NVML memory utilization.
-        GraphicsInfo.RecordPeaks(report,usage.Memory??Measure(SensorType.Load,"GPU Memory Controller",100),
-            Measure(SensorType.Voltage,"GPU Core Voltage",2.5)??Measure(SensorType.Voltage,"GPU Core",2.5));
+        var volts=Measure(SensorType.Voltage,"GPU Core Voltage",2.5)??Measure(SensorType.Voltage,"GPU Core",2.5);
+        Update("headerGpuV",volts is >0?volts:null);
+        GraphicsInfo.RecordPeaks(report,usage.Memory??Measure(SensorType.Load,"GPU Memory Controller",100),volts);
         CoreChannels? sources=null;
         if(CrossCheck!=null){
             sources=new CoreChannels(core,nvC,wddm);

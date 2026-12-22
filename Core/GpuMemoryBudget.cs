@@ -26,6 +26,21 @@ public static class GpuMemoryBudget {
         if(size<MinMiB)throw new Stop($"Для теста нужно не менее {MinMiB} МиБ. Проверьте объём и свободную память.");
         return size;
     }
+    // Dedicated allocations are probed in 16 MiB steps. Account for the render
+    // surfaces once. Shared or unknown adapters keep the conservative baseline.
+    public const long ProbeStartMiB=ReserveMiB+SegmentMiB;
+    public static (long Ram,long Commit) StartRequirements(long renderMiB,bool dedicated){
+        if(renderMiB<0||renderMiB>int.MaxValue)throw new ArgumentOutOfRangeException(nameof(renderMiB));
+        return ((dedicated?ProbeStartMiB:StartMiB)+renderMiB,StartMiB+renderMiB);
+    }
+    public static void CheckStart(long physical,long commit,long renderMiB,bool dedicated){
+        Check(physical,commit);
+        var need=StartRequirements(renderMiB,dedicated);
+        if(physical<need.Ram||commit<need.Commit)
+            throw new Stop($"Недостаточно свободной памяти. ОЗУ: {physical} из необходимых {need.Ram} МиБ. "+
+                $"Запас выделения Windows: {commit} из необходимых {need.Commit} МиБ. "+
+                "Закройте лишние программы и повторите проверку.");
+    }
     public static void Check(long physicalMiB,long commitMiB,bool starting=false) {
         long minimum=starting?StartMiB:StopMiB;
         if(physicalMiB<=0||commitMiB<=0)
@@ -113,7 +128,7 @@ public static class GpuMemoryBudget {
         }
         // Both full and local runs use the same measured allocation on a dedicated
         // device with a known budget. Require a live probe even for small requests.
-        if((localVram||fullCycle)&&!shared&&required>0&&physical>=StartMiB&&free is >=512) {
+        if((localVram||fullCycle)&&!shared&&required>0&&physical>=ProbeStartMiB&&commit>=StartMiB&&free is >=512) {
             int video=LocalGoal(free.Value);
             int driverMiB=LocalDriverMiB(openClBytes);
             int target=(int)Math.Min(Math.Min(video,driverMiB),commit-ReserveMiB);

@@ -23,7 +23,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   }
   const action=()=>p.evaluate(()=>window.actions.at(-1))
   await p.setViewportSize({width:1028,height:602})
-  await init({portable:true,build:'1.6.47'})
+  await init({portable:true,build:'1.6.48'})
   await msg({type:"headerStats",cpu:43.1,ram:82.2,gpu:9,used:3368,total:4096})
   await msg({type:"headerDevices",data:{devices:[
    {cpu:true,name:"Intel Core i3-3217U",temp:58,volts:.821,watts:7.48,mhz:832},
@@ -224,6 +224,33 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   await p.check('#allowTest');await p.check('#allowSend')
   await p.click('#dialogActions .primary')
   const plan=(await action()).plan
+  await msg({type:'headerStats',cpu:21,cpuMhz:1200,ram:84,used:3320,total:4096})
+  await msg({type:'headerDevices',mode:'headerCpu',data:{access:'open',devices:[{cpu:true,id:'cpu0',name:'CPU',temp:59,watts:8}]}})
+  await msg({type:'identified',model:'Radeon RX',facts:{}})
+  await msg({type:'sample',sample:{phase:'vram',sec:1,temp:63,mhz:1500,load:0},counters:{gpuUsedMiB:1432,gpuTotalMiB:2048}})
+  assert.equal(await p.textContent('#meterGpu .m-temp strong'),'63')
+  assert.equal(await p.textContent('#meterGpu .m-load strong'),'0')
+  assert.equal(await p.textContent('#meterGpu .m-used strong'),'1432')
+  assert.equal(await p.textContent('#meterCpu .m-temp strong'),'59')
+  await msg({type:'headerDevices',mode:'headerCpu',data:{access:'open',devices:[{cpu:true,id:'cpu0',name:'CPU'}]}})
+  assert.equal(await p.textContent('#meterCpu .m-temp strong'),'≈59')
+  await msg({type:'headerDevices',mode:'headerCpu',data:{access:'open',devices:[{cpu:true,id:'cpu0',name:'CPU',temp:61}]}})
+  assert.equal(await p.textContent('#meterCpu .m-temp strong'),'61')
+  await msg({type:'sample',sample:{phase:'render',sec:500,temp:82,mhz:930,load:99},counters:{dualApi:1,apiDuration:600,apiSec:20,dxFrames:48,glRunning:0,gpuUsedMiB:1466}})
+  await p.evaluate(()=>FlowHUD.frame(document.getElementById('dxLive')))
+  for(const [width,height] of [[800,610],[1028,602],[1366,724],[1920,1080]]){
+   await p.setViewportSize({width,height})
+   await p.waitForTimeout(100)
+   const check=await p.evaluate(()=>{
+     const box=id=>document.getElementById(id).getBoundingClientRect()
+     const meters=box('systemMeters'),frame=box('flowScene'),stop=box('flowStop')
+     return [document.body.classList.contains('flowOpen'),meters.width>0,meters.bottom<=frame.top+1,stop.bottom<=innerHeight+1,stop.top>=frame.top,
+       document.querySelector('#meterGpu .m-temp strong').textContent==='82']
+   })
+   assert(check.every(Boolean),'Graphics overlay '+width+' '+JSON.stringify(check))
+   if(width===1366)await p.screenshot({path:'../meters-flow9.png'})
+  }
+  await p.setViewportSize({width:900,height:610})
   await msg({type:'done',report:{state:'completed',model:'GPU',elapsed:1200,errors:0,passes:24,reason:'OK',samples:[],results:{},missing:[],facts:{},plan}})
   assert(await p.isVisible('#passportImage'))
   assert.match(await p.getAttribute('#passportImage','aria-label'),/Проверка из объявления/)

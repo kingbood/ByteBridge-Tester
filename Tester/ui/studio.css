@@ -207,6 +207,7 @@ header #mode[hidden]{display:none!important}
 #systemMeters .meterHead button{padding:0 5px;color:var(--blue);font:inherit;margin-left:auto;border:1px solid var(--line);border-radius:4px;white-space:nowrap;line-height:1.4}
 #systemMeters .meterReadings{display:flex;gap:5px;align-items:baseline;justify-content:space-between}
 #systemMeters .meterValue{display:block;white-space:nowrap}
+#systemMeters .staleReading{opacity:.72;text-decoration:underline dotted;text-underline-offset:3px}
 #systemMeters strong{font-weight:800;font-size:1.15em;color:var(--ink)}
 #systemMeters small{font-size:.84em;color:var(--muted);margin-left:2px}
 #systemMeters i{display:block;height:3px;margin-top:3px;border-radius:3px;background:linear-gradient(to right,var(--tone) var(--pct,0%),var(--line) var(--pct,0%))}
@@ -219,3 +220,9 @@ body.studio .control:has(#stepTitle[data-isolated]) #stepTitle{font-size:clamp(1
 @media(max-width:770px){#systemMeters .m-watts,#systemMeters #meterGpu .m-mhz{display:none}#systemMeters{grid-template-columns:1.5fr 1fr 1.5fr}}
 @media(max-width:650px){#systemMeters .m-mhz,#systemMeters .m-used{display:none}body.studio header .brand{display:none}#systemMeters{margin-inline:0 4px}#systemMeters>div{padding-inline:4px}}
 @media(max-width:470px){#systemMeters .m-temp,#systemMeters .meterHead b{display:none}#systemMeters{grid-template-columns:1fr 1fr 1.45fr}#systemMeters .meterHead{gap:1px}#systemMeters .meterHead button{padding:0 2px}}
+/* The graphics overlay owns its controls. Keep the system readings visible
+   above both APIs without obscuring the stop button or the measured frame. */
+body.studio.flowOpen header{position:fixed;inset:0 0 auto;z-index:91;justify-content:center;background:var(--bg);height:var(--head)}
+body.studio.flowOpen header :is(.brand,.tools){display:none}
+body.studio.flowOpen #flowScene{top:var(--head)}
+body.studio.flowOpen #systemMeters{margin-inline:auto}

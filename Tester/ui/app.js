@@ -224,7 +224,7 @@ function configurePart(id){
    [['Назад',null,'secondary'],['Запустить',()=>{
     if(!desktopHome()||currentChoice()!==id||!$('allowLocal').checked)return false
     partTest=id;seconds=plan.seconds;level=0
-    componentClock.stop();clockSec=0;gpuStats={};state='running';samples=[];result=null;idx=0;render()
+    componentClock.stop();clockSec=0;gpuStats={};readingCache.clear();lastPointAt=0;state='running';samples=[];result=null;idx=0;render()
     send('start',{plan,consent:true,localConsent:true,extendedConsent:!!plan.extended,share:false})
    }]])
  const start=$('dialogActions').lastChild
@@ -482,7 +482,7 @@ const phaseIndex=phase=>{
 const setText=(id,text)=>{$(id).textContent=text}
 function holdPreview(){
  const phase=samples.at(-1)?.phase
- return !demo&&state==='running'&&(singleTest==='vram'||phase==='bench'||isWarmup()||(kind==='gpu'&&phase==='render'))
+ return !demo&&state==='running'&&(conf.lowMemory||singleTest==='vram'||phase==='bench'||isWarmup()||(kind==='gpu'&&phase==='render'))
 }
 function toggleMotion(){
  scene.update(paused||holdPreview(),state==='running',samples.at(-1)?.load);document.body.classList.toggle('paused',paused)
@@ -793,7 +793,7 @@ function configureGpuTest(id,fromHome=false){
    singleTest=id;seconds=Number($('localTime').value);level=0;gpuMode=1
    renderWidth=graphics?Number($('localSize').value):0
    desktopTest=id;desktopSeconds=seconds;if(graphics)desktopWidth=renderWidth;savePreset()
-   componentClock.stop();clockSec=0;gpuStats={};state='running';samples=[];result=null;idx=0;render()
+   componentClock.stop();clockSec=0;gpuStats={};readingCache.clear();lastPointAt=0;state='running';samples=[];result=null;idx=0;render()
    send('start',{plan:{kind:'gpu',seconds,localGpu:id,renderWidth,gpuMode,...memory},consent:true,localConsent:true,share:false})
  }]])
  if(fromHome){
@@ -868,6 +868,7 @@ function consent(){
  refresh()
 }
 function start() {
+ readingCache.clear();lastPointAt=0
  if(kind==='gpu'&&!demo)FlowHUD.begin($('dxLive'),seconds,plansOpenGL()?graphicsExtra:0)
  const archive=conf.history&&level&&$('saveHistory')?.checked
  write=!demo&&!level&&kind==='ssd'&&!extended()&&!!$('allowWrite')?.checked
@@ -1511,7 +1512,19 @@ async function presentPreview(png){
   send('previewRead')
  }
 }
-let meterExpiry,hardwareAt=0,lastPointAt=0,systemValues={},hardware=[],selectedGpu=null
+let meterExpiry,systemAt=0,hardwareAt=0,lastPointAt=0,systemValues={},hardware=[],selectedGpu=null
+const readingCache=new Map()
+function readMeter(id,field,raw,stamp){
+ const now=performance.now(),k=id+'|'+field
+ if(stamp>0&&Number.isFinite(raw)&&raw>=0&&now-stamp<4500){
+   readingCache.set(k,{v:raw,stamp})
+   return {v:raw,age:0}
+ }
+ const last=readingCache.get(k)
+ if(last&&now-last.stamp<15000)return {v:last.v,age:Math.max(1,Math.floor((now-last.stamp)/1000))}
+ readingCache.delete(k)
+ return {}
+}
 const meterFields={
  temp:['Температура','°C',0,100,'#4fc9a2'],volts:['Напряжение','В',3,2,'#90bce9'],
  watts:['Мощность','Вт',1,150,'#e7ac54'],load:['Загрузка','%',0,100,'#69afff'],
@@ -1519,7 +1532,7 @@ const meterFields={
 }
 function updateMeters(){
  const live=state==='running'&&performance.now()-lastPointAt<3500?samples.at(-1):null
- const sensors=performance.now()-hardwareAt<4500&&state!=='running'?hardware:[]
+ const sensors=hardware
  const processor=sensors.find(d=>d.cpu)
  const adapters=sensors.filter(d=>!d.cpu)
  const active=adapters.find(d=>d.id===selectedGpu)||adapters.find(d=>/NVIDIA|Radeon RX/i.test(d.name))||adapters[0]
@@ -1527,7 +1540,7 @@ function updateMeters(){
  if(live&&kind==='cpu')Object.assign(cpu,live,{name:device.model})
  if(live&&kind==='ram')cpu.temp=live.temp
  if(live?.cpuC!=null)cpu.temp=live.cpuC
- if(live&&kind==='gpu'&&singleTest){
+ if(live&&kind==='gpu'&&singleTest&&gpuStats.headerCpuC!=null){
    cpu.temp=gpuStats.headerCpuC??cpu.temp
    cpu.watts=gpuStats.headerCpuW
    cpu.volts=gpuStats.headerCpuV
@@ -1535,24 +1548,34 @@ function updateMeters(){
  }
  if(!cpu.mhz)cpu.mhz=systemValues.cpuMhz
  if(!(cpu.watts>0))cpu.watts=null
- const gpu=live&&kind==='gpu'?{...live,name:device.model,volts:gpuStats.headerGpuV??live.volts,used:gpuStats.gpuUsedMiB,total:gpuStats.gpuTotalMiB}:
-   active||{name:'GPU · Windows',load:systemValues.gpu}
+ const testingGpu=state==='running'&&kind==='gpu'
+ const gpu=testingGpu?{...live,name:device.model||'GPU',volts:live&&(gpuStats.headerGpuV??live.volts),used:live&&gpuStats.gpuUsedMiB,total:gpuStats.gpuTotalMiB}:active||{name:'GPU · Windows',load:systemValues.gpu}
+ const cpuLive=live&&kind==='cpu'
+ const cpuClock=cpu.mhz===systemValues.cpuMhz
+ function meterTime(key,f){
+   if(key==='meterRam'||key==='meterCpu'&&(f==='load'&&!cpuLive||f==='mhz'&&cpuClock))return systemAt
+   if(key==='meterGpu')return testingGpu?lastPointAt:active?active.at:systemAt
+   if(cpuLive||live&&f==='temp'&&(live.cpuC!=null||kind==='ram'||gpuStats.headerCpuC!=null))return lastPointAt
+   return processor?.at||0
+ }
  function draw(key,name,data,fields){
    const el=$(key)
    if(!el)return
-   const picker=key==='meterGpu'&&adapters.length>1
+   const picker=key==='meterGpu'&&!testingGpu&&adapters.length>1
    const title=name||el.dataset.fallback
    const html='<div class="meterHead">'+icon(el.dataset.symbol,14)+'<b title="'+esc(title)+'">'+esc(title)+'</b>'+
     (picker?'<button type="button" title="Следующая видеокарта в мониторинге" aria-label="Следующая видеокарта в мониторинге">'+(adapters.indexOf(active)+1)+'/'+adapters.length+' ›</button>':'')+'</div><div class="meterReadings">'+fields.map(f=>{
       const [label,unit,precision,scale,color]=meterFields[f]
-      const v=data[f],valid=Number.isFinite(v)&&v>=0
+      const id=key==='meterGpu'?(testingGpu?'test:'+title:active?.id||title):key
+      const {v,age}=readMeter(id,f,data[f],meterTime(key,f)),valid=Number.isFinite(v)
       const max=f==='used'?data.total:scale
       const pct=valid&&max>0?Math.min(100,v/max*100):0
       const str=valid?v.toFixed(precision).replace('.',','):'—'
       let hint=label+' · '+str+' '+unit+(f==='used'&&max?' из '+Math.round(max)+' МиБ':'')
       if(key==='meterCpu'&&f==='load')hint='Вся система · '+str+'%'+(live&&singleTest&&Number.isFinite(gpuStats.workerCpuPct)?' · процесс теста '+gpuStats.workerCpuPct+'%':'')
-      if(!valid)hint=label+' · '+(key==='meterCpu'&&cpuAccess==='denied'?'Нет доступа к PawnIO. Для чтения датчиков CPU нужны права администратора.':'Нет свежих данных от датчика')
-      return '<span class="meterValue m-'+f+'" title="'+esc(hint)+'" style="--pct:'+pct+'%;--tone:'+color+'"><strong>'+str+'</strong><small>'+unit+'</small><i></i></span>'
+      if(age)hint+=' · последнее показание, '+age+' с назад'
+      if(!valid)hint=label+' · '+(key==='meterCpu'&&cpuAccess==='denied'?'Нет доступа к PawnIO. Для чтения датчиков CPU нужны права администратора.':'Датчик не передал данные. Опрос продолжается.')
+      return '<span class="meterValue m-'+f+(age?' staleReading':'')+'" title="'+esc(hint)+'" style="--pct:'+pct+'%;--tone:'+color+'"><strong>'+(age?'≈':'')+str+'</strong><small>'+unit+'</small><i></i></span>'
     }).join('')+'</div>'
    if(el._html===html)return
    el._html=html;el.innerHTML=html
@@ -1570,11 +1593,22 @@ let cpuAccess=''
 updateMeters()
 function receive(m){
  if(m.type==='headerDevices'){
-   cpuAccess=m.data?.access||'';hardware=m.data?.devices||[];hardwareAt=performance.now();updateMeters();return
+   cpuAccess=m.data?.access||''
+   hardwareAt=performance.now()
+   const fresh=(m.data?.devices||[]).map(d=>({...d,at:hardwareAt}))
+   const keep=hardware.filter(d=>!fresh.some(v=>v.id===d.id)&&
+       (m.mode==='headerCpu'&&!d.cpu||m.mode==='headerGpu'&&d.cpu||hardwareAt-d.at<15000))
+   hardware=[...fresh,...keep]
+   updateMeters();return
  }
  if(m.type==='headerStats'){
-   systemValues=m;updateMeters()
+   systemAt=performance.now();systemValues=m;updateMeters()
    clearTimeout(meterExpiry);meterExpiry=setTimeout(()=>{systemValues={};updateMeters()},5500)
+   return
+ }
+ if(m.type==='memoryWait'){
+   if(!m.seconds){render();return}
+   setText('safety','Ожидание памяти · ОЗУ '+m.ram+' / '+m.ramNeeded+' МиБ · Запас Windows '+m.commit+' / '+m.commitNeeded+' МиБ · '+m.seconds+' с')
    return
  }
  if(m.type==='flowWindow')return FlowHUD.windowMode(m.fullscreen===true)

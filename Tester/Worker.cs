@@ -62,7 +62,9 @@ internal sealed partial class Worker(Report r) {
         if(automatic&&(probe||pin!=null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
         if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||!Laptop.ValidProbe(plan,paired)))return;
         using Mutex single=new(false,@"Local\ByteBridge.Tester.Stress.v2");
-        try { if(!single.WaitOne(0)) throw new Stop("Другая проверка уже идёт."); }
+        // An idle window holds this mutex only for one sensor read. Wait
+        // for its release without permitting overlapping hardware tests.
+        try { if(!single.WaitOne(2500)) throw new Stop("Другая проверка уже идёт."); }
         catch(AbandonedMutexException) { }
         catch(Stop e) {Send(new{type="problem",reason=e.Message});return;}
         var report=new Report(plan);

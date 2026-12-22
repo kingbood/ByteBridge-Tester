@@ -12,11 +12,11 @@ internal static class Inspector {
         using var output=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true};
         using var input=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8);
         var mode=input.ReadLine(); // parent assigns the job before sending anything
-        if(mode is not ("overview" or "sensors" or "header"))return;
+        if(mode is not ("overview" or "sensors" or "header" or "headerCpu" or "headerGpu" or "headerBoth"))return;
         using var single=new Mutex(false,@"Local\ByteBridge.Tester.Stress.v2");
         bool acquired=false;
         try {
-            if(mode=="header"){HeaderSensors(input,output,single);return;}
+            if(mode.StartsWith("header",StringComparison.Ordinal)){HeaderSensors(input,output,single,mode);return;}
             try {acquired=single.WaitOne(0);}
             catch(AbandonedMutexException){acquired=true;}
             if(!acquired){
@@ -38,19 +38,21 @@ internal static class Inspector {
 
     // Keep driver calls in the disposable inspector process. Do not retain
     // the stress mutex between samples or enumerate disks for the header.
-    static void HeaderSensors(StreamReader input,StreamWriter output,Mutex single){
+    static void HeaderSensors(StreamReader input,StreamWriter output,Mutex single,string mode){
         var access=SensorAccess.Check(null);
         var pc=new Computer();
         bool opened=false;
         var timer=Stopwatch.StartNew();
         try{
             do{
-                try{if(!single.WaitOne(0))return;}catch(AbandonedMutexException){}
+                // During a run the worker owns the stress lock and supplies its own device.
+                // The companion reads only the other group, never the active GPU.
+                if(mode=="header")try{if(!single.WaitOne(0))return;}catch(AbandonedMutexException){}
                 try{
                     if(!opened){
                         pc.Open();opened=true;
-                        try{pc.IsCpuEnabled=true;}catch(Exception){}
-                        try{pc.IsGpuEnabled=true;}catch(Exception){}
+                        if(mode!="headerGpu")try{pc.IsCpuEnabled=true;}catch(Exception){}
+                        if(mode!="headerCpu")try{pc.IsGpuEnabled=true;}catch(Exception){}
                     }
                     var devices=new List<object>();
                     foreach(var hw in pc.Hardware){
@@ -69,14 +71,14 @@ internal static class Inspector {
                             .Select(x=>(double?)x.Value).Max();
                         devices.Add(new{cpu,name=Inventory.Clean(hw.Name),id=hw.Identifier.ToString(),
                             temp=cpu?Value("°C","CPU Package","Core Max","Core (Tctl/Tdie)")??Peak("°C"):Value("°C","GPU Core"),
-                            load=Value("%",cpu?"CPU Total":"GPU Core"),mhz=cpu?Peak("МГц"):Value("МГц","GPU Core"),
+                            load=cpu?Value("%","CPU Total"):Value("%","GPU Core","GPU Render/Compute","D3D 3D"),mhz=cpu?Peak("МГц")??Value("МГц","CPU Core"):Value("МГц","GPU Core","GPU Clock"),
                             volts=Value("В",cpu?"CPU Core":"GPU Core",cpu?"Vcore":"GPU Core Voltage"),
                             watts=Value("Вт",cpu?"CPU Package":"GPU Package","GPU Power"),
                             used=Value("МиБ","GPU Memory Used","D3D Dedicated Memory Used"),
                             total=Value("МиБ","GPU Memory Total","D3D Dedicated Memory Total")});
                     }
                     output.WriteLine(Wire.Json(new{devices,access}));
-                }finally{single.ReleaseMutex();}
+                }finally{if(mode=="header")single.ReleaseMutex();}
             }while(input.ReadLine()=="next");
         }finally{if(opened)pc.Close();}
     }
@@ -277,7 +279,7 @@ sealed partial class MainForm {
                 var data=packet.RootElement;
                 if(data.ValueKind!=JsonValueKind.Object)throw new IOException();
                 await deliver(data.Clone());
-                if(mode is not ("sensors" or "header")||data.TryGetProperty("error",out _))break;
+                if(mode is not ("sensors" or "header" or "headerCpu" or "headerGpu" or "headerBoth")||data.TryGetProperty("error",out _))break;
                 first=false;
                 await Task.Delay(1000,cancel);
                 cancel.ThrowIfCancellationRequested();

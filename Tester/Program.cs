@@ -222,6 +222,10 @@ sealed partial class MainForm : Form {
             var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Root,StorageTab!=null?"WebViewStorageAdmin":restartKey==null?"WebView":"WebViewSensorAdmin"));
             await web.EnsureCoreWebView2Async(env);
             var view=web.CoreWebView2;
+            if(SystemMemory.Read() is var mem&&(mem.TotalMiB<=4608||mem.AvailableMiB<1024)){
+                try{view.MemoryUsageTargetLevel=CoreWebView2MemoryUsageTargetLevel.Low;}
+                catch(Exception e) when(e is NotImplementedException or COMException or InvalidOperationException){}
+            }
             view.Settings.AreDevToolsEnabled=false;
             view.Settings.AreDefaultContextMenusEnabled=false;
             view.Settings.AreBrowserAcceleratorKeysEnabled=false;
@@ -465,7 +469,7 @@ sealed partial class MainForm : Form {
         }
     }
     void StopWorker() {
-        var current=worker;worker=null;
+        var current=worker;worker=null;activeMeterKind=null;meterSampleReady=false;meterReader?.Cancel();
         if(current==null) return;
         try{if(!current.HasExited)current.Kill(true);}catch{}
     }
@@ -482,7 +486,7 @@ sealed partial class MainForm : Form {
         var start=Stopwatch.StartNew();
         try {
             if(!p.Start()) throw new Stop("Не удалось открыть процесс диагностики.");
-            worker=p;job.Assign(p);
+            worker=p;job.Assign(p);activeMeterKind=plan.Kind;
             string? pin=laptop?plan.Kind switch{
                 "gpu"=>notebookGpuKey,"ssd" or "hdd"=>progressNotebook!.Disks[plan.Kind],_=>null
             }:null;
@@ -553,9 +557,11 @@ sealed partial class MainForm : Form {
                     p.StandardInput.WriteLine("ready");
                     continue;
                 }
+                if(type=="memoryWait"){Send(message);continue;}
                 journal.Observe(message);
                 if(type=="pick") waiting=true;
                 if(type=="sample") {
+                    meterSampleReady=true;
                     loading=true;
                     if(plan.Kind=="gpu"&&plan.LocalGpu==null&&message.GetProperty("sample").TryGetProperty("temp",out var coreTemp)
                         &&coreTemp.ValueKind==JsonValueKind.Number)
