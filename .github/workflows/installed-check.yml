@@ -1,0 +1,33 @@
+name: Verify published Windows installers
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Checks/installed-update.ps1', '.github/workflows/installed-check.yml']
+permissions:
+  contents: read
+jobs:
+  installed:
+    if: github.ref == 'refs/heads/main' && github.repository == 'kingbood/ByteBridge-Tester'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [previous, current]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: Checks
+      - name: Verify installed version and both Windows links
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ matrix.source }}
+        run: |
+          $releases=Invoke-RestMethod 'https://api.github.com/repos/kingbood/ByteBridge-Tester/releases?per_page=50' -Headers @{Authorization="Bearer $env:GH_TOKEN"} -TimeoutSec 30
+          $versions=@($releases | Where-Object { !$_.draft -and !$_.prerelease -and $_.tag_name -match '^v\d+\.\d+\.\d+$' } | ForEach-Object { [version]$_.tag_name.Substring(1) } | Sort-Object -Descending)
+          if ($versions.Count -lt 2) { throw 'Expected two stable installers' }
+          $from=if ($env:SOURCE -eq 'previous') { $versions[1] } else { $versions[0] }
+          ./Checks/installed-update.ps1 -FromVersion $from.ToString() -ExpectedVersion $versions[0].ToString()
