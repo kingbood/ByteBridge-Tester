@@ -29,10 +29,12 @@ internal sealed partial class Worker {
         bool ssd=r.Plan.Kind=="ssd";
         if(!r.Plan.Valid()||(!ssd&&r.Plan.Kind!="hdd")) throw new Stop("Неверный профиль накопителя.");
         bool leveled=r.Plan.Level!=0,full=r.Plan.Extended||r.Plan.Level==3;
+        bool fileOnly=r.Plan.LocalTask=="file";
         var physical=Optional("SELECT DeviceId,MediaType,SerialNumber,FriendlyName,Size,HealthStatus FROM MSFT_PhysicalDisk",Storage);
         StorageManager.ReloadStorages();
         var list=StorageManager.Storages.Where(d=>!d.IsRemoveableMedia&&d.DriveNumber>=0&&d.TotalSize>=16*MiB).Where(d=>{
-            var meta=physical.FirstOrDefault(x=>x.Get("DeviceId")==d.DriveNumber.ToString());
+            var meta=physical.FirstOrDefault(x=>SmartIdentity.MatchWindows(d.DriveNumber,d.SerialNumber,d.TotalSize,
+                x.Get("DeviceId"),x.Get("SerialNumber"),x.Get("Size")));
             long type=meta?.Num("MediaType")??0;
             if(type==4||type==3) return (type==4)==ssd && (ssd||!(d.IsSSD||d.IsNVMe));
             return ssd && (d.IsNVMe||d.IsSSD);
@@ -61,32 +63,20 @@ internal sealed partial class Worker {
         r.Field("Ёмкость, байт",disk.TotalSize);r.Field("Интерфейс",disk.BusType);
         r.UnitHash=Wire.Id(disk.SerialNumber);r.Field("Прошивка",disk.Firmware);
         if(r.UnitHash==null) r.Miss("Серийный номер накопителя");
-        var meta=physical.FirstOrDefault(x=>x.Get("DeviceId")==disk.DriveNumber.ToString());
+        var meta=physical.SingleOrDefault(x=>SmartIdentity.MatchWindows(disk.DriveNumber,disk.SerialNumber,disk.TotalSize,
+            x.Get("DeviceId"),x.Get("SerialNumber"),x.Get("Size")));
+        if(r.UnitHash!=null)r.Field("Источник отпечатка","Серийный номер накопителя");
+        if(meta==null)r.Miss("Привязка сведений Windows к накопителю");
         long? winHealth=long.TryParse(meta?.Get("HealthStatus"),out var status)?status:null;
         if(winHealth!=null) r.Field("HealthStatus Windows",winHealth);
         else r.Miss("HealthStatus Windows");
         Identify();Phase("smart");
         var smart=disk.Smart;
-        // DiskInfoToolkit 1.1.2 reads ATA thresholds on discovery. Subsequent
-        // Update calls replace the attribute objects with the values page only.
-        // Match by attribute ID on this same device before the next status poll.
-        var thresholds=ssd&&!disk.IsNVMe&&disk.BusType is StorageBusType.BusTypeSata or StorageBusType.BusTypeAta
-            ?new AtaThresholds(smart.SmartAttributes.Where(a=>a!=null).Select(a=>(a.Attribute.ID,a.Attribute.Threshold)))
-            :null;
-        if(thresholds is {Count:>0})r.Results["ataThresholdCount"]=thresholds.Count;
-        ulong? Attr(SmartAttributeType type)=>smart.SmartAttributes.FirstOrDefault(a=>a?.Info?.Type==type)?.Attribute.RawValueULong;
-        void Record(string key,ulong? value) {
-            if(value.HasValue) r.Results[key]=value.Value;
-            else {
-                // A missing value must never reuse a good value from a previous poll.
-                bool lost=r.Results.Remove(key);
-                r.Miss(key);
-                if(lost) throw new Stop("Изменился набор показателей SMART. Чтение накопителя остановлено.");
-            }
-        }
+        // Keep the SMART session tied to the same storage object and raw device.
         double limit=Guard.Limit(r.Plan.Kind,smart.TemperatureWarning);
         r.Results["stopC"]=limit;
         if(!probe)Attach(keys[picked]);
+        using var health=new SmartSession(disk,ssd,r.Results,key=>r.Miss(key));
         r.Results["stopC"]=limit;
         double offset=r.Elapsed;
         var timer=Stopwatch.StartNew();
@@ -100,7 +90,7 @@ internal sealed partial class Worker {
         void Deadline() {
             // Leveled budgets apply to the reading phase. Always allow the
             // closing SMART and power checks, even on a timed-out full scan.
-            if(r.Plan.LocalTask is "smart" or "sequential"||leveled||timer.Elapsed.TotalSeconds<r.Plan.Seconds) return;
+            if(r.Plan.LocalTask is "smart" or "sequential" or "surface" or "mixed"||leveled||timer.Elapsed.TotalSeconds<r.Plan.Seconds) return;
             r.Elapsed=Math.Round(offset+timer.Elapsed.TotalSeconds,3);
             throw new Stop(r.Plan.Extended
                 ?$"Лимит {r.Plan.Seconds/60} мин. Сохранены результаты прочитанных участков. Полный цикл не подтверждён."
@@ -110,73 +100,27 @@ internal sealed partial class Worker {
             Deadline();
             if(!force&&timer.Elapsed.TotalSeconds-last<1) return latest!;
             Power();
-            if(r.Plan.Level==3) Send(new{type="heartbeat",sec=Math.Round(offset+timer.Elapsed.TotalSeconds,3)});
+            if(r.Plan.Level==3||r.Plan.LocalTask=="surface") Send(new{type="heartbeat",sec=Math.Round(offset+timer.Elapsed.TotalSeconds,3)});
             if(!StorageManager.Storages.Contains(disk)) throw new Stop("Накопитель отключён.");
-            var before=smart.SmartAttributes.FirstOrDefault();
             double started=timer.Elapsed.TotalSeconds;
-            if(leveled&&last>=0&&started-last>3)
+            if(last>=0&&started-last>3)
                 throw new Stop("Нет свежих показаний SMART. Чтение остановлено.",protection:true);
-            disk.Update();
+            var temperature=health.Refresh();
             r.Elapsed=Math.Round(offset+timer.Elapsed.TotalSeconds,3);
-            r.Field("SMART",smart.DiskStatus);
-            if(smart.SmartAttributes.Count==0) throw new Stop("SMART не прочитан.");
-            // DiskInfoToolkit 1.1.2 replaces attribute objects on a successful refresh.
-            // Failed reads can leave the old list intact, even on the first update.
-            if(timer.Elapsed.TotalSeconds-started>3 || (before!=null&&ReferenceEquals(before,smart.SmartAttributes.FirstOrDefault())))
-                throw new Stop("Не подтверждено обновление данных SMART. Нагрузка остановлена.");
-            if(thresholds is {Count:>0}){
-                var missing=thresholds.Missing(smart.SmartAttributes.Where(a=>a!=null)
-                    .Select(a=>(a.Attribute.ID,a.Attribute.Threshold,a.Attribute.CurrentValue)));
-                foreach(var attribute in smart.SmartAttributes){
-                    if(attribute==null||!missing.TryGetValue(attribute.Attribute.ID,out var limitValue))continue;
-                    var value=attribute.Attribute;
-                    value.Threshold=limitValue;
-                    attribute.Attribute=value;
-                }
-                if(missing.Count>0)r.Results["ataThresholdRestores"]=r.Results.GetValueOrDefault("ataThresholdRestores")+1;
+            r.Field("SMART",health.Status);
+            if(timer.Elapsed.TotalSeconds-started>3)
+                throw new Stop("Нет свежих показаний SMART. Нагрузка остановлена.",protection:true);
+            var s=new Sample(r.Elapsed,phase,temperature,Rate:reading?.TakeIntervalRate());
+            if(temperature is double temp){
+                r.Results.TryAdd("diskStartC",temp);
+                r.Results["diskEndC"]=temp;
+                r.Results["diskPeakC"]=Math.Max(temp,r.Results.GetValueOrDefault("diskPeakC"));
             }
-            Record("powerOnHours",Math.Max(smart.DetectedPowerOnHours,smart.MeasuredPowerOnHours) is >0 and var hours?hours:Attr(SmartAttributeType.PowerOnHours));
-            Record("powerCycles",smart.PowerOnCount>0?smart.PowerOnCount:Attr(SmartAttributeType.PowerCycleCount));
-            if(ssd) {
-                Record("hostWritesGiB",disk.IsNVMe||smart.HostWrites>0||Attr(SmartAttributeType.HostDataWritten).HasValue
-                    ?smart.HostWrites:null);
-                Record("percentageUsed",Attr(SmartAttributeType.PercentageUsed));
-                Record("mediaErrors",Attr(disk.IsNVMe?SmartAttributeType.MediaAndDataIntegrityErrors:SmartAttributeType.UncorrectableErrors)
-                    ??Attr(SmartAttributeType.UncorrectableSectorCount));
-                if(disk.IsNVMe) {
-                    Record("criticalWarning",Attr(SmartAttributeType.CriticalWarning));
-                    Record("availableSpare",Attr(SmartAttributeType.AvailableSpare));
-                    Record("spareThreshold",Attr(SmartAttributeType.AvailableSpareThreshold));
-                    Record("unsafeShutdowns",Attr(SmartAttributeType.UnsafeShutdownCount));
-                }
-            } else {
-                Record("reallocated",Attr(SmartAttributeType.ReallocatedSectorsCount));
-                Record("pending",Attr(SmartAttributeType.PendingSectorCount));
-                Record("uncorrectable",Attr(SmartAttributeType.UncorrectableSectorCount));
-                Record("readErrorRateRaw",Attr(SmartAttributeType.ReadErrorRate));
-            }
-            // Only interpret C7 when the toolkit recognises its meaning for
-            // this model, and the OS confirms an ATA or SATA connection.
-            ulong? crc=null;
-            if(!disk.IsNVMe&&disk.BusType is StorageBusType.BusTypeSata or StorageBusType.BusTypeAta)
-                crc=smart.SmartAttributes.FirstOrDefault(a=>a?.Info?.Type==SmartAttributeType.CRCErrorCount
-                    &&a.Attribute.ID==0xC7)?.Attribute.RawValueULong;
-            SmartHistory.Observe(r.Results,crc,
-                disk.IsNVMe?Attr(SmartAttributeType.WarningCompositeTemperatureTime):null,
-                disk.IsNVMe?Attr(SmartAttributeType.CriticalCompositeTemperatureTime):null);
-            // Some ATA devices report 0 on loss of the sensor while the toolkit retains
-            // the last converted reading. Require a temperature in the fresh payload too.
-            bool hasTemp=disk.IsNVMe?Attr(SmartAttributeType.CompositeTemperature)>0:
-                smart.SmartAttributes.Any(a=>a?.Info?.Type is SmartAttributeType.Temperature or SmartAttributeType.AirflowTemperature
-                    &&a.Attribute.ID is 0xC2 or 0xBE or 0xF3&&a.Attribute.RawValue[0]>0);
-            var s=new Sample(r.Elapsed,phase,hasTemp?smart.Temperature:null,Rate:reading?.TakeIntervalRate());
             if(s.Temp==null) r.Miss("Температура накопителя");
-            if(leveled&&reading!=null)StorageLevels.Progress(r.Results,reading,((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds));
+            if(reading!=null)StorageLevels.Progress(r.Results,reading,(r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds);
             r.Results["smartSamples"]=(r.Resume?.Values.GetValueOrDefault("smartSamples")??0)+trace.Polls+1;
             trace.Add(s,force);
-            if(smart.DiskStatus==DiskStatus.Unknown)
-                throw new Stop("Состояние SMART не подтверждено повторным опросом. Чтение остановлено. Сохраните отчёт для анализа.");
-            DiskHealth.Check(r.Results,ssd,disk.IsNVMe,smart.DiskStatus==DiskStatus.Good,winHealth);
+            health.Check(winHealth);
             Guard.Check(s,limit,last<0);
             Power();
             Deadline();
@@ -186,20 +130,29 @@ internal sealed partial class Worker {
             return s;
         }
         Monitor("smart",true);
-        if(r.Plan.LocalTask=="smart"){trace.Flush();return;}
+        if(ssd&&!r.Results.ContainsKey("percentageUsed")&&!r.Results.ContainsKey("ataLifeRemainingPct"))
+            r.Miss("Расчётный ресурс SSD по данным производителя");
+        if(!ssd&&!r.Results.ContainsKey("uncorrectable"))r.Miss("Неисправимые ошибки чтения HDD");
+        if(r.Results.GetValueOrDefault("smartBinding")!=2)r.Miss("Сверка серийного номера с дескриптором Windows");
+        if(r.Plan.LocalTask=="smart"){
+            Thread.Sleep(1000);
+            Monitor("smart",true);
+            r.Miss("Чтение и запись данных на накопителе");
+            trace.Flush();return;
+        }
         if(probe){
             Send(new{type="diskReady",key=keys[picked]});
             return;
         }
         if(!leveled&&!full&&disk.TotalSize<(ssd?130UL:258UL)*MiB)
             throw new Stop("Объём накопителя недостаточен для проверки всех участков стандартного профиля.");
-        if(!leveled&&ssd&&r.Plan.Write) {
+        if(!leveled&&r.Plan.Write&&(ssd||fileOnly)) {
             Phase("write");
             if(disk.IsDynamicDisk) throw new Stop("Пробная запись на динамическом томе отключена.");
             string? folder=new[]{Path.GetTempPath(),Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)}
                 .Concat(disk.Partitions.Where(p=>p.DriveLetter.HasValue).Select(p=>p.DriveLetter+@":\"))
                 .FirstOrDefault(path=>OnDisk(path,disk.DriveNumber));
-            if(folder==null) throw new Stop("Нет подходящего тома на этом SSD с запасом 2 ГиБ.");
+            if(folder==null) throw new Stop("На выбранном диске не найден подходящий том с запасом 2 ГиБ.");
             string path=Path.Combine(folder,"ByteBridge-"+Guid.NewGuid().ToString("N")+".tmp");
             Monitor("write",true);
             using var file=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,MiB,FileOptions.WriteThrough|FileOptions.DeleteOnClose);
@@ -215,21 +168,29 @@ internal sealed partial class Worker {
             file.Position=0;sw.Reset();
             for(int i=0;i<64;i++) {
                 Monitor("write");sw.Start();file.ReadExactly(buf);sw.Stop();
-                r.AssertCorrect(SHA256.HashData(buf).AsSpan().SequenceEqual(hashes[i])?0:1,"Сверка временного файла SSD. ");
+                bool valid=SHA256.HashData(buf).AsSpan().SequenceEqual(hashes[i]);
+                r.Results["fileErrors"]=valid?0:1;
+                r.AssertCorrect(valid?0:1,"Сверка временного файла. ");
+                r.Results["fileCheckedMiB"]=i+1;
                 r.Passes++;
             }
             r.Results["fileReadMiBs"]=Math.Round(64/sw.Elapsed.TotalSeconds,2);
             r.Miss("Чтение файла может включать кэш Windows");
-        } else if(ssd) r.Miss(leveled?"Проверка записи SSD не входит в этот уровень":
+            if(fileOnly){
+                Monitor("write",true);
+                trace.Flush();r.Miss("Чтение всей поверхности диска");return;
+            }
+        } else if(!ssd)r.Miss("Запись на накопитель");
+        else r.Miss(leveled?"Проверка записи SSD не входит в этот уровень":
             full?"Расширенный режим только для чтения":"Запись SSD отключена пользователем");
         string phase=full?"extended":"read";
         Phase(phase);
         try {
-            ReadDisk(disk,limit,readClock,(force,reading)=>Monitor(phase,force,reading));
+            ReadDisk(disk,limit,readClock,(force,reading)=>Monitor(phase,force,reading),health);
         } finally {trace.Flush();}
     }
 
-    unsafe void ReadDisk(DiskInfoToolkit.Storage disk,double limit,Stopwatch readClock,Func<bool,DiskReadProfile?,Sample> monitor) {
+    unsafe void ReadDisk(DiskInfoToolkit.Storage disk,double limit,Stopwatch readClock,Func<bool,DiskReadProfile?,Sample> monitor,SmartSession health) {
         bool extended=r.Plan.Extended||r.Plan.Level==3,leveled=r.Plan.Level!=0;
         if(!extended) r.Miss("Проверка всей поверхности и всех повреждённых секторов");
         else r.Miss("Скрытые и резервные блоки накопителя, сверка содержимого с эталоном");
@@ -249,36 +210,73 @@ internal sealed partial class Worker {
         if(!DeviceIoControl(h,GeometryEx,0,0,geometry,geometry.Length,out int received,0)||received<32||
            BitConverter.ToUInt64(geometry,24)!=disk.TotalSize||disk.TotalSize>long.MaxValue)
             throw new Stop("Размер открытого физического диска не подтверждён. Чтение отменено.");
-        var profile=new DiskReadProfile((long)disk.TotalSize,BitConverter.ToInt32(geometry,20),r.Plan.Kind=="ssd",extended,leveled&&!extended,r.Plan.LocalTask=="random");
+        health.VerifyHandle(h);
+        bool mixed=r.Plan.LocalTask=="mixed",surface=r.Plan.LocalTask=="surface";
+        bool timed=leveled||mixed||surface||r.Plan.LocalTask=="sequential";
+        int sector=BitConverter.ToInt32(geometry,20);
+        r.Results["diskSectorBytes"]=sector;
+        var profile=new DiskReadProfile((long)disk.TotalSize,sector,r.Plan.Kind=="ssd",extended,(leveled||mixed)&&!extended,r.Plan.LocalTask=="random");
         if(r.Resume?.Disk is {} cursor)profile.Restore(cursor);
+        double prior=r.Resume?.Values.GetValueOrDefault("readSec")??0;
+        double Seconds()=>prior+readClock.Elapsed.TotalSeconds;
+        r.Results["diskQueueDepth"]=1;
+        if((leveled||mixed)&&r.Resume==null)r.Results["diskReadVersion"]=2;
         var ptr=NativeMemory.AlignedAlloc(MiB,4096);
         if(ptr==null) throw new OutOfMemoryException();
         bool failed=false;
+        void ReadOne(DiskReadProfile selected){
+            var (offset,count)=selected.Next();
+            long start=Stopwatch.GetTimestamp();
+            bool ok=SetFilePointerEx(h,offset,out long pos,0);
+            int n=0;
+            if(ok&&pos==offset)ok=ReadFile(h,(nint)ptr,count,out n,0);
+            if(!ok||pos!=offset||n!=count){
+                string code=!ok?$"Windows · {Marshal.GetLastPInvokeError()}":"Неполный блок";
+                failed=true;
+                r.Results["readFailureOffset"]=offset;
+                throw new Stop($"Ошибка чтения с позиции {offset} байт. {code}. Проверьте копию данных и подключение.");
+            }
+            selected.Advance(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
         try {
             monitor(true,profile);
             readClock.Start();
+            // Random QD1 probe shares the original deadline. A saved cursor is
+            // only emitted during primary reads, after this probe is closed.
+            if((leveled||mixed)&&r.Resume==null){
+                var random=new DiskReadProfile((long)disk.TotalSize,sector,r.Plan.Kind=="ssd",false,false,true);
+                double cap=Math.Min(30,r.Plan.Seconds*.1);
+                r.Results["disk4kActive"]=1;
+                try {
+                    while(!random.Complete&&Seconds()<cap){
+                        var current=monitor(false,null);
+                        if(Seconds()>=cap)break;
+                        double began=Seconds();
+                        ReadOne(random);
+                        if(random.Completed%64==0)r.Results["disk4kOps"]=random.Completed;
+                        double duty=Guard.Duty(current.Sec,current.Temp!.Value,limit);
+                        double pause=(Seconds()-began)*1000*(1/duty-1);
+                        if(pause>=1)Thread.Sleep((int)Math.Min(150,pause));
+                    }
+                }finally{
+                    r.Results.Remove("disk4kActive");
+                    random.Publish4K(r.Results,Seconds(),failed);
+                }
+                if(random.Completed==0)throw new Stop("Измерения 4 КиБ не получены. Проверка не завершена.");
+                monitor(true,profile);
+            }
             double debtMs=0;
             while(!profile.Complete) {
                 // Always control the next I/O using live SMART, even when
                 // the report keeps only a temperature peak every 24 s.
                 var sample=monitor(false,profile);
-                if((leveled||r.Plan.LocalTask=="sequential")&&((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds)>=r.Plan.Seconds)break;
-                var (offset,count)=profile.Next();
+                if(timed&&Seconds()>=r.Plan.Seconds)break;
                 long start=Stopwatch.GetTimestamp();
-                bool ok=SetFilePointerEx(h,offset,out long pos,0);
-                int n=0;
-                if(ok&&pos==offset) ok=ReadFile(h,(nint)ptr,count,out n,0);
-                if(!ok||pos!=offset||n!=count) {
-                    string code=!ok?$"Windows · {Marshal.GetLastPInvokeError()}":"Неполный блок";
-                    failed=true;
-                    r.Results["readFailureOffset"]=offset;
-                    throw new Stop($"Ошибка чтения с позиции {offset} байт. {code}. Проверьте копию данных и подключение.");
-                }
+                ReadOne(profile);
                 double ms=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                profile.Advance(ms);
                 r.Passes++;
-                if(profile.Complete||(leveled||r.Plan.LocalTask=="sequential")&&((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds)>=r.Plan.Seconds)break;
-                if(!extended&&!leveled) {
+                if(profile.Complete||timed&&Seconds()>=r.Plan.Seconds)break;
+                if(!extended&&!leveled&&!mixed) {
                     int gap=profile.ShortPauseMs;
                     if(gap>0)Thread.Sleep(gap);
                     continue;
@@ -294,18 +292,17 @@ internal sealed partial class Worker {
                 }
             }
             readClock.Stop();
+            health.VerifyHandle(h);
             monitor(true,profile);
-            if(r.Plan.LocalTask=="sequential"&&profile.Completed==0)throw new Stop("Нет данных чтения диска.");
-            if(leveled)StorageLevels.RequireFinished(profile,((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds),r.Plan.Seconds);
+            if(profile.Completed==0)throw new Stop("Нет данных чтения диска.");
+            if(leveled||mixed||surface)StorageLevels.RequireFinished(profile,Seconds(),r.Plan.Seconds);
         } finally {
             readClock.Stop();
             CryptographicOperations.ZeroMemory(new Span<byte>(ptr,MiB));
             NativeMemory.AlignedFree(ptr);
             profile.Publish(r.Results,failed);
-            if(leveled||r.Plan.LocalTask=="sequential") {
-                StorageLevels.Progress(r.Results,profile,((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds));
-                if(leveled&&extended&&((r.Resume?.Values.GetValueOrDefault("readSec")??0)+readClock.Elapsed.TotalSeconds)>r.Plan.Seconds)r.Results["extendedComplete"]=0;
-            }
+            StorageLevels.Progress(r.Results,profile,Seconds());
+            if((leveled||surface)&&extended&&Seconds()>r.Plan.Seconds)r.Results["extendedComplete"]=0;
             if(extended&&r.Results["extendedComplete"]==0) r.Miss("Полный диапазон логических адресов накопителя");
         }
     }

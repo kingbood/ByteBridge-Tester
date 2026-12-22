@@ -78,7 +78,6 @@ internal sealed partial class Worker {
             }
             if(!string.IsNullOrWhiteSpace(bios))r.Field("Источник VBIOS",nv?"NVML":"AMD ADL");
             if(!string.IsNullOrWhiteSpace(memoryType))r.Field("Источник типа памяти",memoryType.Contains("WMI")?"Windows WMI":"AMD ADL");
-            r.Miss("Подлинность и история изменений VBIOS");
             r.Field("VBIOS",bios);
             r.Field("Тип видеопамяти",memoryType);
             if(string.IsNullOrEmpty(memoryType)||memoryType.Contains("WMI")) r.Miss("Точный стандарт GDDR / HBM");
@@ -127,7 +126,7 @@ internal sealed partial class Worker {
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
             using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid,
-                telemetryOnly:r.Plan.LocalGpu is "vram" or "compute" or "gl"){Present=Preview,
+                telemetryOnly:r.Plan.LocalGpu is "vram" or "compute" or "gl" or "dx12" or "rt" or "vulkan"){Present=Preview,
                 PreviewSize=initial.TotalMiB>4608&&initial.AvailableMiB>1536&&r.Plan.Width>640?640:320};
             if(!pci.Success){
                 r.Field("PCI ID",dx.PciId);
@@ -210,6 +209,25 @@ internal sealed partial class Worker {
                 CheckSpace();
             }
             bool fullCycle=r.Plan.LocalGpu==null&&!r.Plan.Combined&&!r.Plan.Scenario&&!r.Plan.DxProbe&&!saturation;
+            var adapter=dx.Luid??card.Luid;
+            string? local=r.Plan.LocalGpu;
+            string[] checks=[];
+            if(!probe&&!r.Plan.DxProbe){
+                GpuFirmware.Inspect(r,single?win[0].Get("PNPDeviceID"):gpu?.DeviceId,dx.PciId,bios);
+                bool extra=fullCycle&&!restoring;
+                bool testDx=extra||local is "auto" or "dx12" or "rt";
+                bool testVk=extra||local=="vulkan";
+                if(testDx||testVk){
+                    var support=GraphicsSupport.Detect(card.Vendor,adapter,testDx,testVk);
+                    support.Record(r,testDx,testVk);
+                    if(extra)checks=support.ExtraTests();
+                    else if(local!=null){
+                        local=support.Resolve(local);
+                        if(r.Plan.LocalGpu=="auto")r.Field("Автовыбор DirectX",local=="dx12"?"DirectX 12":"DirectX 11");
+                    }
+                }
+                Identify();
+            }
             GpuMemoryBudget.Allocation Estimate(SystemMemory now,double? room) =>
                 GpuMemoryBudget.PlanAllocation(now.AvailableMiB,now.CommitMiB,room,
                     shared,mib,card.Bytes,r.Plan.LocalGpu=="vram",fullCycle);
@@ -328,7 +346,14 @@ internal sealed partial class Worker {
                 }finally{r.Elapsed=clock.Elapsed.TotalSeconds;}
                 return;
             }
-            if(r.Plan.LocalGpu is "dx" or "gl"){
+            if(local is "dx12" or "rt" or "vulkan"){
+                DuringAllocation();
+                using var gfx=new GraphicsChecks(r,card.Vendor,adapter!.Value,[local]);
+                monitor.BeginWindow();
+                Engine(limits).LocalAdvanced(Read,gfx);
+                return;
+            }
+            if(local is "dx" or "gl"){
                 DuringAllocation();
                 bool gl=r.Plan.LocalGpu=="gl";
                 r.GraphicsApi=gl?"OpenGL":"DirectX 11";
@@ -353,7 +378,8 @@ internal sealed partial class Worker {
                 Engine(limits).LocalCompute(compute,Read);
                 return;
             }
-            if(r.Plan.LocalGpu==null)Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,bios}));
+            if(r.Plan.LocalGpu==null)Attach(Wire.Json(new{card.Name,card.Vendor,card.Driver,card.Bus,card.Bytes,pnp,
+                pci=dx.PciId,bios=r.Facts.GetValueOrDefault("VBIOS"),rom=r.Facts.GetValueOrDefault("VBIOS · SHA-256")}));
             bool dual=r.Plan.LocalGpu==null&&!saturation&&DualEvidence.Eligible(r);
             if(dual){
                 limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,dualCycle:true);
@@ -415,7 +441,7 @@ internal sealed partial class Worker {
             }else if(prior!=null||!r.Plan.Combined&&!r.Plan.Scenario)budget.CheckFit(prior);
             r.Results["vramPlannedMiB"]=requested;
             // A restored buffer keeps its size and still must fit safely today.
-            int growthLimit=0;
+            int growthLimit=0,tail=0;
             bool measure=exact||budget.Probe&&requested>GpuMemoryBudget.StressBudget(
                 current.AvailableMiB,current.CommitMiB,free,shared).Size;
             var poll=System.Diagnostics.Stopwatch.StartNew();
@@ -427,7 +453,7 @@ internal sealed partial class Worker {
                 // Zero is called once, after kernel compilation and before
                 // the first allocation probe write. No command is pending.
                 if(touched==0)monitor.BeginWindow();
-                if(touched==requested||poll.Elapsed.TotalSeconds>=pageWatch.SubmitUntil){
+                if(touched==requested||tail>0||poll.Elapsed.TotalSeconds>=pageWatch.SubmitUntil){
                     do{
                         double at=poll.Elapsed.TotalSeconds;
                         var reading=Read();
@@ -440,13 +466,22 @@ internal sealed partial class Worker {
                 var space=SystemMemory.Read();
                 GpuMemoryBudget.Observe(r,space.AvailableMiB,space.CommitMiB);
                 var remaining=Free();
+                if(tail>0){
+                    GpuMemoryBudget.CheckProbe(touched,touched,space.AvailableMiB,space.CommitMiB,remaining);
+                    r.Results["vramLastPageMiB"]=tail;
+                    return;
+                }
                 if(exact&&prior==null&&(custom||fullCycle&&touched>=budget.Required)&&touched>=GpuMemoryBudget.MinMiB){
                     growthLimit=GpuMemoryBudget.GrowthLimit(touched,requested,space.AvailableMiB,space.CommitMiB,remaining);
-                    if(growthLimit!=0)return;
+                    if(growthLimit!=0){
+                        tail=GpuMemoryBudget.FinalPageMiB(touched,requested,space.AvailableMiB,space.CommitMiB,remaining);
+                        if(tail>0)GpuMemoryBudget.CheckProbe(touched,touched+tail,space.AvailableMiB,space.CommitMiB,remaining);
+                        return;
+                    }
                 }
                 GpuMemoryBudget.CheckProbe(touched,requested,space.AvailableMiB,space.CommitMiB,remaining);
             }
-            using var workload=new OpenCl(card with {Shared=shared},requested,DuringAllocation,measure?ObservePage:null,exact||r.Plan.LocalGpu=="vram",exact?()=>growthLimit!=0:null);
+            using var workload=new OpenCl(card with {Shared=shared},requested,DuringAllocation,measure?ObservePage:null,exact||r.Plan.LocalGpu=="vram",exact?()=>growthLimit!=0&&tail==0:null,()=>tail);
             if(fullCycle&&exact&&workload.MiB<budget.Required&&budget.Required<=GpuMemoryBudget.LocalMaxMiB)
                 throw new Stop("Проверка VRAM не покрывает обязательный минимум для продажи.");
             if(!measure)monitor.BeginWindow();
@@ -467,6 +502,7 @@ internal sealed partial class Worker {
                 r.Results.TryAdd("dxPulseCount",0);
                 r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
             }
+            using var additions=checks.Length==0?null:new GraphicsChecks(r,card.Vendor,adapter!.Value,checks);
             Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n,
                 enabled=>dx.Pipeline=enabled,dx.Drain,dx.Benchmark,dx.Pump,dx.Warmup,
                 dual?start=>{
@@ -475,7 +511,7 @@ internal sealed partial class Worker {
                     DualGraphics(start,card,dx,limits,gpu,ml,shared,CheckSpace,
                     pass=>new GpuThermals(pass,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,true));
                     monitor.BeginWindow();
-                }:null);
+                }:null,additions);
         } finally {comp.Close();}
     }
 }

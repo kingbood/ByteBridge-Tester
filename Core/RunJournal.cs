@@ -54,7 +54,10 @@ public sealed class RunJournal : IDisposable {
                 if(last.Phase!=phase||last.Sec>=next) {
                     phase=last.Phase;
                     Write("sample",last);
-                    next=last.Sec+15;
+                    if(recovery.Plan.Kind is "ssd" or "hdd"){
+                        Write("readProgress",new{sec=last.Sec,passes=recovery.Passes,counters=recovery.Results});
+                        next=last.Sec+5;
+                    }else next=last.Sec+15;
                 }
                 break;
             case "phase":

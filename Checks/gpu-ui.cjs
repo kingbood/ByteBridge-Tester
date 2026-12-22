@@ -19,7 +19,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   const init=async(extra={})=>{
    await p.goto(url)
    await p.waitForFunction(()=>window.actions?.[0]?.action==='ready')
-   await msg({type:'init',options:{gpu:[1200,1800]},levels:{gpu:[1200,2700,5400],cpu:[900,2700,5400],ram:[1800,5400,14400],ssd:[300,1200,86400],hdd:[900,3600,86400],mb:[300,1800,3600]},lowMemory:true,...extra})
+   await msg({type:'init',notebookDetected:true,options:{gpu:[1200,1800]},levels:{gpu:[1200,2700,5400],cpu:[900,2700,5400],ram:[1800,5400,14400],ssd:[300,1200,86400],hdd:[900,3600,86400],mb:[300,1800,3600]},lowMemory:true,...extra})
   }
   const action=()=>p.evaluate(()=>window.actions.at(-1))
   const options=id=>p.locator(id+' option:enabled').evaluateAll(nodes=>nodes.map(el=>Number(el.value)))

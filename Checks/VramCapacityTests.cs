@@ -29,7 +29,8 @@ static class VramCapacityTests {
             Require(outcome.State=="diagnostic","local result "+part.Kind);
         }
         Require(!new Plan("cpu",120){LocalTask="cpu",CpuThreads=99,CpuProfile="auto"}.Valid()&&
-          !new Plan("ram",120){LocalTask="ram",RamMiB=4112}.Valid()&&
+          new Plan("ram",120){LocalTask="ram",RamMiB=4112}.Valid()&&
+          !new Plan("ram",120){LocalTask="ram",RamMiB=131088}.Valid()&&
           !new Plan("cpu",120){RamMiB=64}.Valid()&&!new Plan("mb",0){LocalTask="smart"}.Valid(),"local constraints");
 
         var observed=new Report(new Plan("mb",60){LocalTask="observe",LocalSensors=true});

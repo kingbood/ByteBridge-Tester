@@ -10,8 +10,10 @@ static class ProgressTests {
             bool disk=p.Kind is "ssd" or "hdd";
             var profile=new DiskReadProfile(300L*1048576,512,true,false,true);
             for(int i=0;i<137;i++)profile.Advance(i+1);
-            var cp=RoundTrip(new TestProgress(p,"A",now.AddHours(-2),now.AddHours(-1),75,disk?137:0,
-                new(){["stopC"]=70},[new Sample(73,"test",40)],disk?profile.Save():null));
+            var cp=RoundTrip(new TestProgress(p,"A",now.AddHours(-2),now.AddHours(-1),75,disk?137:p.Kind=="ram"?2:0,
+                p.Kind=="ram"?new(){["stopC"]=70,["bufferMiB"]=64,["ramPatterns"]=12,
+                    ["ramVerifiedMiB"]=128,["ramInversions"]=2,["ramRestoredMiB"]=64,["ramErrors"]=0,
+                    ["availableRamMiB"]=512,["availableCommitMiB"]=987}:new(){["stopC"]=70},[new Sample(73,"test",40)],disk?profile.Save():null));
             var r=new Report(p);
             cp.Apply(r,"A",now);
             Require(r.Elapsed==75&&r.Samples.Count==1&&r.Results["resumeCount"]==1&&r.Resume!=null);
@@ -99,7 +101,9 @@ static class ProgressTests {
             if(plan.Kind=="mb")Require(boot.CoolingMs==0);
             var at=plan.Kind=="gpu"?TestProgress.LastPoint(plan):40;
             var point=new TestProgress(plan,"fixture",now.AddMinutes(-42),now.AddMinutes(-5),at,10,
-                new(){["activeSec"]=20},[new Sample(at,"test",42)],null);
+                plan.Kind=="ram"?new(){["activeSec"]=20,["bufferMiB"]=64,["ramPatterns"]=12,
+                    ["ramVerifiedMiB"]=640,["ramInversions"]=10,["ramRestoredMiB"]=320,["ramErrors"]=0,
+                    ["availableRamMiB"]=512,["availableCommitMiB"]=987}:new(){["activeSec"]=20},[new Sample(at,"test",42)],null);
             Require(boot.CanResume(point,now)&&!boot.CanResume(point with{Started=now.AddDays(-1)},now));
             Require(!boot.CanResume(point with{Plan=plan with{Seconds=8}},now));
             if(plan.Kind=="gpu"){

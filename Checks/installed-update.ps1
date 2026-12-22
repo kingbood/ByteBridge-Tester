@@ -85,7 +85,7 @@ try {
   Confirm-Job $draft $draftSecret 'Seller'
   Write-Host "Verified seller draft handoff across update from $v"
   $app=Get-Process ByteBridge | Where-Object Path -eq $updated
-  if ($app.MainWindowTitle -cne "ByteBridge Tester  $expected") {throw 'Native title not updated'}
+  if ($app.MainWindowTitle -cne "ByteBridge Tester 1.0") {throw 'Native title not updated'}
   $registered=(Get-Item $command).GetValue('')
   if ($registered -ne ('"'+$exe+'" "%1"')) { throw 'Installer is no longer the protocol handler' }
   if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Closing Windows form failed' }

@@ -14,6 +14,8 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
     readonly RenderControl? control=report.Plan.Kind=="gpu"&&!report.Plan.DxProbe?new(report.Plan.SelectedMode):null;
     bool canOverlap, powerLimited, canDrawLoad;
     double renderDuty;
+    RamRun? ramSession;
+    Func<(long physical,long commit)>? ramAvailability;
     double Deadline=>report.Plan.Seconds+GpuTiming.Warmup(report);
     IRenderGovernor? governor;
     // Installed only while the short beta session has an independent pump.
@@ -160,7 +162,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             // Capture a real final reading when crossing the precise
             // render deadline. Evidence clips this interval at the edge.
             bool finalRender=NeedsFinalRead(graphicsPhase);
-            if(sec>=next || sec>=Deadline || finalRender ||
+            if(sec>=next || sec>=Deadline || ramSession?.AutoDone==true || finalRender ||
                 (graphicsPhase!=null && (Graphics(graphicsPhase)||saturation&&Graphics(last.Phase)) && last.Phase!=graphicsPhase)) {
                 checkPower();
                 var phase=finalRender?"render":graphicsPhase??stage(sec);
@@ -329,7 +331,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 next=publishGrant!=null ? sampleAt+GpuSensorWindow.PollPeriod
                      : stamp+(quickPoll ? .09 : rapid ? .18 : earlyPoll ? .25 : .75);
                 last=current;
-                if(stamp>=Deadline){
+                if(stamp>=Deadline||ramSession?.AutoDone==true){
                     if(publishGrant!=null&&sampleAt<Deadline)continue;
                     break;
                 }
@@ -345,13 +347,26 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 finally{Account(measuredPhase,beginPoll);}
                 continue;
             }
+            // Retention must not touch the buffer or earn work credit. Keep
+            // sampling and respect the original monotonic deadline throughout.
+            if(ramSession?.Holding==true){
+                waitCredit=0;
+                rate=null;
+                var free=ramAvailability!();
+                if(ramSession.PollHold(Active,free.physical,free.commit)){
+                    Thread.Sleep(40);
+                    continue;
+                }
+            }
             // Slow batches can require several seconds of cooling. Wait in
             // short slices so temperature, power and memory are still polled.
             // Amortise OS scheduler ticks across small verified CPU batches.
             // Never borrow idle time across a hot sample or phase change.
-            bool stableCpu=pacedCpu&&adaptive?.Cooling==false&&last.Temp is double cpuC&&
-                limit-cpuC>=18&&!powerLimited&&sec-sampleAt<1.5;
-            if(pacedCpu&&!stableCpu)waitCredit=Math.Max(0,waitCredit);
+            bool pacedRam=report.Plan.Kind=="ram"&&!gentle;
+            bool stableCpu=(pacedCpu&&adaptive?.Cooling==false ||
+                pacedRam&&(last.MemoryC is null or <=50)&&report.Results.GetValueOrDefault("thermalFlags")==0) &&
+                last.Temp is double cpuC&&limit-cpuC>=18&&!powerLimited&&sec-sampleAt<1.5;
+            if((pacedCpu||pacedRam)&&!stableCpu)waitCredit=Math.Max(0,waitCredit);
             if(waitCredit>=(stableCpu?.010:.001) || (gentle&&waitCredit>0)) {
                 double start=Active;
                 var span=Math.Min(waitCredit,Math.Min(.2,Math.Min(next,Deadline)-start));
@@ -379,6 +394,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 duty=Math.Min(duty,Guard.Duty(sec-offset,dimm,65));
             var begin=Active;
             if(computeWatch!=null&&begin>=computeWatch.SubmitUntil)continue;
+            graphicsSubmitUntil=computeWatch?.SubmitUntil??sampleAt+GpuSensorWindow.MaxAge;
             if(begin-sampleAt>2.5) throw new Stop("Нет свежей температуры.",protection:true);
             var upcoming=stage(begin);
             // A sensor read or checkpoint can itself cross the right
@@ -398,6 +414,11 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             if(adaptive!=null) {
                 if(report.Plan.Kind=="cpu")duty=adaptive.Budget;
                 else duty=Math.Min(duty,adaptive.Budget);
+            }
+            if((report.Plan.CpuWork=="variable"&&CpuLoad.Low(begin))||
+               (report.Results.ContainsKey("cpuEngine")&&CpuSupplement.Low(begin,report.Plan.Seconds))){
+                duty=Math.Min(duty,.24);
+                waitCredit=Math.Max(0,waitCredit);
             }
             if(!stableCpu && waitCredit<0 && (measuredPhase=="render"
                 ? control?.CanCreditSleep!=true || duty<control.Duty
@@ -457,7 +478,8 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
     }
     public void Gpu(OpenCl gpu,Func<Sample> read,double limit,Func<int,double> render,Action<int>? setDraws=null,
             Action<bool>? pipeline=null,Func<bool>? drain=null,Func<uint,double>? benchmark=null,
-            Func<double,bool,int,bool,bool,RenderTick>? pump=null,Func<double,bool,bool,bool,bool>? warmup=null,Action<double>? dual=null) {
+            Func<double,bool,int,bool,bool,RenderTick>? pump=null,Func<double,bool,bool,bool,bool>? warmup=null,Action<double>? dual=null,
+            GraphicsChecks? extra=null) {
         // Preserve the methodology of a pre-upgrade checkpoint that already
         // has verified frames. Probes and paired cooling checks never use this path.
         bool continuous=dual==null&&pump!=null && gpuLimits!=null && report.Plan.SelectedMode>1 &&
@@ -668,6 +690,12 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 else scene.Step(t,benchmark,()=>Active);
                 return null;
             }
+            // These bounded checks share the compute window. No extra time,
+            // benchmark credit, OpenCL passes or VRAM coverage for their work.
+            if(phase=="stress"&&runs>0&&extra?.Pending==true&&t<baseStart-1&&t<graphicsSubmitUntil){
+                extra.Tick(t,()=>Active<graphicsSubmitUntil&&Active<baseStart,false);
+                return null;
+            }
             // VRAM sweeps run only in their scheduled windows.
             if(runs%64==0){
                 Verify("integerErrors",gpu.IntegerStep((uint)runs),"Целочисленная сверка GPU с CPU");
@@ -688,6 +716,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
                 throw new Stop("Не все 12 шаблонов VRAM проверены за выбранное время.");
             return;
         }
+        extra?.Finish();
         CheckRender();
         if(report.Results.GetValueOrDefault("vramWarmRounds")<OpenCl.MemoryPatterns||integers==0||dispatches==0||time<=0)
             report.Results["gpuIncompleteStages"]=1;
@@ -696,6 +725,28 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         report.Results["checkedGflops"]=Math.Round(dispatches*OpenCl.OpsPerDispatch/time/1e9,2);
     }
     public void Cpu(Func<Sample> read, double limit,Func<(long physical,long commit)>? available=null) {
+        if(report.Plan.CpuWork=="cores"){
+            if(!report.Plan.Valid())throw new Stop("Проверьте параметры проверки по ядрам.");
+            using var cores=new CpuTopology(report);
+            if(!cores.Available)cores.Finish(true);
+            report.Results["workers"]=1;
+            Run(read,limit,t=>t<30?"ramp":"stress",t=>{
+                CpuLoad.Margin(report,t);
+                if(cores.Step()){
+                    report.Results["cpuPeakWorkers"]=1;
+                    report.Passes++;
+                }else if(!cores.Available)cores.Finish(true);
+                return null;
+            });
+            cores.Finish(true);
+            return;
+        }
+        if(report.Plan.CpuWork is "variable" or "maximum" or "benchmark"){
+            var load=new CpuLoad(report);
+            Run(read,limit,t=>report.Plan.CpuWork=="benchmark"?"bench":t<30?"ramp":"stress",load.Step);
+            load.Finish();
+            return;
+        }
         if(report.Plan.CpuWork!=null){
             var focused=new FocusedCpu(report,available??throw new Stop("Не видны ресурсы Windows."));
             Run(read,limit,t=>t<30?"ramp":"stress",focused.Step);
@@ -703,48 +754,36 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
             return;
         }
         var cycle=new CpuCycle(report);
-        Run(read,limit,cycle.Phase,cycle.Step);
+        using var extra=CpuSupplement.Enabled(report.Plan)&&available!=null&&
+            (report.Resume==null||report.Results.GetValueOrDefault("cpuEngine")==2)?new CpuSupplement(report,available):null;
+        Run(read,limit,cycle.Phase,t=>{
+            if(extra?.TryStep(t)==true)return null;
+            var rate=cycle.Step(t);
+            extra?.Record(t);
+            return rate;
+        });
         cycle.Finish();
+        extra?.Finish();
     }
-    internal static int RamBuffer(long physical,long commit,bool gentle) {
+    // Keep the CPU + RAM mixed workload at its original per-thread budget.
+    internal static int MixedCpuBuffer(long physical,long commit) {
         GpuMemoryBudget.Check(physical,commit,true);
         long headroom=Math.Min(physical,commit)-GpuMemoryBudget.ReserveMiB;
-        // Limit the first allocation to 64 MiB on a small machine. The
-        // working set and commit are rechecked before touching each MiB.
-        return (int)Math.Clamp(headroom/4/16*16,64,gentle?128:4096);
+        // The separate RAM diagnostic has its own measured allocation policy.
+        return (int)Math.Clamp(headroom/4/16*16,64,4096);
     }
-    public void Ram(Func<Sample> read,Func<(long physical,long commit)> available,bool gentle) {
+    public void Ram(Func<Sample> read,Func<(long physical,long commit)> available,bool gentle,long? priorFree=null) {
+        using var reserve=new RamReserve();
+        if(priorFree is >0)reserve.Sample(priorFree.Value);
         var before=available();
-        report.Results["availableRamMiB"]=before.physical;
-        report.Results["availableCommitMiB"]=before.commit;
-        int mib=RamBuffer(before.physical,before.commit,gentle);
-        if(report.Plan.RamMiB>0){
-            report.Results["ramRequestedMiB"]=report.Plan.RamMiB;
-            mib=Math.Min(mib,report.Plan.RamMiB);
-        }
-        if(gentle) report.Miss("Полная нагрузка ОЗУ без термодатчика CPU недоступна");
-        if(report.Resume!=null){
-            int old=(int)report.Resume.Values["bufferMiB"];
-            if(old>mib||gentle)throw new Stop("Параметры задания не совпали. Закройте приложения и повторите проверку.");
-            mib=old;
-        }
-        report.Results["bufferMiB"]=mib;
-        int requiredPatterns=report.Plan.RamPattern==0?12:2;
-        report.Results["ramPatterns"]=requiredPatterns;
-        if(requiredPatterns==2)report.Results["ramPatternStart"]=report.Plan.RamPattern+1;
-        var buffer=GC.AllocateUninitializedArray<uint>(mib*262144);
-        var sweep=new RamSweep(gentle);sweep.Restore(report.Passes);
-        Run(read,Math.Min(70,Guard.Limit("ram")),_=>sweep.Filling?"fill":"verify",t=>{
+        ramAvailability=available;
+        var session=ramSession=new RamRun(report,before.physical,before.commit,gentle,reserve:reserve);
+        Run(read,Math.Min(70,Guard.Limit("ram")),_=>session.Phase,t=>{
             var now=available();
-            GpuMemoryBudget.Check(now.physical,now.commit);
             var stamp=Stopwatch.GetTimestamp();
-            var prior=sweep.Passes;
-            sweep.Step(buffer,report);
-            if(!gentle&&sweep.Passes!=prior)report.Checkpoint?.Invoke(t,null);
-            if(gentle&&sweep.Passes>=8) throw new Stop("Проверены восемь шаблонов на малой выборке. Без температуры CPU полный тест ОЗУ недоступен.");
+            session.Step(now.physical,now.commit,t);
             return Math.Round(1/Math.Max(.000001,Stopwatch.GetElapsedTime(stamp).TotalSeconds),2);
         },gentle);
-        if(sweep.Passes<requiredPatterns) throw new Stop($"Не все шаблоны ОЗУ проверены. Требуется {requiredPatterns}.");
-        if(gentle) throw new Stop("Проверена только малая выборка ОЗУ без интенсивной нагрузки. Термодатчик CPU недоступен.");
+        session.Finish();
     }
 }

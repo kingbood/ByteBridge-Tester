@@ -32,6 +32,21 @@ internal sealed partial class Worker(Report r) {
         // A worker won't touch hardware until the parent binds the Windows job and writes the plan.
         var line=Input.ReadLine();
         if(line is null)return;
+        if(line=="graphicsInventory"){ListGraphics();return;}
+        if(line=="boardProbe"){ProbeBoard();return;}
+        if(line=="notebookInventory"){
+            try{Send(MainForm.NotebookInventory());}
+            catch(Exception){Send(new{type="problem",reason="Нет ответа служб Windows при опросе ноутбука."});}
+            return;
+        }
+        BoardPorts? manual=null;
+        if(line.StartsWith("ports:",StringComparison.Ordinal)){
+            var pair=line.Split(':',3);
+            if(pair.Length!=3)return;
+            try {manual=BoardPorts.Decode(pair[1]);}
+            catch(Stop ex){Send(new{type="problem",reason=ex.Message});return;}
+            line=pair[2];
+        }
         string? scope=null;
         bool resume=false;
         bool cycle=line.StartsWith("cycle:",StringComparison.Ordinal);
@@ -56,10 +71,12 @@ internal sealed partial class Worker(Report r) {
         }
         if(JsonSerializer.Deserialize<Plan>(line,Wire.Opt) is not { } plan||!plan.Valid()||((probe||pin!=null)&&plan.Kind is not ("gpu" or "ssd" or "hdd"))) return;
         if(plan.LocalTask!=null&&(automatic||scope!=null||resume||probe||cycle||online||pin!=null||preflight))return;
-        if(plan.LocalGpu!=null&&(!automatic||scope!=null||resume||probe||cycle||online||pin!=null))return;
+        if(plan.LocalGpu!=null&&(!automatic||scope!=null||resume||probe||cycle||online))return;
         if(plan.DxOnly)return; // Only the in-process dual runner creates fixed windows.
+        if(manual!=null&&(plan.Kind!="mb"||plan.Scenario||plan.LocalTask is not (null or "ports"))||
+           plan.LocalTask=="ports"&&manual?.Ports.Count is not >0)return;
         if(plan.Flow99&&(!automatic||scope!=null||online||cycle||resume))return;
-        if(automatic&&(probe||pin!=null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
+        if(automatic&&(probe||pin!=null&&plan.LocalGpu==null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
         if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||!Laptop.ValidProbe(plan,paired)))return;
         using Mutex single=new(false,@"Local\ByteBridge.Tester.Stress.v2");
         // An idle window holds this mutex only for one sensor read. Wait
@@ -79,16 +96,23 @@ internal sealed partial class Worker(Report r) {
                 case "cpu":w.Cpu();break;
                 case "ram":w.Ram();break;
                 case "ssd":case "hdd":w.Disk(probe,pin);if(probe)return;break;
-                case "mb":w.Board();break;
+                case "mb":w.Board(manual);break;
             }
             if(string.IsNullOrWhiteSpace(report.Model))throw new Stop("Не удалось определить модель устройства.");
             SystemIncidents.Review(report);
-            if(plan.LocalTask!=null)report.Finish("diagnostic","Самостоятельная проверка завершена. Результат относится к выбранному тесту.");
+            if(plan.Kind=="mb"){
+                var v=report.Results;
+                string reason=v.GetValueOrDefault("mbPortFailed")>0?"Вручную отмечена неисправность разъёма. Подробности в паспорте.":
+                    v.GetValueOrDefault("mbPortCount")>0?"Опрос Windows завершён. Ручные отметки о разъёмах приведены отдельно.":
+                    "Опрос Windows завершён. Работа физических разъёмов не проверена.";
+                report.Finish(plan.Isolated?"diagnostic":"completed",reason);
+            }
+            else if(plan.LocalTask!=null)report.Finish("diagnostic","Самостоятельная проверка завершена. Результат относится к выбранному тесту.");
             else if(plan.LocalGpu!=null)report.Finish("diagnostic","Самостоятельная проверка завершена. Результат относится к выбранному тесту.");
             else if(plan.DxProbe) report.Finish("diagnostic","Три пары кадров совпали и прошли проверку правил. Длительная нагрузка и проверка видеопамяти не выполнялись. Оценка и паспорт не выдаются.");
             else if(report.Results.GetValueOrDefault("dxFlow99")==1)
                 report.Finish("diagnostic","Локальная проверка 3D завершена. Отчёт без оценки и паспорта.");
-            else report.Finish("completed",plan.Kind=="mb"?"Инвентаризация завершена. Порты требуют ручной проверки.":"В выполненных тестах ошибок не обнаружено.");
+            else report.Finish("completed","В выполненных тестах ошибок не обнаружено.");
         } catch(MissingCpuTemperature e) when(preflight){
             Send(new{type="cpuUnavailable",reason=e.Message,sensor=e.Sensor,pawn=new Worker(report).PawnStatus(),firmware=BoardSensors.FirmwareTemperatures()});return;
         } catch(Stop e) {report.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
@@ -200,6 +224,7 @@ internal sealed partial class Worker(Report r) {
         }
         r.Miss("Вся физическая память и отдельная локализация сбоя по планкам");
         r.Miss("Активные тайминги контроллера");
+        var arrays=Optional("SELECT Use,MemoryErrorCorrection FROM Win32_PhysicalMemoryArray");
         PawnStatus();
         Identify();
         var c=new Computer{IsCpuEnabled=true,IsMemoryEnabled=true};
@@ -227,16 +252,23 @@ internal sealed partial class Worker(Report r) {
                 if(dimm>=65)throw new Stop("Температура модуля ОЗУ достигла 65 °C.");
                 return processor.Read() with {MemoryC=dimm};
             }
+            long priorFree=Available().Item1;
             var first=Read();
             if(first.MemoryC==null) r.Miss("Термодатчик DIMM");
             bool gentle=first.Temp==null;
             if(gentle&&r.Plan.Level!=0) throw new Stop("Не видна температура CPU. Нагрузка заблокирована.",protection:true);
             if(gentle) r.Miss("Температура CPU · щадящая выборка");
             Attach(Wire.Json(r.Facts));
-            Engine().Ram(Read,Available,gentle);
+            RamEcc.Describe(r,arrays.Select(a=>(a.Num("Use"),a.Num("MemoryErrorCorrection"))));
+            try { Engine().Ram(Read,Available,gentle,priorFree); }
+            catch(Stop) {
+                // Preserve the actual stop reason and any measured mismatch.
+                SystemIncidents.Review(r,observeOnly:true);
+                throw;
+            }
         } finally { c.Close(); }
     }
-    void Board() {
+    void Board(BoardPorts? manual) {
         BoardObservation? observation=null;
         double offset=0;
         var clock=new Stopwatch();
@@ -277,15 +309,21 @@ internal sealed partial class Worker(Report r) {
         r.Field("Установленный процессор",inventory.cpu);
         r.Field("Слоты RAM по SMBIOS",inventory.slots);
         r.Field("Установлено модулей",inventory.modules);
+        if(r.UnitHash!=null)r.Field("Источник отпечатка","Серийный номер платы SMBIOS");
+        else r.Miss("Серийный номер платы");
+        Read(()=>{InspectBoard(r);return true;},20000);
         Identify();
         if(!r.Facts.ContainsKey("BIOS"))throw new Stop("Не удалось прочитать версию BIOS.");
         if(string.IsNullOrWhiteSpace(r.Model))throw new Stop("Не удалось определить модель платы.");
         Attach(Wire.Json(r.Facts));
+        if(r.Plan.LocalTask is null or "ports"&&!r.Plan.Scenario)
+            (manual??new BoardPorts(0,new())).Apply(r);
         offset=r.Elapsed;
         observation=r.Plan.Level==0&&r.Plan.LocalTask!="observe"?null:new BoardObservation(r);
         BoardSensorReport.Collect(r,()=>Read(()=>BoardSensors.Snapshot()));
         r.Miss("Матрица поддерживаемых процессоров и версий BIOS");
-        r.Miss("Физическая исправность каждого слота, разъёма и порта");
+        r.Miss(r.Results.GetValueOrDefault("mbPortCount")>0?
+            "Электрические параметры и работа неотмеченных разъёмов":"Физическая исправность каждого слота, разъёма и порта");
         r.Miss("Исправность блока питания и цепей питания платы");
 
         static bool Pci(Row row)=>row.Get("DeviceID").StartsWith(@"PCI\",StringComparison.OrdinalIgnoreCase);
@@ -318,12 +356,15 @@ internal sealed partial class Worker(Report r) {
                 r.Results[key]=Math.Max(n,r.Results.GetValueOrDefault(key));
                 r.Miss("Проверьте драйверы · "+group.Name);
             }
-            if(observation!=null){
-                observation.Scan(rows.Select(x=>new BoardObservation.Device(x.Get("DeviceID"),
-                    (int)x.Num("ConfigManagerErrorCode"),groups.Any(g=>g.Includes(x)))));
-            } else {
-                if(error)throw new Stop("У Windows есть замечания к устройствам PnP. Нужна ручная проверка.");
-                r.Results["pnpGroupErrors"]=0;
+            var devices=rows.Select(x=>new BoardObservation.Device(x.Get("DeviceID"),
+                (int)x.Num("ConfigManagerErrorCode"),groups.Any(g=>g.Includes(x)),x.Get("PNPClass")));
+            if(observation!=null)observation.Scan(devices);
+            else {
+                BoardObservation.Inventory(r,devices);
+                r.Results["boardPnpScans"]=1;
+                if(r.Results["mbPnpAdvisories"]>0)r.Miss("Отдельной проверки требуют устройства Windows с кодом 24 или 28.");
+                if(error||r.Results["mbPnpBlocking"]>0)
+                    throw new Stop("У Windows есть замечания к устройствам PnP. Нужна ручная проверка.");
             }
         }
         Scan(true);

@@ -23,7 +23,9 @@ sealed partial class MainForm {
             foreach(ManagementObject row in rows)using(row)type=Convert.ToInt32(row["PCSystemType"]);
         }catch(ManagementException){}catch(UnauthorizedAccessException){}
         var charge=SystemInformation.PowerStatus.BatteryChargeStatus;
-        return Laptop.IsNotebook(type,chassis,charge!=BatteryChargeStatus.Unknown&&!charge.HasFlag(BatteryChargeStatus.NoSystemBattery));
+        bool battery=charge!=BatteryChargeStatus.Unknown&&!charge.HasFlag(BatteryChargeStatus.NoSystemBattery);
+        if(Laptop.IsNotebook(type,chassis,battery))return true;
+        return battery&&type is 0 or 8&&Laptop.IsNotebook(type,chassis,battery,InternalDisplay()!=null);
     }
     // Match EDID to an internal panel, never to an external monitor on the desk.
     static object? InternalDisplay(){
@@ -73,38 +75,13 @@ sealed partial class MainForm {
             if(maker==""||(model==""&&family==""))throw new Stop("Не удалось определить производителя или модель.");
         }
         if(identityOnly)return new{maker,model,family,fingerprint};
-        // Never divide capacities from two different batteries.
-        var batteries=new List<object>();
-        try{
-            static Dictionary<string,long> Capacities(string table,string field){
-                using var q=new ManagementObjectSearcher(@"root\wmi","SELECT InstanceName,"+field+" FROM "+table);
-                q.Options.Timeout=TimeSpan.FromSeconds(4);
-                using var rows=q.Get();
-                var result=new Dictionary<string,long>();
-                foreach(ManagementObject row in rows)using(row){
-                    string? key=row["InstanceName"]?.ToString();
-                    long n=Convert.ToInt64(row[field]);
-                    if(key!=null&&n is >0 and <1000000)result[key]=n;
-                }
-                return result;
-            }
-            var design=Capacities("BatteryStaticData","DesignedCapacity");
-            var full=Capacities("BatteryFullChargedCapacity","FullChargedCapacity");
-            foreach(var pair in design)if(full.TryGetValue(pair.Key,out var last)&&last<=pair.Value*1.25)
-                batteries.Add(new{design=pair.Value,full=last});
-        }catch{}
-        string disk="ssd";
-        try{
-            using var q=new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage","SELECT MediaType FROM MSFT_PhysicalDisk WHERE BusType <> 7");
-            q.Options.Timeout=TimeSpan.FromSeconds(4);
-            using var rows=q.Get();
-            var types=new HashSet<string>();
-            foreach(ManagementObject row in rows)using(row)types.Add(row["MediaType"]?.ToString()??"");
-            if(types.Contains("3"))disk=types.Contains("4")?"both":"hdd";
-        }catch{}
-        if(preview)return new{cpu=Field(cim,"Win32_Processor","Name"),cpuProfile=CpuThermometry.Detect().Profile,maker,model,family,batteries,online=OnAC(),disk,display=InternalDisplay(),
+        var snapshot=NotebookProbe.Capture();
+        var batteries=snapshot.batteries;
+        var devices=snapshot.devices;
+        string disk=devices.GetValueOrDefault("hdd")>0?(devices.GetValueOrDefault("ssd")>0?"both":"hdd"):"ssd";
+        if(preview)return new{cpu=Field(cim,"Win32_Processor","Name"),cpuProfile=CpuThermometry.Detect().Profile,maker,model,family,batteries,devices,systemCharge=NotebookProbe.WindowsCharge(),online=OnAC(),disk,display=InternalDisplay(),
             gpu=Field(cim,"Win32_VideoController","Name")};
-        return new{maker,model,family,batteries,online=OnAC(),disk,fingerprint};
+        return new{maker,model,family,batteries,devices,online=OnAC(),disk,fingerprint};
     }
     async Task ReturnLaptop(PagesJob job,JsonElement result,bool basic=false){
         // A quick inspection can finish before the first authenticated browser poll.
@@ -147,7 +124,7 @@ sealed partial class MainForm {
             var at=checkpoint?.Seconds??0;
             if(progressNotebook.Next==0&&at==0){progressNotebook=null;return null;}
             return new{at,dxWarmupSec=checkpoint?.Values.GetValueOrDefault("dxWarmupSec")??0,index=progressNotebook.Next,level=b.Plans[0].Level,mode=b.Plans[^1].GpuMode,renderWidth=b.Plans[^1].RenderWidth,
-                disk=b.Plans.Length==6?"both":b.Plans[1].Kind,manual=b.Manual,archive=b.History};
+                disk=b.Plans.Length==6?"both":b.Plans[1].Kind,manual=b.Manual,archive=b.History,inspectionTests=progressNotebook.InspectionTests,boardReview=progressNotebook.Ports};
         }catch{return null;}
     }
     async Task<string> ProbeNotebookDevice(string? pin,CancellationToken cancel,int selected=0,Plan? disk=null,bool paired=false,int width=640,int? bufferMiB=null){
@@ -227,6 +204,9 @@ sealed partial class MainForm {
         var plans=Laptop.Plans(request.GetProperty("level").GetInt32(),request.GetProperty("disk").GetString()??"",
             request.TryGetProperty("gpuMode",out var mode)?mode.GetInt32():1,width);
         var manual=Laptop.ReadChecks(request.GetProperty("manual"));
+        var boardReview=request.TryGetProperty("boardReview",out var review)?BoardPorts.Read(review):null;
+        var inspectionTests=NotebookChecks.Inspection(request);
+        if(boardReview?.Ports.Values.Contains(5)==true)manual["ports"]="issue";
         if(manual["charger"]!="ok")throw new Stop("Сначала проверьте зарядное устройство в сервисе.");
         bool resume=request.TryGetProperty("resume",out var flag)&&flag.ValueKind==JsonValueKind.True;
         var prior=resume?progressNotebook:null;
@@ -251,6 +231,7 @@ sealed partial class MainForm {
         long started=prior?.Started??DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         string phase="Датчики CPU и GPU";
         bool prompted=false;
+        JsonElement? summary=null;
         string reason="";
         try{
             watchdog.Start();
@@ -285,6 +266,10 @@ sealed partial class MainForm {
                 if(progressNotebook!=null)ProgressStore.Clear(progressNotebook.StageKey);
                 progressNotebook=null;ProgressStore.Clear(Scope("laptop"));}
             var cycle=progressNotebook=prior??new LaptopProgress(plans,notebookGpuKey, target,identity,started);
+            if(!resume){cycle.InspectionTests=inspectionTests;cycle.Ports=boardReview;}
+            inspectionTests=cycle.InspectionTests;
+            boardReview=cycle.Ports;
+            if(boardReview?.Ports.Values.Contains(5)==true)manual["ports"]="issue";
             string oldKey=cycle.StageKey;
             cycle.SelectMode(plans[^1].GpuMode);
             if(oldKey!=cycle.StageKey)ProgressStore.Clear(oldKey);
@@ -322,7 +307,7 @@ sealed partial class MainForm {
                 var checkpoint=StageCheckpoint(cycle);
                 double at=checkpoint?.Seconds??0;
                 Send(new{type="laptopStep",index=i,plan,at,dxWarmupSec=checkpoint?.Values.GetValueOrDefault("dxWarmupSec")??0});
-                await Run(plan,true,at>0);
+                await Run(plan,true,at>0,boardReview:plan.Kind=="mb"?boardReview:null);
                 cancel.Token.ThrowIfCancellationRequested();
                 if(saved is not JsonElement report)throw new Stop("Нет отчёта этапа.");
                 if(!cycle.Accept(plan,report)){
@@ -364,7 +349,8 @@ sealed partial class MainForm {
             }
             cancel.Token.ThrowIfCancellationRequested();
             var completed=JsonSerializer.SerializeToElement(new{schema="bb-laptop-1",ticket=target?.Id,started,finished=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                info,manual,stages,cooling=cycle.Cooling,complete=cycle.Complete},Wire.Opt);
+                info,manual,inspectionTests,stages,cooling=cycle.Cooling,complete=cycle.Complete},Wire.Opt);
+            summary=NotebookCard(info,manual,inspectionTests,stages,started,"full",target!=null&&!archive,cycle.Cooling);
             laptopFile=target?.NotebookPacket(completed)??completed;
             progressNotebook=null;ProgressStore.Clear(Scope("laptop"));
             if(target is {} job){
@@ -377,7 +363,7 @@ sealed partial class MainForm {
             watchdog.Stop();StopWorker();saved=null;scenarioCancel=null;busy=false;
             if(!prompted&&!IsDisposed&&!updateCancel.IsCancellationRequested){
                 var checkpoint=StageCheckpoint(progressNotebook);
-                Send(new{type="laptopEnd",reason,canSave=laptopFile.HasValue,gpuReport,gpuFinishedWithErrors,gpuProtectionStop,
+                Send(new{type="laptopEnd",reason,summary,canSave=laptopFile.HasValue,gpuReport,gpuFinishedWithErrors,gpuProtectionStop,
                     resumeIndex=progressNotebook?.Next,at=checkpoint?.Seconds??0,
                     dxWarmupSec=checkpoint?.Values.GetValueOrDefault("dxWarmupSec")??0,mode=progressNotebook?.Current?.GpuMode});
             }

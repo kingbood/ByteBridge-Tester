@@ -6,8 +6,12 @@ public sealed record TestProgress(Plan Plan,string Device,DateTimeOffset Started
     // Error totals on a live DX/GL pass land in its counters before they
     // are folded into Report.Errors. Neither form is safe to resume.
     static readonly string[] GpuFailures=["gpuPreflightErrors","computeErrors","integerErrors","vramErrors",
-        "dxErrors","glErrors","gfxErrors","dxHresult","gpuProtectionStop","gpuIncompleteStages"];
-    static readonly string[] Failures=["sensorLosses","wheaEvents","displayResets","diskEvents","pnpGroupErrors",
+        "dxErrors","glErrors","gfxErrors","dx12Errors","rtErrors","vkErrors","dxHresult","gpuProtectionStop","gpuIncompleteStages"];
+    static readonly string[] Failures=["sensorLosses","wheaEvents","ramWheaCorrected","ramWheaUncorrected",
+        "cpuCoreErrors","cpuFocusedErrors","cpuIntegerErrors","cpuFloatErrors","cpuFp64Errors","cpuVectorErrors","shaErrors",
+        "displayResets","diskEvents","pnpGroupErrors","disk4kErrors","fileErrors","windowsPredictFailure","sataCrcRawDelta","mediaErrorsDelta",
+        "pendingDelta","reallocatedDelta","uncorrectableDelta","ataSpinRetriesDelta","ataReallocationEventsDelta",
+        "nvmeCriticalMinutesDelta","nvmeWarningMinutesDelta","disk4kActive",
         "boardPnpErrors","boardPnpEvents","readErrors","pending","uncorrectable","reallocated","mediaErrors","criticalWarning","ramErrors"];
     public static bool GpuFault(Report r){
         if(r.Errors!=0)return true;
@@ -21,7 +25,11 @@ public sealed record TestProgress(Plan Plan,string Device,DateTimeOffset Started
     }
     static bool Safe(Plan plan,Dictionary<string,double> values){
         if(plan.Kind!="gpu"&&(values.GetValueOrDefault("thermalFlags")!=0||values.GetValueOrDefault("slowdownFlags")!=0))return false;
-        foreach(var key in Failures)if(values.GetValueOrDefault(key)!=0)return false;
+        if(values.GetValueOrDefault("mbPnpBlocking")!=0)return false;
+        foreach(var key in Failures){
+            if(key=="boardPnpErrors"&&plan.Kind=="mb"&&BoardObservation.OnlyAdvisories(k=>values.GetValueOrDefault(k,-1)))continue;
+            if(values.GetValueOrDefault(key)!=0)return false;
+        }
         foreach(var key in GpuFailures)if(values.GetValueOrDefault(key)!=0)return false;
         return true;
     }
@@ -36,7 +44,8 @@ public sealed record TestProgress(Plan Plan,string Device,DateTimeOffset Started
     public bool WithinWindow(){
         double warmup=Values.GetValueOrDefault("dxWarmupSec");
         if(!(Seconds>0)||!GpuTiming.ValidWarmup(warmup)||!Plan.Valid()||Plan.DxProbe)return false;
-        if(Plan.Kind=="gpu"&&!Safe(Plan,Values))return false;
+        if(Plan.Kind is "gpu" or "ram" or "cpu" or "ssd" or "hdd"&&!Safe(Plan,Values))return false;
+        if(Plan.Kind=="ram"&&!RamBudget.ValidCheckpoint(Passes,Values))return false;
         if(warmup>0&&(Plan.Kind!="gpu"||Seconds<Plan.Seconds*.3+warmup-.010))return false;
         return Seconds<=LastPoint(Plan,warmup);
     }
@@ -49,7 +58,8 @@ public sealed record TestProgress(Plan Plan,string Device,DateTimeOffset Started
         r.Started=Started;
         r.Samples.AddRange(Samples);
         r.Elapsed=Seconds;r.Passes=Passes;
-        foreach(var (k,v) in Values)r.Results[k]=v;
+        foreach(var (k,v) in Values)
+            if(!k.StartsWith("vbios",StringComparison.Ordinal))r.Results[k]=v;
         r.Results["resumeCount"]=Values.GetValueOrDefault("resumeCount")+1;
         r.Field("Возобновление","С перерывами. Учитывается только время проверки.");
         r.Resume=this;

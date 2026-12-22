@@ -1,0 +1,263 @@
+/* Compact, self-contained notebook inspection, using the tester's two themes. */
+#notebookInspect,
+#notebookColors {
+  --ni-pad:clamp(14px,2vw,24px);
+  --ni-gap:clamp(12px,1.8vw,20px);
+  --ni-ink:var(--ink);
+  --ni-mid:var(--muted);
+  --ni-bg:var(--bg);
+  --ni-box:var(--paper);
+  --ni-border:var(--line);
+  --ni-blue:#155fa8;
+  --ni-tint:#e7f2ff;
+  --ni-ok:#13704f;
+  --ni-error:#b53137;
+  border:1px solid var(--ni-border);
+  padding:0;
+  color:var(--ni-ink);
+  font:600 13px/1.45 Manrope,"Segoe UI",sans-serif;
+  font-variant-numeric:tabular-nums;
+  background:var(--ni-bg);
+  overflow:hidden;
+}
+html.dark #notebookInspect {
+  --ni-bg:var(--paper);
+  --ni-box:#1a1b1e;
+  --ni-blue:var(--blue);
+  --ni-tint:#152c41;
+  --ni-ok:#7ae0ba;
+  --ni-error:#ff968e;
+}
+#notebookInspect {
+  width:min(1060px,calc(100vw - 28px));
+  height:min(665px,calc(100vh - 26px));
+  max-width:100vw;
+  max-height:100vh;
+  border-radius:17px;
+}
+#notebookInspect[open] {display:flex;flex-direction:column}
+#notebookInspect::backdrop,#notebookColors::backdrop {background:#020811ad;backdrop-filter:none}
+#notebookInspect * {box-sizing:border-box;min-width:0;scrollbar-color:var(--ni-border) transparent;scrollbar-width:thin}
+#notebookInspect [hidden] {display:none!important}
+#notebookInspect button,#notebookColors button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  min-height:32px;
+  padding:8px 11px;
+  border:1px solid transparent;
+  border-radius:9px;
+  color:inherit;
+  font:inherit;
+  font-weight:750;
+  line-height:1.28;
+  background:transparent;
+  cursor:pointer;
+}
+#notebookInspect button:enabled:hover {background:var(--ni-tint);color:var(--ni-blue)}
+#notebookInspect button:disabled {opacity:.48;cursor:default}
+#notebookInspect :focus-visible,#notebookColors :focus-visible {outline:2px solid var(--blue);outline-offset:-2px}
+#notebookInspect svg,#notebookColors svg {flex:none}
+#notebookInspect h2,#notebookInspect h3 {font:550 24px/1.18 var(--display,Oswald,sans-serif);text-transform:uppercase;letter-spacing:0;margin:0}
+#notebookInspect p {margin:0}
+#notebookInspect :is(.ni-head,.ni-footer,.ni-row,.ni-feedback,#ni-values,#ni-palette,.ni-audio) {
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+#notebookInspect :is(.ni-head,.ni-footer) {flex:none;padding:14px var(--ni-pad)}
+#notebookInspect .ni-head {border-bottom:1px solid var(--ni-border)}
+#ni-title {flex:1}
+#ni-progress {display:flex;gap:4px;width:clamp(132px,18vw,200px)}
+#ni-progress i {flex:1;height:4px;border-radius:4px;background:var(--ni-border)}
+#ni-progress [data-mark=ok] {background:var(--ni-ok)}
+#ni-progress [data-mark=issue] {background:var(--ni-error)}
+#ni-count {color:var(--ni-mid);font-size:12px}
+#notebookInspect #ni-close {padding:5px;color:var(--ni-mid)}
+#notebookInspect .ni-body {
+  display:grid;
+  grid-template-columns:clamp(174px,20vw,212px) minmax(0,1fr);
+  flex:1;
+  min-height:0;
+}
+#notebookInspect #ni-menu {
+  display:grid;
+  gap:4px;
+  padding:16px 12px;
+  border-right:1px solid var(--ni-border);
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+#notebookInspect #ni-menu button {
+  justify-content:flex-start;
+  gap:10px;
+  text-align:left;
+  min-height:34px;
+  padding:7px 10px;
+}
+#notebookInspect #ni-menu button>svg {color:var(--ni-mid)}
+#notebookInspect #ni-menu i {display:grid;place-items:center;margin-left:auto}
+#notebookInspect #ni-menu [aria-pressed=true] {background:var(--ni-tint);color:var(--ni-blue)}
+#notebookInspect #ni-menu [aria-pressed=true]>svg {color:inherit}
+#notebookInspect #ni-menu [data-mark=ok] i {color:var(--ni-ok)}
+#notebookInspect #ni-menu [data-mark=issue] i {color:var(--ni-error)}
+#notebookInspect .ni-content {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  padding:var(--ni-gap) var(--ni-pad);
+  gap:var(--ni-gap);
+}
+#notebookInspect .ni-row {min-height:32px;flex-shrink:0}
+#ni-name {flex:1}
+#ni-counter {font-size:13px;font-weight:800;color:var(--ni-blue)}
+#notebookInspect #ni-reset {font-size:12px;padding:4px;color:var(--ni-mid)}
+#notebookInspect #ni-work {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#notebookInspect #ni-demo {
+  position:relative;
+  isolation:isolate;
+  display:flex;
+  align-items:center;
+  min-height:100%;
+  border-radius:16px;
+  overflow:hidden;
+  padding:clamp(18px,2.1vw,30px);
+  color:#f7fbff;
+  background:radial-gradient(ellipse at 75% 48%,#15548979 0%,transparent 57%),
+    linear-gradient(119deg,#09121e 0%,#0a1c30 74%,#0b2440 100%);
+}
+#notebookInspect #ni-demo:before {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  opacity:.75;
+  background:radial-gradient(circle,#9cd3ff45 .65px,transparent 1px) 50% 50%/16px 16px;
+  mask-image:linear-gradient(to right,transparent 20%,#000 85%);
+}
+#notebookInspect #ni-demo canvas {display:block;position:absolute;top:0;right:0;width:51%;height:100%;pointer-events:none}
+#notebookInspect .ni-copy {width:50%;display:grid;gap:14px;font-size:clamp(13px,1.09vw,15px);line-height:1.5}
+#ni-tag {color:#81c3ff;letter-spacing:.11em;font-size:11px;text-transform:uppercase;font-weight:800}
+#ni-hint,#ni-audio-note {color:#c1d9ee;font-size:13px;line-height:1.48}
+#ni-audio-note:not(:empty) {margin-top:8px}
+#notebookInspect #ni-palette {gap:8px;margin-bottom:15px;flex-wrap:wrap}
+#notebookInspect #ni-palette button {
+  width:29px;height:29px;min-height:0;padding:0;
+  background:var(--ni-fill);border-radius:8px;border-color:#ffffff72;
+  color:white;
+}
+#notebookInspect #ni-palette [data-ni-color="0"],#notebookInspect #ni-palette [data-ni-color="3"] {color:#051626}
+#notebookInspect #ni-palette button:hover,#notebookInspect #ni-palette button:focus-visible {outline:2px solid #90ceff;outline-offset:2px}
+#ni-palette button[data-viewed=false] svg {visibility:hidden}
+#notebookInspect #ni-colors,#notebookInspect .ni-audio button {color:#101c29;background:#84c7ff;border-color:#84c7ff;padding:11px 15px}
+#notebookInspect #ni-colors:hover,#notebookInspect .ni-audio button:hover {background:#b4ddff}
+#notebookInspect .ni-audio {flex-wrap:wrap}
+#notebookInspect .ni-audio [data-played=true] {background:#0e352e;color:#a6f6ce;border-color:#7be2bc}
+#notebookInspect #ni-touch,#notebookInspect #ni-keys {
+  display:flex;flex-direction:column;justify-content:center;height:100%;min-height:228px;gap:13px;
+}
+#ni-keyboard {display:grid;grid-template-rows:repeat(6,1fr);flex:1;padding:12px;gap:6px;border-radius:14px;border:1px solid var(--ni-border);background:var(--ni-box);cursor:pointer}
+#ni-keyboard:focus {outline:2px solid var(--blue);outline-offset:-2px}
+#ni-keyboard div {display:flex;gap:5px}
+#ni-keyboard span {
+  display:grid;place-items:center;min-height:19px;
+  color:var(--ni-mid);background:var(--ni-bg);border-radius:6px;border:1px solid var(--ni-border);
+  font-size:clamp(10px,1vw,13px);line-height:1.1;
+}
+#ni-keyboard span[data-hit=true] {background:var(--ni-tint);border-color:var(--ni-blue);color:var(--ni-blue);font-weight:800}
+#notebookInspect .ni-help {font-size:12px;color:var(--ni-mid)}
+#ni-pad {
+  position:relative;display:grid;place-items:center;overflow:hidden;
+  flex:1;min-height:75px;border-radius:14px;border:1px solid var(--ni-border);
+  color:var(--ni-blue);background:radial-gradient(circle,#358ee042 .8px,transparent 1px) center/14px 14px,var(--ni-box);
+  user-select:none;
+}
+#ni-pad>* {pointer-events:none}
+#ni-pad .ni-pad-label {display:flex;align-items:center;gap:10px;border-radius:9px;background:var(--ni-box);padding:10px}
+#ni-dot {width:16px;height:16px;background:var(--blue);border:2px solid white;box-shadow:0 2px 6px #1434;border-radius:50%;position:absolute;top:-9px;left:-9px}
+#ni-events {display:flex;justify-content:space-around;gap:5px;color:var(--ni-mid);font-size:12px}
+#ni-events span:before {content:"○";margin-right:5px}
+#ni-events [data-hit=true] {color:var(--ni-ok)}
+#ni-events [data-hit=true]:before {content:"✓"}
+#notebookInspect .ni-feedback {justify-content:space-between;flex-shrink:0}
+#notebookInspect #ni-values {gap:7px}
+#notebookInspect #ni-values button {border-color:var(--ni-border);min-height:40px}
+#notebookInspect #ni-values [aria-pressed=true] {color:var(--ni-blue);background:var(--ni-tint);border-color:currentColor}
+#notebookInspect #ni-values [data-ni-value=ok][aria-pressed=true] {color:var(--ni-ok);background:#28aa770e}
+#notebookInspect #ni-values [data-ni-value=issue][aria-pressed=true] {color:var(--ni-error);background:#ca4b4b10}
+#notebookInspect .ni-footer {border-top:1px solid var(--ni-border)}
+#notebookInspect .ni-footer p {flex:1;font-size:12px;color:var(--ni-mid);text-wrap:balance}
+#notebookInspect .ni-footer button {border-color:var(--ni-border);min-height:39px}
+#notebookInspect #ni-save {color:var(--accentText);background:var(--blue);border-color:var(--blue);padding-inline:16px}
+#notebookInspect #ni-save:hover {filter:brightness(.91)}
+#notebookColors {
+  position:fixed;inset:0;max-width:none;max-height:none;width:100vw;height:100vh;
+  margin:0;padding:0;border:none;border-radius:0;box-shadow:none;
+  transition:none;animation:none;
+}
+#notebookColors>div {
+  position:absolute;bottom:15px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;justify-content:center;gap:4px;
+  border-radius:13px;background:#121b27;color:white;border:1px solid #d5e0eb;
+  padding:6px;max-width:calc(100% - 8px);white-space:nowrap;
+}
+#notebookColors.ni-top>div {top:15px;bottom:auto}
+#notebookColors button {padding:7px;min-height:34px}
+#notebookColors button:hover {background:#243853}
+#notebookColors span {min-width:116px;text-align:center}
+#notebookColors #ni-stop {margin-left:5px;padding:8px 12px;color:#0b1524;background:#e6f3ff}
+@media(max-height:650px),(max-width:930px){
+ #notebookInspect {--ni-gap:12px;--ni-pad:15px}
+ #notebookInspect :is(.ni-head,.ni-footer) {padding-block:10px}
+ #notebookInspect #ni-menu {padding:9px;gap:3px}
+ #notebookInspect #ni-menu button {font-size:12px;gap:7px;padding:6px 8px;min-height:32px}
+ #notebookInspect .ni-copy {gap:10px}
+ #notebookInspect #ni-hint,#notebookInspect #ni-audio-note {font-size:12px}
+ #notebookInspect #ni-palette {margin-bottom:12px}
+ #notebookInspect #ni-demo {padding:17px}
+ #notebookInspect #ni-colors,#notebookInspect .ni-audio button {padding:9px 11px;font-size:12px}
+ #notebookInspect #ni-touch,#notebookInspect #ni-keys {gap:9px}
+ #notebookInspect #ni-values button {min-height:36px;font-size:12px;padding:7px 9px}
+ #notebookInspect #ni-keyboard {padding:8px;gap:4px}
+ #notebookInspect #ni-keyboard div {gap:4px}
+}
+@media(max-width:820px),(max-height:558px){
+ #notebookInspect {width:calc(100vw - 16px);height:calc(100vh - 16px);--ni-pad:12px;--ni-gap:9px}
+ #notebookInspect .ni-body {grid-template-columns:165px minmax(0,1fr)}
+ #notebookInspect :is(.ni-head,.ni-footer) {padding-block:8px}
+ #notebookInspect .ni-copy {width:53%;gap:8px}
+ #notebookInspect #ni-demo canvas {width:47%}
+ #notebookInspect .ni-row {gap:7px}
+ #notebookInspect :is(.ni-head,.ni-footer,#ni-values) {gap:6px}
+ #notebookInspect :is(.ni-head h2,.ni-row h3) {font-size:21px}
+ #notebookInspect .ni-footer button {padding:8px;font-size:12px}
+ #notebookInspect .ni-footer p {font-size:11px}
+}
+@media(max-width:730px){
+ #notebookInspect .ni-body {display:flex;flex-direction:column}
+ #notebookInspect #ni-menu {display:flex;flex:none;border:none;padding-block:4px}
+ #notebookInspect #ni-menu button {flex:none}
+ #notebookInspect #ni-progress {display:none}
+ #notebookInspect .ni-content {flex:1}
+ #notebookInspect .ni-feedback>b {display:none}
+ #notebookInspect #ni-values {flex:1}
+ #notebookInspect #ni-values button {flex:1}
+ #notebookInspect .ni-footer {flex-wrap:wrap}
+ #notebookInspect .ni-footer p {flex-basis:100%}
+ #notebookInspect .ni-footer button {flex:1}
+}
+@media(max-width:530px){
+ #notebookInspect #ni-demo {padding:14px}
+ #notebookInspect .ni-copy {width:100%}
+ #notebookInspect #ni-demo canvas,#notebookInspect #ni-values svg,#notebookInspect #ni-reset svg {display:none}
+ #notebookInspect .ni-footer button {padding-inline:4px}
+ #notebookInspect #ni-values button {font-size:11px}
+ #notebookInspect #ni-counter,#notebookInspect #ni-reset {font-size:11px}
+ #notebookInspect #ni-keys {min-width:480px}
+ #notebookColors span {min-width:91px}
+ #notebookColors button {padding:5px}
+}
+@media(prefers-reduced-motion:reduce){
+ #notebookInspect button,#notebookColors button {transition:none}
+}

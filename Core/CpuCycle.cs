@@ -11,6 +11,7 @@ internal sealed class CpuCycle {
     readonly int n;
     readonly byte[][] blocks, hashes;
     readonly CpuMatrix[] matrices;
+    readonly CpuConcurrency concurrency=new();
     readonly float[] expected;
     readonly double benchStart;
     long fp64Checks,bytes;
@@ -68,6 +69,7 @@ internal sealed class CpuCycle {
         void Fault(int worker,int element,string test)=>Interlocked.CompareExchange(ref first,new CpuFault(worker,element,test),null);
         var st=Stopwatch.GetTimestamp();
         Parallel.For(0,n,new ParallelOptions{MaxDegreeOfParallelism=n},i=>{
+            using var running=concurrency.Enter();
             for(int lane=0;lane<64;lane++) {
                 if(!CpuIntegers.Verify((ulong)((report.Passes/4+i)*64+lane))){
                     Interlocked.Increment(ref integerErrors);
@@ -107,6 +109,7 @@ internal sealed class CpuCycle {
                 }
             }
         });
+        concurrency.Publish(report.Results);
         report.Results["shaErrors"]=errors;
         report.Results["cpuFloatErrors"]=floatErrors;
         report.Results["cpuFloatChecks"]=(report.Passes/4+n)*64;

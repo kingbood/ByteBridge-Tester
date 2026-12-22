@@ -1,0 +1,43 @@
+#nbTools,#nbProfiles{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#nbTools{margin:8px var(--pad) 2px;padding:0 0 7px;border-bottom:1px solid var(--line)}
+#nbTools>button,#nbProfiles button,.nbSheet .nbChoose,.nbSheet .nbClose{height:auto;min-height:31px;background:transparent;color:var(--ink);border:1px solid transparent;border-radius:8px;font:inherit;font-weight:700;font-size:13px;cursor:pointer;box-shadow:none;padding:6px 11px}
+#nbProfiles{border:1px solid var(--line);border-radius:11px;padding:2px;gap:0}
+#nb #nbTools [aria-pressed=true],#nbTools button:hover,.nbSheet .nbChoose:hover{color:var(--blue);background:color-mix(in srgb,var(--blue) 14%,transparent)}
+#nbTools #nbResult{border-color:var(--blue);color:var(--blue)}
+#nbTools #nbEstimate{margin-left:auto;color:var(--blue);padding-right:7px;white-space:nowrap;font-size:13px;font-weight:800}
+#nb #nbTools #nbProfiles button[aria-pressed=false]{background:none;color:var(--muted)}
+#nb #nbTools #nbProfiles button[aria-pressed=true]{color:var(--blue);background:color-mix(in srgb,var(--blue) 18%,transparent)}
+#nb #nbTools{justify-content:flex-start}
+#nbTools[inert]{opacity:.64}
+#nbTools button:disabled{opacity:.5}
+#nbTools[hidden],#nbProfiles[hidden],#nb.identityOnly #nbTools,#nb #nbTools button[hidden],#nb .nbOptions label[hidden]{display:none}
+#nbTestSummary{display:block;color:var(--blue);line-height:1.55;white-space:normal}
+#nb #nbChecks button{text-align:left;color:var(--blue);min-width:0;margin:0}
+#nb #nbChecks label{max-width:none;grid-template-columns: minmax(0,1fr) minmax(110px,1.3fr)}
+#nb #nbChecks label button{justify-self:start}
+#nbChecks select{max-width:100%}
+#nb #nbTools button:focus-visible,.nbSheet :focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.nbSheet{box-sizing:border-box;width:min(750px,95vw);max-width:95vw;max-height:92vh;overflow:hidden;padding:0;background:var(--paper);color:var(--ink);border-radius:19px;border:1px solid var(--line);margin:auto}
+.nbSheet[open]{display:flex;flex-direction:column}
+.nbSheet::backdrop{background:#010916b0}
+.nbSheet .nbHead{position:static;height:auto;display:flex;align-items:center;justify-content:space-between;padding:11px 20px;gap:10px;background:var(--paper);border-bottom:1px solid var(--line);flex:none}
+.nbSheet h2{margin:0;font:400 23px/1.2 Anton,sans-serif;text-transform:uppercase}
+.nbSheet .nbClose{font-size:26px;line-height:1}
+.nbSheet .nbBody{padding:4px 20px 20px;overflow:auto;overscroll-behavior:contain;min-height:0;font:600 14px/1.5 Manrope,sans-serif;overflow-wrap:anywhere}
+.nbSheet :is(p,small){display:block;font:600 13px/1.55 Manrope,sans-serif;color:var(--muted);margin:10px 0}
+.nbSheet h3{display:flex;align-items:center;gap:8px;margin:12px 0 6px;font-size:16px}
+.nbSheet .nbItem{padding:7px 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(85px,46%);border-bottom:1px solid var(--line);gap:10px;font-size:13px}
+.nbSheet .nbItem b{text-align:right}
+.nbSheet :is(button.secondary,button.primary){margin:12px 0 6px;height:40px;width:100%;font-size:14px}
+.nbSheet .nbGroup{padding-bottom:10px;border-bottom:1px solid var(--line)}
+.nbSheet .nbGroup>div{display:flex;flex-wrap:wrap;gap:6px}
+.nbSheet .nbChoose{border-color:var(--line);text-align:left}
+#nbPassport{width:min(858px,95vw)}
+#nbPassport .nbBody{display:grid;grid-template-columns:minmax(270px,.98fr) minmax(0,1.12fr);gap:18px;padding-top:14px}
+#nbPassportImage{width:100%;height:auto;max-width:100%;display:block}
+#nbPassport h3{margin-top:0}
+#nbPassport details{margin:7px 0;padding:9px 10px;border:1px solid var(--line);border-radius:10px}
+#nbPassport summary{cursor:pointer;font-weight:800}
+#nbPassport details[open] summary{margin-bottom:9px}
+@media(max-width:850px){#nb #nbTools button{font-size:12px;padding:5px 7px}#nbTools{gap:3px}}
+@media(max-width:640px){#nbPassport .nbBody{grid-template-columns:1fr}#nbPassport .nbBody>div:first-child{order:2}}

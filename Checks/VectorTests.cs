@@ -108,7 +108,8 @@ static class VectorTests {
             }
             At(29.99,45);
             At(30,75); // Even scalar FPU needs a reserve of at least eight degrees.
-            foreach(double t in new[]{30.1,34,38,42})At(t,hot?75:45);
+            int slots=plan.CpuProfile is null or "auto"?CpuVectors.Available.Length:4;
+            for(int i=0;i<slots;i++)At(30.1+4*i,hot?75:45);
             At(96,45);
             try {
                 job.Finish();
@@ -118,7 +119,7 @@ static class VectorTests {
             }
             return report;
         }
-        foreach(var (key,mode) in new[]{("fpu",CpuStage.Fpu),("avx",CpuStage.Avx),
+        foreach(var (key,mode) in new[]{("fpu",CpuStage.Fpu),("sse2",CpuStage.Sse2),("avx",CpuStage.Avx),
                 ("avx2",CpuStage.Avx2),("avx512",CpuStage.Avx512)}){
             Require(CpuProfiles.Supported(key)==CpuVectors.Supported(mode),"capability "+key);
             if(!CpuProfiles.Supported(key)){

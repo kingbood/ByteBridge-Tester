@@ -20,7 +20,8 @@ internal sealed partial class Worker {
         }
         if(online){
             // Wait before starting the timer or any workload. Never block a running thermal controller.
-            Send(new{type="serverAttach",binding=Wire.Hash(Wire.Json(new{device,r.Plan,slot}))});
+            Send(new{type="serverAttach",binding=Wire.Hash(Wire.Json(new{device,r.Plan,slot})),
+                deviceStamp=Bridge.DeviceStamp(r)});
             if(Input.ReadLine()!="ready")throw new Stop("Сервер не подтвердил задание.");
         }
         double last=r.Elapsed;

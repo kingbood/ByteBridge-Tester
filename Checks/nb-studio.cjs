@@ -41,7 +41,7 @@ const assert=require('node:assert/strict')
   await p.goto(process.env.TEST_UI||'http://127.0.0.1:3100/index.html')
   await p.waitForFunction(()=>window.actions?.[0]?.action==='ready')
   const levels={gpu:[1200,2700],cpu:[900,2700],ram:[1800,5400],ssd:[300,1200],hdd:[900,3600],mb:[300,1800]}
-  await msg({type:'init',options:{gpu:[1200]},levels,lowMemory:true})
+  await msg({type:'init',notebookDetected:true,options:{gpu:[1200]},levels,lowMemory:true})
   await p.click('#notebook')
   assert.equal((await action()).action,'laptopInfo')
   const info={maker:'ASUS',model:'X550CC',batteries:[{design:40000,full:30200}],online:true,disk:'ssd',cpu:'Intel Core i7'}

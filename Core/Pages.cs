@@ -147,7 +147,7 @@ public sealed class PagesJob {
         var values=r.GetProperty("results").EnumerateObject()
             .Where(x=>x.Value.ValueKind==JsonValueKind.Number&&x.Name is not
                 ("warmVramWaitSec" or "warmVramWorkSec" or "renderWallSec" or "benchBytes" or "benchWorkSec" or "readWorstOffset" or "ramFaultOffset" or "ramFaultBits" or "ramFaultPattern" or "cpuFaultWorker" or "cpuFaultElement"))
-            .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "extendedMiB" or "readUniqueMiB" or "readCoveragePct" or "dxActiveSec"?6:2));
+            .ToDictionary(x=>x.Name,x=>Math.Round(x.Value.GetDouble(),x.Name is "extendedMiB" or "readUniqueMiB" or "readCoveragePct" or "dxActiveSec" or "cpuMixedMiB" or "disk4kSec" or "readIoSec"?6:2));
         return (peaks,values);
     }
     // Never pass a long encrypted payload to ShellExecute. Opening the existing
@@ -179,11 +179,11 @@ public sealed class PagesJob {
         var model=Trim(r.GetProperty("model").GetString(),98);
         bool truncated=facts.Values.Any(x=>x.EndsWith('…'));
         byte[] plain;
-        // Modern GPU graphs and provenance use the local listener, with the
-        // short original route as the shell destination. Other profiles and
-        // older clients keep their original self-contained URL budget.
+        // Graphs and disk latency maps use the local listener when the link
+        // is long. Keep SMART facts and explicit missing fields intact.
         var gpuChart=Kind=="gpu"?GpuTimeline.Pack(r):null;
-        int maxBytes=gpuChart!=null?38000:Kind=="gpu"&&values.ContainsKey("gpuProof")?11900:1280;
+        bool mappedDisk=(Kind is "ssd" or "hdd")&&values.ContainsKey("diskReadVersion");
+        int maxBytes=gpuChart!=null?38000:Kind=="gpu"&&values.ContainsKey("gpuProof")?11900:mappedDisk||Kind=="mb"?6000:1280;
         while(true){
             plain=Pack(JsonSerializer.SerializeToUtf8Bytes(new{
                 v=2,version=r.GetProperty("version").GetString(),truncated,unit,buyer=Buyer,kind=Kind,level=plan.Level,seconds=plan.Seconds,model,state,reason=state=="completed"?"":reason,

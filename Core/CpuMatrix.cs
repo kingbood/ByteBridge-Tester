@@ -33,14 +33,21 @@ internal sealed class CpuMatrix {
     internal void Multiply(Span<double> output,int first) {
         if(output.Length!=Elements || (uint)first>=Side)throw new ArgumentOutOfRangeException();
         output.Clear();
+        Span<double> scaledRow=stackalloc double[Side];
         for(int k=first,step=0;step<Side;step++,k=k+1==Side?0:k+1) {
-            var row=right.AsSpan(k*Side,Side);
+            // Changing exponent and sign stresses the data path even when
+            // one matrix stays hot in cache. Reciprocal power-of-two scaling
+            // preserves every product exactly, so the oracle stays integer.
+            int exponent=(step%7-3)*128;
+            double sign=(step&1)==0?1d:-1d;
+            double scale=Math.ScaleB(sign,exponent),inverse=Math.ScaleB(sign,-exponent);
+            for(int j=0;j<Side;j++)scaledRow[j]=right[k*Side+j]*inverse;
             for(int i=0;i<Side;i++){
-                var factor=Vector128.Create(left[i*Side+k]);
+                var factor=Vector128.Create(left[i*Side+k]*scale);
                 var result=output.Slice(i*Side,Side);
                 for(int j=0;j<Side;j+=2){
                     var acc=Vector128.LoadUnsafe(ref result[j]);
-                    var values=Vector128.LoadUnsafe(ref row[j]);
+                    var values=Vector128.LoadUnsafe(ref scaledRow[j]);
                     (acc+factor*values).StoreUnsafe(ref result[j]);
                 }
             }

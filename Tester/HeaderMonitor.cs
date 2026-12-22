@@ -68,7 +68,7 @@ sealed class HeaderMonitor : IDisposable {
         double? ram=m.TotalMiB>0?100d*(m.TotalMiB-m.AvailableMiB)/m.TotalMiB:null;
         double? gpu=null;
         try{gpu=Gpu();}catch(ExternalException){}
-        return new{type="headerStats",cpu=Cpu(),cpuMhz=Clock(),ram,gpu,used=m.TotalMiB>0?(long?)(m.TotalMiB-m.AvailableMiB):null,total=m.TotalMiB};
+        return new{type="headerStats",cpu=Cpu(),cpuMhz=Clock(),ram,gpu,used=m.TotalMiB>0?(long?)(m.TotalMiB-m.AvailableMiB):null,total=m.TotalMiB,commit=m.CommitMiB};
     }
     public void Dispose(){if(query!=0)PdhCloseQuery(query);}
 }

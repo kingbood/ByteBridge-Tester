@@ -15,7 +15,7 @@ const Builder=(()=>{
  const durations={cpu:[120,300,600,900],gpu:[1200,1800],ram:[300,600,900],ssd:[60],hdd:[120],mb:[0]}
  const kinds=Object.keys(titles)
  const pauses=[30,60,120]
- const cpuNames={auto:'Авто',fpu:'FPU',avx:'AVX',avx2:'AVX2',avx512:'AVX-512'}
+ const cpuNames={auto:'Авто',fpu:'FPU',sse2:'SSE2',avx:'AVX',avx2:'AVX2',avx512:'AVX-512'}
  const cpuModes=()=>Object.keys(cpuNames).filter(m=>m==='auto'||(conf.cpuProfiles||['fpu']).includes(m))
  const maxThreads=()=>Number.isInteger(conf.maxCpuThreads)&&conf.maxCpuThreads>0?conf.maxCpuThreads:0
  const fresh=k=>({kind:k,seconds:durations[k][0],...k==='gpu'?{gpuMode:1,renderWidth:1920}:k==='cpu'?{cpuProfile:'auto',cpuThreads:0}:{}})

@@ -1,0 +1,212 @@
+/* Motherboard I/O wizard. The dialog owns its layout independently of the test screen. */
+#boardPorts{
+ --pad:clamp(14px,2vw,24px);--gap:clamp(12px,1.8vw,22px);--bp-surface:var(--bg);
+ --bp-success:#177357;--bp-accent:#155fa8;--bp-tint:#e8f3ff;
+ width:min(1090px,calc(100vw - 28px));height:min(670px,calc(100vh - 26px));
+ max-width:100vw;max-height:100vh;padding:0;overflow:hidden;
+ color:var(--ink);background:var(--bp-surface);border:1px solid var(--line);border-radius:18px;
+ font:600 13px/1.45 Manrope,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+}
+html.dark #boardPorts{--bp-surface:var(--paper);--bp-success:#71ddb3;--bp-accent:var(--blue);--bp-tint:#152c41}
+#boardPorts::backdrop{background:#020811ad;backdrop-filter:none}
+#boardPorts[open]{display:flex;flex-direction:column}
+#boardPorts *{box-sizing:border-box;min-width:0;scrollbar-color:var(--line) transparent;scrollbar-width:thin}
+#boardPorts [hidden]{display:none!important}
+#boardPorts button{
+ font:inherit;font-weight:750;line-height:1.28;letter-spacing:-.02em;color:inherit;
+ background:transparent;padding:7px 10px;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ border:1px solid transparent;border-radius:9px;min-height:32px;cursor:pointer
+}
+#boardPorts button:disabled{opacity:.52;cursor:default}
+#boardPorts button:enabled:hover{background:var(--soft);color:var(--bp-accent)}
+#boardPorts :focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#boardPorts svg{display:block;flex:none}
+#boardPorts h2,#boardPorts h3{
+ font:550 24px/1.17 var(--display,Oswald,sans-serif);text-transform:uppercase;
+ margin:0;letter-spacing:.002em
+}
+#boardPorts p{margin:0}
+#boardPorts .bp-head,#boardPorts .bp-footer,#boardPorts .bp-row,
+#boardPorts .bp-select,#boardPorts .bp-buttons{display:flex;gap:10px;align-items:center}
+#boardPorts .bp-head,#boardPorts .bp-footer{flex:none;padding:13px var(--pad)}
+#boardPorts .bp-head{gap:16px}
+#bp-title{flex:1}
+#boardPorts .bp-format{display:flex;gap:2px;border:1px solid var(--line);border-radius:11px;padding:2px}
+#boardPorts .bp-format button{font-size:12px;padding:6px 12px;color:var(--muted);min-height:30px}
+#boardPorts .bp-format [aria-pressed=true]{color:var(--bp-accent);background:var(--bp-tint)}
+#boardPorts #bp-close{padding:5px;color:var(--muted)}
+#boardPorts #bp-groups{
+ display:flex;flex:none;gap:12px;justify-content:space-between;padding:0 var(--pad);
+ overflow-x:auto;border-bottom:1px solid var(--line);white-space:nowrap;scrollbar-width:none
+}
+#boardPorts #bp-groups button{
+ flex:none;justify-content:center;color:var(--muted);padding:10px 4px 11px;
+ border-width:0 0 3px;border-radius:0
+}
+#boardPorts #bp-groups [aria-pressed=true]{color:var(--bp-accent);border-color:currentColor}
+#boardPorts #bp-groups button:hover{background:none}
+#boardPorts #bp-groups span:empty,#boardPorts #bp-types span:empty{display:none}
+#boardPorts #bp-groups span,#boardPorts #bp-types span{
+ border-radius:7px;min-width:19px;padding:1px 5px;
+ background:var(--bp-tint);color:var(--bp-accent);font-size:11px
+}
+#boardPorts .bp-body{
+ flex:1;min-height:0;
+ display:grid;grid-template-columns:clamp(155px,17vw,202px) minmax(0,1.32fr) minmax(264px,1fr);
+ gap:var(--gap);padding:var(--gap) var(--pad);overflow:auto;overscroll-behavior:contain
+}
+#boardPorts .bp-side{border-right:1px solid var(--line);padding-right:calc(var(--gap)*.75)}
+#boardPorts .bp-cap{display:block;margin:4px 4px 15px;color:var(--muted);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.11em}
+#boardPorts #bp-types{display:grid;gap:6px}
+#boardPorts #bp-types button{justify-content:flex-start;text-align:left;gap:4px;padding:11px 9px}
+#boardPorts #bp-types span{margin-left:auto}
+#boardPorts #bp-types button svg{margin-left:auto;color:var(--muted)}
+#boardPorts #bp-types button span:not(:empty)+svg{margin-left:0}
+#boardPorts #bp-types [aria-pressed=true]{background:var(--bp-tint);color:var(--bp-accent)}
+#boardPorts #bp-types [aria-pressed=true] svg{color:inherit}
+#boardPorts .bp-stage{display:flex;flex-direction:column;gap:12px}
+#boardPorts .bp-drawing{
+ position:relative;display:flex;align-items:center;isolation:isolate;
+ height:clamp(132px,24vh,198px);flex:none;overflow:hidden;border-radius:14px;
+ border:1px solid #37618b55;color:#f8fbff;padding-left:17px;
+ background:radial-gradient(ellipse at 68% 55%,#164e83 0%,transparent 68%),linear-gradient(115deg,#081422,#0d2038)
+}
+#boardPorts .bp-drawing:before{
+ content:"";position:absolute;inset:0;z-index:-1;
+ background:radial-gradient(circle,#70b7ff51 .6px,transparent 1px) 50% 50%/15px 15px;
+ mask-image:linear-gradient(to right,#0001,#000b)
+}
+#boardPorts .bp-drawing>div{flex:0 0 34%;position:relative;z-index:1;pointer-events:none}
+#boardPorts .bp-drawing h3{font-size:clamp(17px,2.1vw,25px);overflow-wrap:anywhere;text-wrap:balance}
+#boardPorts #bp-index{display:block;margin-top:3px;color:#8bc9ff;font-weight:800;font-size:15px}
+#boardPorts canvas{width:66%;height:100%;display:block;flex:none;position:static;pointer-events:none}
+#boardPorts .bp-select{gap:6px}
+#boardPorts #bp-ports{display:flex;gap:5px;max-width:100%;overflow-x:auto;padding:1px 0}
+#boardPorts #bp-ports button,#boardPorts #bp-add{font-size:12px;border-color:var(--line);padding:6px 10px;gap:5px;flex-shrink:0}
+#boardPorts #bp-ports button[data-s="4"] svg,#boardPorts #bp-content [data-s="4"] svg:first-child{color:var(--bp-success)}
+#boardPorts #bp-ports button[data-s="5"] svg,#boardPorts #bp-content [data-s="5"] svg:first-child{color:var(--red)}
+#boardPorts #bp-ports button[aria-pressed=true]{background:var(--bp-tint);color:var(--bp-accent);border-color:currentColor}
+#boardPorts #bp-add{color:var(--bp-accent);border-style:dashed}
+#boardPorts #bp-how{line-height:1.48}
+#boardPorts #bp-probe{
+ background:var(--paper);padding:12px;border-radius:12px;border:1px solid var(--line);font-size:12px;color:var(--muted)
+}
+html.dark #boardPorts #bp-probe{background:#ffffff04}
+#boardPorts #bp-probe[data-phase=detected]{border-color:var(--blue);color:var(--ink)}
+#boardPorts #bp-probe .bp-buttons{margin-top:9px;flex-wrap:wrap;gap:6px}
+#boardPorts #bp-probe .bp-buttons:has(#bp-snap[hidden]+#bp-retry[hidden]){display:none}
+#boardPorts #bp-snap,#boardPorts #bp-retry{padding:6px 9px;min-height:30px}
+#boardPorts #bp-snap{background:var(--bp-tint);color:var(--bp-accent)}
+#boardPorts #bp-snap:hover{border-color:currentColor}
+#boardPorts #bp-retry{color:var(--bp-accent)}
+#boardPorts .bp-answer{display:flex;flex-direction:column;gap:12px}
+#boardPorts .bp-row{justify-content:space-between}
+#boardPorts .bp-row b{font-size:15px;font-weight:800}
+#boardPorts #bp-clear{font-size:12px;padding:4px;min-height:26px;color:var(--muted)}
+#boardPorts #bp-choices{display:grid;gap:8px}
+#boardPorts #bp-choices button{
+ border-color:var(--line);justify-content:flex-start;text-align:left;gap:9px;
+ padding:10px 11px;min-height:42px
+}
+#boardPorts #bp-choices svg:first-child{color:var(--muted)}
+#boardPorts #bp-choices svg:last-child{margin-left:auto;visibility:hidden}
+#boardPorts #bp-choices button[aria-pressed=true]{
+ color:var(--bp-accent);border-color:currentColor;background:var(--bp-tint);opacity:1
+}
+#boardPorts #bp-choices button[aria-pressed=true] svg{color:inherit;visibility:visible}
+#boardPorts #bp-choices [data-bp-status="4"] svg:first-child{color:var(--bp-success)}
+#boardPorts #bp-choices [data-bp-status="4"][aria-pressed=true]{color:var(--bp-success);background:#28aa770e}
+#boardPorts #bp-choices [data-bp-status="5"] svg:first-child{color:var(--red)}
+#boardPorts #bp-choices [data-bp-status="5"][aria-pressed=true]{color:var(--red);background:#ca4b4b10}
+#boardPorts #bp-note,#boardPorts #bp-score{font-size:12px;color:var(--muted);line-height:1.4}
+#boardPorts .bp-footer{border-top:1px solid var(--line);gap:10px}
+#boardPorts .bp-summary{flex:1;display:grid;justify-items:start;gap:2px}
+#boardPorts #bp-overview{padding:0 2px;min-height:20px;gap:4px;color:var(--bp-accent)}
+#boardPorts #bp-overview:disabled{color:var(--muted);opacity:1}
+#boardPorts #bp-overview:disabled svg{display:none}
+#boardPorts #bp-done,#boardPorts #bp-confirm{background:var(--blue);color:var(--accentText);padding:10px 18px;font-size:14px}
+#boardPorts #bp-done:enabled:hover,#boardPorts #bp-confirm:enabled:hover{filter:brightness(.91)}
+#boardPorts #bp-skip,#boardPorts #bp-back{border-color:var(--line);padding:11px 14px}
+#boardPorts .bp-overlay{
+ position:absolute;z-index:1;inset:0;display:grid;place-items:center;
+ background:#020817a8;padding:14px
+}
+#boardPorts .bp-overlay section{
+ border-radius:15px;padding:22px;border:1px solid var(--line);
+ background:var(--bp-surface);box-shadow:0 15px 48px #0208172b;
+ display:flex;flex-direction:column;gap:15px;max-width:470px;max-height:100%;overflow:auto
+}
+#boardPorts .bp-overlay section:focus{outline:none}
+#boardPorts #bp-question{font-size:21px}
+#boardPorts #bp-content{display:grid;gap:14px;min-height:0;overflow:auto;overscroll-behavior:contain}
+#boardPorts #bp-content label{display:flex;gap:10px;align-items:flex-start;font-weight:750;cursor:pointer}
+#boardPorts #bp-content input{accent-color:var(--blue);flex:none;width:18px;height:18px;margin:2px 0 0}
+#boardPorts #bp-content p{color:var(--muted)}
+#boardPorts #bp-content button{display:grid;grid-template-columns:18px 1fr 1.5fr 15px;text-align:left;gap:10px;border-color:var(--line)}
+#boardPorts #bp-content button span{font-size:12px;color:var(--muted)}
+#boardPorts #bp-overlay[data-mode="review"] section{width:min(540px,100%);max-width:100%}
+#boardPorts #bp-overlay[data-mode="review"] #bp-content{gap:6px}
+#boardPorts .bp-overlay .bp-buttons{justify-content:flex-end}
+#boardPorts #bp-overlay[data-mode="fault"] #bp-confirm{background:var(--red);color:var(--accentText)}
+#boardPorts .bp-announce{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-height:666px),(max-width:930px){
+ #boardPorts{--gap:13px;--pad:16px}
+ #boardPorts .bp-head,#boardPorts .bp-footer{padding-block:9px}
+ #boardPorts #bp-groups button{padding-block:8px}
+ #boardPorts .bp-drawing{height:clamp(110px,22vh,142px)}
+ #boardPorts .bp-stage,#boardPorts .bp-answer{gap:9px}
+ #boardPorts #bp-types{gap:3px}
+ #boardPorts #bp-types button{padding-block:9px}
+ #boardPorts #bp-probe{padding:9px 11px}
+ #boardPorts #bp-choices{gap:6px}
+ #boardPorts #bp-choices button{min-height:37px;padding:7px 9px}
+}
+@media(max-width:930px){
+ #boardPorts .bp-body{grid-template-columns:minmax(0,1.18fr) minmax(250px,1fr);grid-template-rows:auto 1fr}
+ #boardPorts .bp-side{grid-column:1/-1;border:none;padding:0;min-height:0}
+ #boardPorts .bp-cap,#boardPorts #bp-types button svg{display:none}
+ #boardPorts #bp-types{display:flex;gap:5px;overflow-x:auto;padding-bottom:1px}
+ #boardPorts #bp-types button{font-size:12px;white-space:nowrap;flex:none;padding:6px 10px;border-color:var(--line)}
+ #boardPorts #bp-groups{gap:8px}
+ #boardPorts #bp-groups button{font-size:12px;gap:5px}
+ #boardPorts .bp-drawing h3{font-size:18px}
+ #boardPorts .bp-summary{gap:1px}
+ #boardPorts #bp-score{font-size:11px}
+}
+@media(max-width:700px){
+ #boardPorts{width:calc(100vw - 12px);height:calc(100vh - 12px);border-radius:14px;--pad:12px}
+ #boardPorts .bp-head{gap:9px}
+ #boardPorts #bp-title{font-size:19px}
+ #boardPorts .bp-format button{padding:5px 8px}
+ #boardPorts #bp-groups button svg{display:none}
+ #boardPorts #bp-groups{gap:12px}
+ #boardPorts #bp-choices button{font-size:12px;gap:6px}
+ #boardPorts #bp-done,#boardPorts #bp-skip{padding:9px 12px;font-size:13px}
+}
+@media(max-width:585px){
+ #boardPorts .bp-body{display:flex;flex-direction:column;gap:11px}
+ #boardPorts .bp-body>*{flex:none}
+ #boardPorts .bp-drawing{height:123px}
+ #boardPorts .bp-footer{display:grid;grid-template-columns:1fr auto;gap:5px 9px}
+ #boardPorts .bp-summary:has(+ #bp-skip){grid-column:1/-1}
+ #boardPorts .bp-summary{display:flex;gap:9px;align-items:center}
+ #boardPorts #bp-overview{flex:none;font-size:12px;max-width:110px;text-align:left}
+ #boardPorts #bp-close{padding:3px}
+ #boardPorts .bp-format svg{display:none}
+ #boardPorts .bp-overlay section{padding:15px}
+ #boardPorts #bp-content button{gap:7px;padding:8px}
+}
+@media(max-width:410px){
+ #boardPorts{--pad:9px}
+ #boardPorts .bp-head{gap:4px}
+ #boardPorts #bp-title{font-size:17px}
+ #boardPorts .bp-format button{font-size:11px;padding:4px 6px}
+ #boardPorts .bp-footer{display:flex;flex-wrap:wrap}
+ #boardPorts .bp-summary{flex-basis:100%}
+ #boardPorts #bp-done,#boardPorts #bp-skip{flex:1}
+ #boardPorts #bp-confirm{padding:9px;font-size:12px}
+ #boardPorts #bp-content button{font-size:12px;overflow-wrap:anywhere}
+}
+@media(prefers-reduced-motion:reduce){
+ #boardPorts button{transition:none}
+}

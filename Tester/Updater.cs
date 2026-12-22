@@ -114,6 +114,7 @@ sealed partial class MainForm {
     bool booting=true,checking,activating;
     TaskCompletionSource<bool>? choice;
     string? updateStatus;
+    bool notebookDetected;
     void ShowJob(){
         if(launch.Pages==null&&launch.Notebook==null&&launch.Ticket==null)return;
         if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
@@ -131,15 +132,15 @@ sealed partial class MainForm {
         if(restartKey==null&&LocalOnly&&launch.Notebook==null&&!Slots.Portable)await OfferRecovery();
         if(IsDisposed)return;
         if(launch.Ticket!=null&&assignment==null)assignment=await bridge.Claim(launch.Ticket);
-        var formFactor=LocalOnly && launch.Notebook==null?Task.Run(DetectNotebook):Task.FromResult(false);
-        bool notebookDetected=false;
-        try{notebookDetected=await formFactor.WaitAsync(TimeSpan.FromSeconds(2));}
+        var formFactor=LocalOnly?Task.Run(DetectNotebook):Task.FromResult(false);
+        notebookDetected=false;
+        try{notebookDetected=await formFactor.WaitAsync(TimeSpan.FromSeconds(launch.Notebook==null&&resumeKind!="laptop"?2:9));}
         catch(Exception){/* Optional identification must not block startup. */}
         if(IsDisposed)return;
         if(!SignalRestart()){Close();return;}
         booting=false;
         if(restoredDraft||assignment!=null)ShowJob();
-        if(!restoredDraft&&(launch.Pages??launch.Notebook) is {Buyer:false} draft)connection=ConnectTab(draft);
+        if(!restoredDraft&&(launch.Pages??(notebookDetected?launch.Notebook:null)) is {Buyer:false} draft)connection=ConnectTab(draft);
         else if(launch.Pages is {Buyer:true} order)connection=ConnectTab(order);
         Send(new{type="init",elevated=SensorAccess.Elevated(),storageTab=StorageTab,resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,flow99=Slots.Flow99,updateStatus,build=Slots.Current,automatic=Slots.Auto,
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
@@ -148,6 +149,15 @@ sealed partial class MainForm {
             listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,levels=Plan.Levels,renderWidths=Plan.SelectableRenderWidths,
             maxCpuThreads=CpuProfiles.MaxThreads,cpuProfiles=TestScenario.AvailableProfiles(),
             lowMemory=SystemMemory.Read() is var memory&&(memory.TotalMiB<=4608||memory.AvailableMiB<1536)});
+        // A slow WMI service should not permanently hide the notebook tab.
+        if(!notebookDetected&&LocalOnly&&launch.Notebook==null&&resumeKind!="laptop"){
+            try{
+                if(await formFactor.WaitAsync(TimeSpan.FromSeconds(12))&&!IsDisposed&&!updateCancel.IsCancellationRequested){
+                    notebookDetected=true;
+                    Send(new{type="notebookDetected"});
+                }
+            }catch(Exception){/* Remain in the general component view. */}
+        }
     }
     // Only the original tab can read this temporary status. Release its port
     // before starting the updated process, which will confirm the actual job.

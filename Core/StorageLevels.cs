@@ -7,6 +7,7 @@ public static class StorageLevels {
         profile.Progress(results);
         results["readUniqueMiB"]=profile.UniqueBytes/(double)DiskReadProfile.BlockBytes;
         results["readSec"]=Math.Round(seconds,3);
+        if(seconds>0&&profile.Completed>0)results["readWallMiBs"]=Math.Round(profile.Bytes/(double)DiskReadProfile.BlockBytes/seconds,2);
     }
 
     public static void RequireFinished(DiskReadProfile profile,double seconds,int budget) {

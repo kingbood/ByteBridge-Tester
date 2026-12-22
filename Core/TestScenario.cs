@@ -8,7 +8,7 @@ public sealed class TestScenario {
     public IReadOnlyList<Plan> Plans {get;}
     public int RestSeconds {get;}
     public int Duration=>Plans.Sum(GpuTiming.Maximum)+(Plans.Count-1)*RestSeconds;
-    public static string[] AvailableProfiles()=>new[]{"auto","fpu","avx","avx2","avx512"}.Where(CpuProfiles.Supported).ToArray();
+    public static string[] AvailableProfiles()=>new[]{"auto","fpu","sse2","avx","avx2","avx512"}.Where(CpuProfiles.Supported).ToArray();
 
     TestScenario(Plan[] plans,int rest) {
         Plans=Array.AsReadOnly(plans);

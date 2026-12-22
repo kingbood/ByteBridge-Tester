@@ -5,11 +5,13 @@ namespace ByteBridge;
 // Local-only. Never accept arbitrary stages, limits or a callback from a file.
 public static class Laptop {
     // Avoid mistaking a desktop UPS or a mobile GPU on a desktop for a laptop.
-    public static bool IsNotebook(int type,IEnumerable<int> chassis,bool battery){
+    public static bool IsNotebook(int type,IEnumerable<int> chassis,bool battery,bool internalDisplay=false){
         var ids=chassis.Select(t=>t&127).ToArray();
         if(ids.Any(n=>n is 8 or 9 or 10 or 14 or 31 or 32))return true;
         if(ids.Any(n=>n is 3 or 4 or 5 or 6 or 7 or 13 or 15 or 16 or 17 or 23 or 24 or 30))return false;
-        return type==2 || battery && type is 0 or 8;
+        // A UPS exposes a battery on desktop PCs as well. If the enclosure and
+        // system class are unavailable, also require a built-in notebook panel.
+        return type==2 || battery && internalDisplay && type is 0 or 8;
     }
     public static readonly Plan ProbePlan=new("gpu",Plan.Levels["gpu"][0]){Level=1,GpuMode=1,RenderWidth=640};
     // Allocate the actual graphics buffers before committing to the
@@ -48,8 +50,10 @@ public static class Laptop {
         var values=report.GetProperty("results");
         if(!GpuTiming.Complete(expected,report,values))return false;
         if(expected.Kind=="gpu"&&TestProgress.GpuFault(values))return false;
+        if(values.TryGetProperty("mbPnpBlocking",out var blocked)&&blocked.GetDouble()!=0)return false;
         foreach(var k in new[]{"thermalFlags","sensorLosses","slowdownFlags","wheaEvents","displayResets","diskEvents","pnpGroupErrors","boardPnpErrors","boardPnpEvents","readErrors","pending","uncorrectable","reallocated","mediaErrors","criticalWarning"}){
             if(expected.Kind=="gpu"&&k is "thermalFlags" or "slowdownFlags")continue;
+            if(k=="boardPnpErrors"&&expected.Kind=="mb"&&BoardObservation.OnlyAdvisories(key=>values.TryGetProperty(key,out var v)?v.GetDouble():-1))continue;
             if(values.TryGetProperty(k,out var n)&&n.GetDouble()!=0)return false;
         }
         return true;

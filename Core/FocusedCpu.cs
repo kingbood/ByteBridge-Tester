@@ -11,7 +11,8 @@ internal sealed class FocusedCpu {
     readonly float[] reference=Patterns.Reference(0);
     readonly Func<(long physical,long commit)> available;
     readonly uint[] words;
-    readonly int chunk;
+    readonly int chunk,perWorkerWords,lineBytes=64;
+    readonly CpuConcurrency concurrency=new();
     int position;
     long rounds;
     double nextSpace;
@@ -29,20 +30,30 @@ internal sealed class FocusedCpu {
         int count=0;
         if(mode is "cache" or "memory"){
             var before=free();
-            int safe=Engine.RamBuffer(before.physical,before.commit,false);
+            int safe=Engine.MixedCpuBuffer(before.physical,before.commit);
             if(mode=="memory"){
                 int actual=Math.Min(safe,p.RamMiB);
                 count=actual*262144;
                 r.Results["ramRequestedMiB"]=p.RamMiB;
                 r.Results["bufferMiB"]=actual;
             }else{
-                count=p.CacheKiB*n*256;
+                int kib=p.CacheKiB;
+                if(p.CacheLevel!=0){
+                    var target=CpuCache.Plan(p.CacheLevel,n,safe);
+                    kib=target.KiBPerWorker;
+                    lineBytes=target.LineBytes;
+                    r.Results["cpuCacheLevel"]=target.Level;
+                    r.Results["cpuCacheDetectedKiB"]=target.DetectedKiB;
+                    r.Results["cpuCacheLimited"]=target.Limited?1:0;
+                }
+                perWorkerWords=kib*256;
+                count=perWorkerWords*n;
                 if(count>safe*262144)throw new Stop("Для выбранного объёма кэша не хватает ОЗУ. Уменьшите число потоков или блок.");
-                r.Results["cacheKiBPerWorker"]=p.CacheKiB;
+                r.Results["cacheKiBPerWorker"]=kib;
             }
         }
         words=GC.AllocateUninitializedArray<uint>(count);
-        chunk=mode=="cache"?Math.Min(p.CacheKiB*256,16384):16384;
+        chunk=mode=="cache"?Math.Min(perWorkerWords,16384):16384;
     }
 
     // Visit every word once, alternating ascending and descending order.
@@ -68,11 +79,12 @@ internal sealed class FocusedCpu {
             GpuMemoryBudget.Observe(report,space.physical,space.commit);
             nextSpace=t+.2;
         }
-        int lanes=words.Length==0?n:Math.Min(n,(words.Length-position+chunk-1)/chunk);
+        int lanes=mode!="memory"?n:Math.Min(n,(words.Length-position+chunk-1)/chunk);
         long batch=report.Passes;
         bool steady=report.Plan.Steady;
         CpuFault? first=null;
         Parallel.For(0,lanes,parallel,i=>{
+            using var running=concurrency.Enter();
             void Fail(string name,int at)=>Interlocked.CompareExchange(ref first,new CpuFault(i,at,name),null);
             ulong seed=(ulong)((steady?0:batch)*n+i);
             if(mode is "integer" or "memory"){
@@ -92,13 +104,15 @@ internal sealed class FocusedCpu {
                 if(bad>=0){Fail("матрица FP64",bad);return;}
             }
             if(words.Length!=0){
-                int start=mode=="cache"?i*report.Plan.CacheKiB*256+position:position+i*chunk;
-                int length=Math.Min(chunk,words.Length-start);
-                int bad=Exchange(words.AsSpan(start,length),start,(uint)rounds,steady);
+                int start=mode=="cache"?i*perWorkerWords+position:position+i*chunk;
+                int length=Math.Min(chunk,mode=="cache"?perWorkerWords-position:words.Length-start);
+                int bad=mode=="cache"?CpuCache.Exchange(words.AsSpan(start,length),start,(uint)rounds,steady,lineBytes):
+                    Exchange(words.AsSpan(start,length),start,(uint)rounds,steady);
                 if(bad>=0)Fail("сверка буфера",start+bad);
             }
         });
         var x=report.Results;
+        concurrency.Publish(x);
         if(first!=null){
             x["cpuFocusedErrors"]=1;
             report.AssertCorrect(1,first.Describe(report));
@@ -112,11 +126,16 @@ internal sealed class FocusedCpu {
         }
         if(words.Length!=0){
             position+=mode=="cache"?chunk:chunk*lanes;
-            if(position>=(mode=="cache"?report.Plan.CacheKiB*256:words.Length)){
+            if(position>=(mode=="cache"?perWorkerWords:words.Length)){
                 position=0;
                 // The first pass only writes. Never count it as evidence.
                 x["cpuBufferSweeps"]=rounds++;
                 x["cpuBufferCheckedMiB"]=rounds>1?words.Length/262144d:0;
+                if(report.Plan.CacheLevel>0)x[$"cpuCacheL{report.Plan.CacheLevel}Checks"]=rounds-1;
+                if(mode=="memory"){
+                    x["cpuMixedMiB"]=x["bufferMiB"];
+                    x["cpuMixedChecks"]=rounds-1;
+                }
             }
         }
         return null;

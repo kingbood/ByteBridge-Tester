@@ -14,6 +14,8 @@ if(args is ["--verify-stable",var envelopePath,var expectedVersion]){
     Console.WriteLine($"Verified signed stable {manifest.Version} ({manifest.Files.Length} files)");
     return;
 }
+if(args is ["--ram"]){CpuRamTests.Run();RamBudgetTests.Run();RamEccTests.Run();ProgressTests.Run();return;}
+if(args is ["--cpu"]){CpuRamTests.Run();CpuKernelTests.Run();VectorTests.Run();CpuTopologyTests.Run();FocusedTests.Run();ProgressTests.Run();return;}
 Beta120Tests.Run();
 Beta126Tests.Run();
 Beta127Tests.Run();
@@ -38,12 +40,25 @@ BoardReportTests.Run();
 ScenarioTests.Run().GetAwaiter().GetResult();
 VramTests.Run();
 VramCapacityTests.Run();
+Dx12Tests.Run();
+VulkanTests.Run();
+FirmwareTests.Run();
+AdvancedGpuTests.Run();
+BootRamImportTests.Run();
 FocusedTests.Run();
 CpuRamTests.Run();
 VectorTests.Run();
+CpuTopologyTests.Run();
+CpuKernelTests.Run();
 LevelTests.Run();
 BoardObservationTests.Run();
 StorageTests.Run();
+SmartTests.Run();
+BoardProbeTests.Run();
+BoardPortsTests.Run();
+NotebookProbeTests.Run();
+NotebookChecksTests.Run();
+StorageEvidenceTests.Run();
 PassportTests.Run();
 TabTests.Run().GetAwaiter().GetResult();
 int count=0;
@@ -198,6 +213,35 @@ foreach(var kind in Plan.Options.Keys) {
         var values=parsed.RootElement.GetProperty("values");
         Check(values.GetProperty("dxMode").GetInt32()==2&&values.GetProperty("dxLoad").GetDouble()==76.36,"GPU mode and measured average in encrypted passport");
     }
+    if(kind is "ssd" or "hdd"){
+        // A map and optional vendor counters can exceed the old URL budget.
+        // The local receiver must retain the facts and missing-field list.
+        var sale=new Report(new Plan(kind,kind=="ssd"?300:900){Level=1}){Model="Test drive"};
+        sale.Field("SMART","Good");sale.Field("Ёмкость, байт",120034123776L);
+        sale.Results["diskReadVersion"]=2;
+        sale.Results["readWorstOffset"]=1048576;
+        for(int i=0;i<16;i++){
+            sale.Results[$"area{i}Ops"]=1500+i;
+            sale.Results[$"area{i}MaxMs"]=24.46+i;
+        }
+        var rng=new Random(31);
+        for(int i=0;i<92;i++)sale.Results["vendor"+rng.Next()]=rng.Next();
+        for(int i=0;i<16;i++)sale.Miss("Недоступен параметр "+rng.Next());
+        sale.Finish("completed","");
+        string full=link.ReturnLink(JsonSerializer.SerializeToElement(sale,Wire.Opt));
+        Check(full.Length>=1900&&link.BrowserDestination(full)==link.ListingUrl,"storage returns via browser listener");
+        string mapped=full.Split('.').Last().Replace('-','+').Replace('_','/');
+        Check(mapped.Length<=8040,"bounded map");
+        var cipher=Convert.FromBase64String(mapped.PadRight((mapped.Length+3)/4*4,'='));
+        var decoded=new byte[cipher.Length-28];
+        aes.Decrypt(cipher.AsSpan(0,12),cipher.AsSpan(12,decoded.Length),cipher.AsSpan(12+decoded.Length),decoded,Encoding.ASCII.GetBytes("bb1/"+id+"/"+kind));
+        using var unpacked=JsonDocument.Parse(Decode(decoded));
+        var diskSummary=unpacked.RootElement;
+        Check(!diskSummary.GetProperty("truncated").GetBoolean()&&diskSummary.GetProperty("absent").GetArrayLength()==16&&
+            diskSummary.GetProperty("facts").GetProperty("SMART").GetString()=="Good"&&
+            diskSummary.GetProperty("values").GetProperty("area15Ops").GetInt32()==1515&&
+            !diskSummary.GetProperty("values").TryGetProperty("readWorstOffset",out _),"storage map retained, offsets private");
+    }
     foreach(int seconds in Plan.Options[kind]) Check(new Plan(kind,seconds).Valid(),kind);
     Check(Launch.Parse([$"ByteBridge-{kind}.exe"]).Local==kind,"setup");
     Check(Launch.Parse([$"bytebridge://local/{kind}"]).Local==kind,"link");
@@ -323,15 +367,13 @@ Check(BitConverter.SingleToUInt32Bits(reference[0])==1070115738&&
       BitConverter.SingleToUInt32Bits(reference[42])==1070557475&&
       BitConverter.SingleToUInt32Bits(reference[255])==1072797687,"binary32 known answers");
 for(int i=0;i<256;i++) Check(reference[i]==Sim(1+i/1024f,true)&&reference[i]==Sim(1+i/1024f,false)&&reference[i]<2,"exact across CPU and legacy OpenCL");
-Check(Engine.RamBuffer(516,3680,true)==64&&Engine.RamBuffer(516,3680,false)==64,"4 GB laptop");
-Check(Engine.RamBuffer(8192,516,false)==64&&Engine.RamBuffer(8192,8192,true)==128,"commit / gentle cap");
-Check(Engine.RamBuffer(32768,32768,false)==4096,"maximum RAM");
-Reject(()=>Engine.RamBuffer(511,999,false));
-Reject(()=>Engine.RamBuffer(8192,0,true));
+Check(Engine.MixedCpuBuffer(516,3680)==64&&Engine.MixedCpuBuffer(32768,32768)==4096,"unchanged CPU + RAM profile");
+RamBudgetTests.Run();
+RamEccTests.Run();
 var ramRun=new Report(new Plan("ram",300));
 int budgetReads=0;
 Reject(()=>new Engine(ramRun,_=>{},()=>{}).Ram(()=>new(0,"",null),()=>(++budgetReads==1?516:255,3680),true));
-Check(budgetReads==2&&ramRun.Passes==0&&ramRun.Results["bufferMiB"]==64,"RAM pressure at runtime");
+Check(budgetReads==2&&ramRun.Passes==0&&ramRun.Results["bufferMiB"]==0&&ramRun.Results["ramPlannedMiB"]==64,"RAM pressure at runtime");
 Console.WriteLine($"{count} checks passed including 10496 legacy rounding regression and low-memory RAM profile");
 
 foreach (var kind in Plan.Options.Keys) {

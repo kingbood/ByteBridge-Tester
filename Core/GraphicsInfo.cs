@@ -21,7 +21,12 @@ public readonly record struct GraphicsAddress(uint Domain,uint Bus,uint Device,u
 
 public static class GraphicsInfo {
     // Transport labels and dynamic sensor availability are not GPU identity.
-    public static bool IsSource(string name)=>name is "Источник модели" or "Источник PCI ID" or
+    // Optional API availability and readback status belong to a run, not the
+    // stable hardware identity. Keep the actual PCI ID and VBIOS version.
+    public static bool IsSource(string name)=>name.StartsWith("VBIOS · ",StringComparison.Ordinal)||
+        name is "DirectX 12" or "Vulkan" or "Трассировка лучей" or "Автовыбор DirectX" or
+        "DirectX 12 · проверка" or "Vulkan · проверка" or "DXR 1.1 · проверка" or
+        "Источник модели" or "Источник PCI ID" or
         "Источник VBIOS" or "Источник объёма видеопамяти" or "Источник типа памяти" or
         "Источник PCIe" or "Источник загрузки GPU";
 
@@ -39,6 +44,11 @@ public static class GraphicsInfo {
             allocated%step==0&&
             m.GetValueOrDefault("vramSegments")==Math.Ceiling(allocated/GpuMemoryBudget.SegmentMiB)?allocated:0;
         m["vramCheckedMiB"]=verified;
+        // Use the same allocation for both stages. A partial set of patterns
+        // does not qualify as a complete cold or hot check.
+        m["vramInitialCheckedMiB"]=m.GetValueOrDefault("vramInitialRounds")>=OpenCl.MemoryPatterns?verified:0;
+        if(report.Plan.LocalGpu==null)
+            m["vramWarmCheckedMiB"]=m.GetValueOrDefault("vramWarmRounds")>=OpenCl.MemoryPatterns?verified:0;
 
         if(report.Plan.LocalGpu=="vram"||exact){
             if(m["gpuShared"]==0&&m.TryGetValue("videoBudgetMiB",out var budget)&&budget>0)

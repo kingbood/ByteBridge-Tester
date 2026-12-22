@@ -145,6 +145,13 @@ public static class GpuMemoryBudget {
     // final one. Refuse further growth under pressure, even with ample VRAM.
     // Only a fully placed prefix may be used if another segment cannot fit.
     // Unknown readings and any violation of the current reserve still stop.
+    // At a pressure boundary, one final *short* page can still fit.
+    // It must be the last one because all page offsets use SegmentMiB.
+    public static int FinalPageMiB(int touched,int target,long physical,long commit,double? video){
+        CheckProbe(touched,touched,physical,commit,video);
+        double room=Math.Min(physical-ReserveMiB,Math.Min(commit-ReserveMiB,video!.Value-256));
+        return (int)Math.Max(0,Math.Min(Math.Clamp(target-touched,0,SegmentMiB),Math.Floor(room)));
+    }
     public static int GrowthLimit(int touched,int target,long physical,long commit,double? video) {
         CheckProbe(touched,touched,physical,commit,video);
         int next=Math.Clamp(target-touched,0,SegmentMiB);

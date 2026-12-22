@@ -17,12 +17,45 @@ body.studio.desktopHome main:not(.notebookMode)>.grid{
 body.studio.desktopHome main:not(.notebookMode)>.grid>.scene{grid-area:1/3/3/4;height:100%;min-height:270px;align-self:center}
 body.studio.desktopHome main:not(.notebookMode)>.grid>.control{grid-area:2/2/3/3;gap:1em;align-self:start;display:flex}
 .desktopHome #testSetup{grid-area:1/2;min-width:0;z-index:2;align-self:end}
+.desktopHome #testSetup #gpuDevice{width:100%;margin-top:.25em;overflow:hidden;text-overflow:ellipsis}
+.desktopHome #testSetup:has(#gpuDevice) :is(fieldset,label,small){margin-top:.55em}
+.desktopHome #testSetup:has(#gpuDevice) :is(p,small){line-height:1.35}
+.desktopHome #testSetup:has(#gpuDevice) legend{margin-bottom:.4em}
+.desktopHome #testSetup:has(#gpuDevice) #resetPreset{margin-top:.45em}
+#bootCard{display:block;margin:1em auto}
+.diskSummary{margin:1em 0;line-height:1.55}
+.diskSummary summary{cursor:pointer;color:var(--blue);font-weight:700;margin:.6em 0}
+.diskSummary small{color:var(--muted)}
+.readAreas{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;margin:1em 0 .65em}
+.readAreas span{border-radius:6px;min-height:2em;line-height:2em;text-align:center;background:var(--blue);color:#07141e;font-weight:800;font-variant-numeric:tabular-nums}
+.readAreas [data-lag=blank]{background:var(--soft);color:var(--muted)}
+.readAreas [data-lag=delay]{background:#ffd163}
+.readAreas [data-lag=slow]{background:#ff874f}
 .desktopHome #testName{font:800 clamp(24px,2.4vw,47px)/1.16 Manrope,sans-serif;letter-spacing:-.04em;margin:.42em 0;display:block}
 .desktopHome #testSetup p,.desktopHome #testSetup small{display:block;color:var(--muted);line-height:1.6;font-size:1em;margin:0}
 .desktopHome #testSetup small{font-size:.92em;margin-top:1.3em}
 .desktopHome #testSetup fieldset{margin:1.1em 0 0;padding:0;border:none;min-width:0;display:flex;gap:.6em}
 .desktopHome #testSetup input{width:30%;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:var(--bg);text-align:center;font-size:1.08em;font-weight:750}
 .desktopHome #testSetup input:invalid{border-color:var(--red)}
+.desktopHome #testSetup #partAmount{width:34%;min-width:0;font-variant-numeric:tabular-nums}
+.desktopHome #testSetup #partAmount:disabled{background:var(--soft)}
+.desktopHome #testSetup #partAmount::placeholder{color:var(--muted);opacity:1}
+.desktopHome #testSetup #storageNote[hidden]{display:none}
+.desktopHome #testSetup .ramModes{display:flex;gap:.45em;margin-top:1em}
+.desktopHome #testSetup .ramChoices{display:grid;grid-template-columns:minmax(0,1fr) max(6.6em,29%);gap:.65em}
+.desktopHome #testSetup .ramChoices label{min-width:0}
+.desktopHome #testSetup .ramChoices select{padding-inline:.6em;overflow:hidden;text-overflow:ellipsis}
+.desktopHome #testSetup .ramModes button[aria-pressed=true]{color:var(--ink);border-color:var(--blue);box-shadow:inset 0 -2px var(--blue)}
+@media(max-height:700px){
+ .desktopHome #testSetup .ramChoices :is(#ramPattern,#ramThreads){margin-top:.25em;font-size:.95em}
+ .desktopHome #testSetup .ramModes,.desktopHome #testSetup:has(#ramPattern) fieldset,.desktopHome #testSetup:has(#ramPattern) #ramHint{margin-top:.55em}
+ .desktopHome #testSetup:has(#ramPattern) legend{margin-bottom:.35em}
+ .desktopHome #testSetup:has(#ramPattern) :is(fieldset,.ramModes) button{padding-block:.5em}
+ .desktopHome #testSetup #storageAdmin[data-ram-admin]{margin-top:.4em;padding:.35em 0;border:none;text-align:left}
+ .desktopHome #testSetup:has(#ramPattern) #testName{font-size:clamp(21px,2.1vw,28px)}
+ .desktopHome #testMenu:has([data-test=ram]){gap:.3em}
+ .desktopHome #testMenu:has([data-test=ram]) .menuHead:not(:first-child){padding-top:.8em;margin-top:.4em}
+}
 .desktopHome #testSetup #storageAdmin{width:100%;margin-top:.65em;color:var(--blue);font-size:.92em}
 .desktopHome #testSetup #resetPreset{color:var(--blue);font-size:.92em;margin-top:.7em;padding:0;border:0}
 
@@ -57,17 +90,21 @@ body.studio.desktopHome main:not(.notebookMode)>.foot{border-top:1px solid var(-
 
 .desktopHome #testSetup label:has(select){margin:1em 0 0}
 .desktopHome #testSetup select{min-width:0}
-.desktopHome #testMenu.many button{min-height:2.55em;padding-block:.42em}
+.desktopHome #testMenu.many{gap:.12em}
+.desktopHome #testMenu.many button{flex:none;min-height:clamp(24px,4.35vh,2.7em);height:auto;padding:.22em .55em;font-size:.96em;gap:.55em}
+.desktopHome #testMenu.many .menuHead{padding:.32em .7em .5em}
+.desktopHome #testMenu.many .menuHead:not(:first-child){margin-top:.32em;padding-top:.64em}
+@media(min-width:561px){
+ .desktopHome #testMenu.many{min-height:0;max-height:calc(100vh - var(--head) - var(--tabs) - var(--footer) - 3em);overflow-y:auto;scrollbar-width:thin}
+}
 @media(max-height:700px){
- .desktopHome #testMenu.many{gap:.15em}
- .desktopHome #testMenu.many button{min-height:2.3em;padding-block:.36em}
- .desktopHome #testMenu.many .menuHead:not(:first-child){padding-top:.8em;margin-top:.4em}
+ .desktopHome #testMenu.many button{min-height:clamp(24px,4.12vh,2.5em);padding-block:.15em}
  .desktopHome #testSetup label:has(select){margin-top:.65em}
  .desktopHome #testSetup select{padding-block:.52em;margin-top:.35em}
 }
 
 @media(max-height:680px){
- .desktopHome #testMenu.many button{height:2.48em;min-height:2.3em;padding:.35em .8em}
+ .desktopHome #testMenu.many~#testSetup p{line-height:1.35}
  .desktopHome #testMenu.many~#testSetup label:has(select){display:grid;grid-template-columns:37% minmax(0,1fr);align-items:center;margin-top:.7em}
  .desktopHome #testMenu.many~#testSetup select{margin-top:0;font-size:.94em}
  .desktopHome #testMenu.many~#testSetup #testName{font-size:clamp(22px,2.2vw,30px)}
@@ -95,3 +132,11 @@ body.studio header:has(.siteReturn) .tools{flex-shrink:0}
 @media(max-width:940px){body.studio header:has(.siteReturn) #systemMeters :is(.m-volts,.m-watts){display:none}}
 @media(max-width:850px){body.studio header:has(.siteReturn) #systemMeters .m-mhz{display:none}body.studio header:has(.siteReturn) .brand{display:none}}
 #dialog.report #dialogActions{flex-wrap:wrap}
+
+.cpuDetails{margin:.65em 0;max-width:100%;min-width:0}
+.cpuDetails summary{cursor:pointer;font-weight:650}
+.coreTable{max-width:100%;max-height:17em;overflow:auto;scrollbar-width:thin;margin:.8em 0}
+.coreTable table{border-collapse:collapse;min-width:100%;font-size:.92em;font-variant-numeric:tabular-nums}
+.coreTable th,.coreTable td{text-align:right;padding:.45em .62em;white-space:nowrap;border-bottom:1px solid var(--line)}
+.coreTable :is(th,td):last-child{text-align:left}
+.coreTable tr:has(td):hover{background:#509cff16}

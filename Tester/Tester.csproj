@@ -9,7 +9,7 @@
     <SelfContained>true</SelfContained>
     <AssemblyName>ByteBridge</AssemblyName>
     <AssemblyTitle>ByteBridge Hardware Tester</AssemblyTitle>
-    <Version>1.6.48</Version>
+    <Version>1.6.49</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -28,6 +28,7 @@
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="System.Management" Version="10.0.16" />
     <Content Include="../docs/Manual.html" Link="Manual.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../BootRam/dist/ByteBridge-RAM-x64.zip" Link="ByteBridge-RAM-x64.zip" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="ui/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="RemoveUnusedWpfControl" BeforeTargets="ResolveAssemblyReferences">

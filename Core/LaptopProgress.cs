@@ -4,18 +4,21 @@ namespace ByteBridge;
 
 public sealed record CoolingSample(double PeakCpu,double PeakGpu,int? CpuStop=null,int? GpuStop=null);
 public sealed record BookPoint(Plan[] Plans,string Gpu,string? Ticket,bool History,string Identity,long Started,
-    Dictionary<string,string> Disks,JsonElement[] Stages,Dictionary<string,string> Manual,CoolingSample? Cooling=null);
+    Dictionary<string,string> Disks,JsonElement[] Stages,Dictionary<string,string> Manual,CoolingSample? Cooling=null,
+    Dictionary<string,int>? InspectionTests=null,BoardPorts? Ports=null);
 
 // Only an encrypted local checkpoint can supply earlier steps.
 public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,string identity,long started) {
     public CoolingSample? Cooling {get;set;}
+    public Dictionary<string,int>? InspectionTests {get;set;}
+    public BoardPorts? Ports {get;set;}
     public PagesJob? Target {get;}=target;
     public long Started {get;}=started;
     public readonly Dictionary<string,string> Disks=new();
     readonly List<object> stages=[];
     public IReadOnlyList<object> Stages=>stages;
     public BookPoint Capture(Dictionary<string,string> manual)=>new(plans,gpu,Target?.Id,Target?.History==true,
-        identity,Started,Disks,stages.Select(s=>JsonSerializer.SerializeToElement(s,Wire.Opt)).ToArray(),manual,Cooling);
+        identity,Started,Disks,stages.Select(s=>JsonSerializer.SerializeToElement(s,Wire.Opt)).ToArray(),manual,Cooling,InspectionTests,Ports);
     public static LaptopProgress? Open(BookPoint b,PagesJob? launch,long now){
         if(now<b.Started||now-b.Started>=86400000||b.Plans.Length is not (5 or 6)||b.Stages.Length>b.Plans.Length||
            (b.History?launch!=null||b.Ticket==null:b.Ticket!=launch?.Id)||launch?.Buyer==true)return null;
@@ -24,6 +27,10 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
         if(!b.Plans[^1].Valid()||!b.Plans.SequenceEqual(Laptop.Plans(b.Plans[0].Level,disk,b.Plans[^1].GpuMode,width)))return null;
         var cycle=new LaptopProgress(b.Plans,b.Gpu,b.History?PagesJob.ForNotebookHistory(b.Ticket):launch,b.Identity,b.Started);
         cycle.Cooling=b.Cooling;
+        try {
+            cycle.InspectionTests=NotebookChecks.Inspection(JsonSerializer.SerializeToElement(new{b.InspectionTests},Wire.Opt));
+            if(b.Ports!=null)cycle.Ports=BoardPorts.Read(JsonSerializer.SerializeToElement(b.Ports,Wire.Opt));
+        }catch(Stop){return null;}
         foreach(var (k,v) in b.Disks)cycle.Disks[k]=v;
         foreach(var s in b.Stages){
             var p=b.Plans[cycle.Next];

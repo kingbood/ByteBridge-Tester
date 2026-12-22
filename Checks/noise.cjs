@@ -24,7 +24,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   for(const nb of [false,true]){
    await p.goto(url)
    await p.waitForFunction(()=>window.calls[0]==='ready')
-   await msg({type:'init',options:{gpu:[1200,1800],cpu:[900]},levels:{gpu:[1200,2700,5400],cpu:[900,2700,5400],ram:[1800,5400,14400],ssd:[300,1200,86400],hdd:[900,3600,86400],mb:[300,1800,3600]},lowMemory:true})
+   await msg({type:'init',notebookDetected:true,options:{gpu:[1200,1800],cpu:[900]},levels:{gpu:[1200,2700,5400],cpu:[900,2700,5400],ram:[1800,5400,14400],ssd:[300,1200,86400],hdd:[900,3600,86400],mb:[300,1800,3600]},lowMemory:true})
    if(nb){
     await p.click('#notebook')
     const info={maker:'ASUS',model:'X550CC',batteries:[],online:true,disk:'ssd'}

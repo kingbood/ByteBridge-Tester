@@ -159,7 +159,7 @@ public unsafe sealed partial class OpenCl : IDisposable {
     public string? MemoryFailure {get;private set;}
     public static int PageLimit(long bytes,bool shared,bool localVram=false) =>
         (int)Math.Clamp((shared?bytes/2:bytes/5*4)/Size,0,(shared?256:localVram?GpuMemoryBudget.LocalMaxMiB:GpuMemoryBudget.MaxMiB)/GpuMemoryBudget.SegmentMiB);
-    public OpenCl(Card card,int maxMiB=256,Action? checkMemory=null,Action<int>? probe=null,bool localVram=false,Func<bool>? endGrowth=null) {
+    public OpenCl(Card card,int maxMiB=256,Action? checkMemory=null,Action<int>? probe=null,bool localVram=false,Func<bool>? endGrowth=null,Func<int>? finalPage=null) {
         nint id=card.Id;
         int code;
         try {
@@ -195,6 +195,8 @@ public unsafe sealed partial class OpenCl : IDisposable {
             for(int p=0;p<count;p++) {
                 checkMemory?.Invoke();
                 int size=exact?Math.Min(GpuMemoryBudget.SegmentMiB,budget-MiB):GpuMemoryBudget.SegmentMiB;
+                bool last=exact&&finalPage?.Invoke() is >0;
+                if(last)size=Math.Min(size,finalPage!());
                 nint buffer=clCreateBuffer(ctx,1,(nuint)size*1048576,null,&code);
                 Check(code); pages.Add(buffer);MiB+=size;
                 if(probe!=null) {
@@ -206,7 +208,7 @@ public unsafe sealed partial class OpenCl : IDisposable {
                     Run(mem,(nuint)PageWords(p));
                     Check(clFinish(queue));
                     probe(MiB);
-                    if(exact&&endGrowth!())break;
+                    if(exact&&(last||endGrowth!()))break;
                 }
             }
             checkMemory?.Invoke();

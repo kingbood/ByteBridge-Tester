@@ -35,6 +35,13 @@ public sealed class DiskReadProfile {
     readonly long[] latency=new long[28002];
     readonly long sampleSpan;
     readonly int runLength;
+    // Each bin covers one sixteenth of the logical address range. Record
+    // service times and counts, never sector contents or user data.
+    const int Zones=16;
+    readonly long[] zoneOps=new long[Zones];
+    readonly double[] zonePeak=new double[Zones];
+    bool completeMap=true;
+    long delayed,verySlow;
 
     public DiskReadProfile(long bytes,int sector,bool ssd,bool extended,bool timedSample=false,bool random4K=false) {
         if(random4K&&(timedSample||extended))throw new ArgumentException("Для 4 КиБ нужен отдельный режим.");
@@ -87,18 +94,40 @@ public sealed class DiskReadProfile {
         lastSampleBytes=Bytes;
         return activeMs>0&&bytes>0?Math.Round(bytes*1000d/BlockBytes/activeMs,2):null;
     }
-    public record Cursor(long Size,long Completed,long Bytes,double Io,double Peak,long Slow,long PeakOffset,long[] Latency);
-    public Cursor Save()=>new(Size,Completed,Bytes,ioMs,peakMs,slow,peakOffset,(long[])latency.Clone());
+    public record Cursor(long Size,long Completed,long Bytes,double Io,double Peak,long Slow,long PeakOffset,long[] Latency){
+        public long[]? ZoneOps {get;init;}
+        public double[]? ZonePeak {get;init;}
+        public long Delayed {get;init;}
+        public long VerySlow {get;init;}
+    }
+    public Cursor Save()=>new(Size,Completed,Bytes,ioMs,peakMs,slow,peakOffset,(long[])latency.Clone()){
+        ZoneOps=completeMap?(long[])zoneOps.Clone():null,ZonePeak=completeMap?(double[])zonePeak.Clone():null,Delayed=delayed,VerySlow=verySlow
+    };
     public void Restore(Cursor c){
         if(Random4K||c.Size!=Size||c.Completed<1||c.Latency.Length!=latency.Length||c.Latency.Sum()!=c.Completed||
            c.Bytes!=checked(c.Completed*BlockBytes)||!TimedSample&&c.Completed>=Blocks||c.Io<=0)
             throw new Stop("Размер открытого физического диска не подтверждён. Чтение отменено.");
+        completeMap=c.ZoneOps!=null||c.ZonePeak!=null;
+        if(completeMap){
+            if(c.ZoneOps is not {Length:Zones}||c.ZonePeak is not {Length:Zones}||
+                c.ZoneOps.Any(n=>n<0||n>c.Completed)||c.ZoneOps.Sum()!=c.Completed||
+                c.ZonePeak.Any(n=>!double.IsFinite(n)||n<0||n>c.Peak)||c.ZonePeak.Max()!=c.Peak||
+                c.Delayed<c.Slow||c.Delayed>c.Completed||c.VerySlow<0||c.VerySlow>c.Slow)
+                throw new Stop("Карта чтения не соответствует сохранённой проверке.");
+            c.ZoneOps.CopyTo(zoneOps,0);c.ZonePeak.CopyTo(zonePeak,0);
+            delayed=c.Delayed;verySlow=c.VerySlow;
+        }
         Completed=c.Completed;Bytes=lastSampleBytes=c.Bytes;ioMs=lastSampleMs=c.Io;
         slow=c.Slow;peakOffset=c.PeakOffset;peakMs=c.Peak;c.Latency.CopyTo(latency,0);
     }
     public void Advance(double ms) {
         if(ms<0||!double.IsFinite(ms)) throw new ArgumentOutOfRangeException(nameof(ms));
         var (offset,count)=Next();
+        int zone=(int)((UInt128)(ulong)offset*Zones/(ulong)Size);
+        zoneOps[zone]++;
+        zonePeak[zone]=Math.Max(zonePeak[zone],ms);
+        if(ms>=50)delayed++;
+        if(ms>=1000)verySlow++;
         if(Completed==0||ms>peakMs) {peakMs=ms;peakOffset=offset;}
         int bin=ms switch {
             <=100 => (int)Math.Round(ms*100),
@@ -112,8 +141,8 @@ public sealed class DiskReadProfile {
         ioMs+=ms;
         if(ms>=SlowMs) slow++;
     }
-    double Percentile(int pct) {
-        long remaining=(Completed*pct+99)/100; // nearest rank, no interpolation
+    double Percentile(int pct,int denominator=100) {
+        long remaining=(Completed*pct+denominator-1)/denominator; // nearest rank, no interpolation
         for(int i=0;i<latency.Length;i++){
             remaining-=latency[i];
             if(remaining>0)continue;
@@ -129,6 +158,18 @@ public sealed class DiskReadProfile {
     }
     public void Progress(Dictionary<string,double> results) {
         results["readCoveragePct"]=Coverage;
+        results["readUniqueMiB"]=UniqueBytes/(double)BlockBytes;
+        if(Completed>0)results["readOps"]=Completed;
+        if(completeMap){
+            results["readAreas"]=zoneOps.Count(n=>n>0);
+            results["readOver50Ms"]=delayed;
+            results["readOver1000Ms"]=verySlow;
+            for(int z=0;z<Zones;z++){
+                if(zoneOps[z]==0)continue;
+                results["area"+z+"Ops"]=zoneOps[z];
+                results["area"+z+"MaxMs"]=Math.Round(zonePeak[z],2);
+            }
+        }
         results[Extended?"extendedMiB":"sampleMiB"]=Bytes/(double)BlockBytes;
     }
     public void Publish(Dictionary<string,double> results,bool failed=false) {
@@ -142,7 +183,11 @@ public sealed class DiskReadProfile {
         results["readWorstOffset"]=peakOffset;
         // Per-operation service rate at QD=1. Excludes deliberate idle time
         // and SMART polling. This is not the random 4 KiB IOPS of a vendor test.
-        if(ioMs>0) results["readIOPS"]=Math.Round(Completed*1000d/ioMs,2);
+        if(ioMs>0){
+            results["readIOPS"]=Math.Round(Completed*1000d/ioMs,2);
+            results["readIoSec"]=Math.Round(ioMs/1000,6);
+        }
+        if(Completed>=1000)results["readP999Ms"]=Percentile(999,1000);
         if(Completed>=100) {
             results["readP50Ms"]=Percentile(50);
             results["readP95Ms"]=Percentile(95);
@@ -151,6 +196,20 @@ public sealed class DiskReadProfile {
         results["readMaxMs"]=Math.Round(peakMs,2);
         results["slowReads"]=slow;
         if(Rate is double speed) results[Extended?"extendedReadMiBs":"sampleReadMiBs"]=speed;
+    }
+    // Separate QD1 workload. It earns neither MiB coverage nor primary passes.
+    public void Publish4K(Dictionary<string,double> result,double seconds,bool failed){
+        if(!Random4K)throw new InvalidOperationException();
+        result["disk4kOps"]=Completed;
+        result["disk4kErrors"]=failed?1:0;
+        result["disk4kSec"]=Math.Round(seconds,6);
+        if(Completed<1||ioMs<=0)return;
+        result["disk4kIOPS"]=Math.Round(Completed*1000d/ioMs,2);
+        result["disk4kMiBs"]=Math.Round(Completed*1000d/ioMs/256,2);
+        result["disk4kMaxMs"]=Math.Round(peakMs,2);
+        if(Completed<100)return;
+        result["disk4kP50Ms"]=Percentile(50);result["disk4kP95Ms"]=Percentile(95);
+        result["disk4kP99Ms"]=Percentile(99);
     }
 }
 
@@ -192,22 +251,11 @@ public static class DiskHealth {
 // does not prove a fault. A new incident while testing needs investigation.
 public static class SmartHistory {
     public static void Observe(Dictionary<string,double> values,ulong? crc,ulong? warmMinutes,ulong? criticalMinutes) {
-        Track("sataCrcRaw",crc,"Обнаружены новые ошибки передачи SATA. Проверьте подключение накопителя.");
-        Track("nvmeCriticalMinutes",criticalMinutes,"Увеличилось время критического нагрева NVMe. Проверьте охлаждение.");
-        Track("nvmeWarningMinutes",warmMinutes,"Увеличилось время нагрева NVMe выше порога предупреждения. Проверьте охлаждение.");
-
-        void Track(string key,ulong? current,string reason) {
-            bool had=values.TryGetValue(key,out double previous);
-            if(!current.HasValue){
-                if(!had)return;
-                values.Remove(key);
-                throw new Stop("Пропал счётчик SMART. Нагрузка остановлена.");
-            }
-            values[key]=current.Value;
-            if(had&&current.Value<previous)
-                throw new Stop("Счётчик SMART сброшен. Проверьте выбранное устройство.");
-            if(had&&current.Value>previous)
-                throw new Stop("SMART · "+reason+" Нагрузка остановлена.",protection:true);
-        }
+        var sample=new Dictionary<string,double>();
+        if(crc.HasValue)sample["sataCrcRaw"]=crc.Value;
+        if(criticalMinutes.HasValue)sample["nvmeCriticalMinutes"]=criticalMinutes.Value;
+        if(warmMinutes.HasValue)sample["nvmeWarningMinutes"]=warmMinutes.Value;
+        var issue=SmartTrend.Compare(values,sample,["sataCrcRaw","nvmeCriticalMinutes","nvmeWarningMinutes"]);
+        if(issue!=null)throw issue;
     }
 }

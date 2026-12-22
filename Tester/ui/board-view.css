@@ -1,0 +1,11 @@
+.boardInvite,.boardResult{margin:1em 0;line-height:1.55}
+.boardInvite{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.boardInvite button{max-width:100%;text-align:left}
+.boardInvite small,.boardResult small{display:block;color:var(--muted);margin-top:.45em;font-size:.92em}
+.boardResult strong{display:block;margin:.9em 0 .45em}
+.boardResult [data-state="5"] dd,.boardNotices{color:var(--orange,#db893f)}
+.boardResult [data-state="4"] dd{color:var(--blue)}
+.boardResult dd{white-space:normal;overflow-wrap:anywhere}
+#nbPorts{margin:0 0 .6em;display:block}
+#nbPortSummary{display:block;margin-bottom:.75em}
+#nbPorts[hidden],#nbPortSummary[hidden]{display:none}

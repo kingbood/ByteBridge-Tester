@@ -68,7 +68,7 @@ static class Program {
         }else ApplicationConfiguration.Initialize();
         // This local shortcut opens a tab only. It never accepts a job, starts
         // a test or transfers parameters from a listing to an elevated process.
-        if(args is ["--local-storage", "ssd" or "hdd"]&&SensorAccess.Elevated()){
+        if((args is ["--local-storage", "ssd" or "hdd"] or ["--local-ram","ram"])&&SensorAccess.Elevated()){
             Application.Run(new MainForm(new Launch(null,null),args[1]));
             return;
         }
@@ -95,7 +95,7 @@ sealed partial class Bridge : IDisposable {
         client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){BaseAddress=url,Timeout=TimeSpan.FromSeconds(15),MaxResponseContentBufferSize=65536};
     }
     public async Task<Assignment> Claim(string ticket) {
-        using var resp=await client.PostAsJsonAsync("v1/claim",new{ticket,windows=Environment.OSVersion.Version.ToString(),build=Assembly.GetExecutingAssembly().GetName().Version!.ToString(3),publicKey=Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())});
+        using var resp=await client.PostAsJsonAsync("v1/claim",new{ticket,deviceProof=1,windows=Environment.OSVersion.Version.ToString(),build=Assembly.GetExecutingAssembly().GetName().Version!.ToString(3),publicKey=Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())});
         if(resp.StatusCode!=System.Net.HttpStatusCode.OK) throw new Stop("Билет не принят или истёк. Запросите проверку повторно.");
         var a=await resp.Content.ReadFromJsonAsync<Assignment>();
         if(a==null||a.Kind==null||!Plan.Levels.TryGetValue(a.Kind,out var levels)||
@@ -112,7 +112,7 @@ sealed partial class Bridge : IDisposable {
         try {
             string nonce=previous==null?a.Challenge:await previous;
             if(nonce.Length!=64)return "";
-            var bytes=JsonSerializer.SerializeToUtf8Bytes(new{a.Job,seq=index,nonce,samples,binding},Wire.Opt);
+            var bytes=JsonSerializer.SerializeToUtf8Bytes(new{a.Job,seq=index,nonce,samples,binding,unitBinding},Wire.Opt);
             var signature=key.SignData(bytes,HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
             using var response=await client.PostAsJsonAsync("v1/checkpoint",new {payload=Convert.ToBase64String(bytes),signature=Convert.ToBase64String(signature)});
             if(!response.IsSuccessStatusCode)return "";
@@ -139,6 +139,11 @@ sealed partial class Bridge : IDisposable {
     public async Task<JsonElement?> Submit(Assignment a,JsonElement report) {
         var last=pending==null?a.Challenge:await pending;
         if(Lost)throw new Stop("Сервер не подтвердил контрольный замер. Снова откройте тестер для продолжения.");
+        // Detailed processor-group identifiers and per-thread measurements
+        // stay on this machine. Only aggregate coverage is needed online.
+        if(report.TryGetProperty("cpuCores",out _))
+            report=JsonSerializer.SerializeToElement(report.EnumerateObject().Where(p=>p.Name!="cpuCores")
+                .ToDictionary(p=>p.Name,p=>p.Value),Wire.Opt);
         var data=JsonSerializer.SerializeToUtf8Bytes(new{a.Job,a.Challenge,report,last,seq},Wire.Opt);
         var signature=key.SignData(data,HashAlgorithmName.SHA256,DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         using var resp=await client.PostAsJsonAsync("v1/reports",new{payload=Convert.ToBase64String(data),signature=Convert.ToBase64String(signature)});
@@ -183,7 +188,7 @@ sealed partial class MainForm : Form {
     public MainForm(Launch param,string? storageTab=null) {
         StorageTab=storageTab;
         launch=param;
-        Text="ByteBridge Tester  "+Slots.Current;
+        Text="ByteBridge Tester 1.0";
         FormBorderStyle=FormBorderStyle.Sizable;
         using var iconData=typeof(MainForm).Assembly.GetManifestResourceStream("ByteBridge.BB.ico")!;
         Icon=new System.Drawing.Icon(iconData);
@@ -257,6 +262,12 @@ sealed partial class MainForm : Form {
             var m=doc.RootElement;
             switch(m.GetProperty("action").GetString()) {
                 case "previewRead":previewPending=false;break;
+                case "boardProbe" when initialized&&!busy&&!submitted&&!checking&&!booting:
+                    if(m.TryGetProperty("request",out var rq)&&rq.TryGetInt32(out int requestId)&&requestId>0)
+                        await BoardSnapshot(requestId);
+                    break;
+                case "graphicsInventory" when initialized&&LocalOnly&&!busy&&!checking&&!booting&&assignment==null:
+                    await GraphicsInventory();break;
                 case "flowFullscreen":ShowFlow(m.GetProperty("active").GetBoolean());break;
                 case "resumeChoice" when resumeChoice!=null:
                     resumeChoice.TrySetResult(m.GetProperty("index").GetInt32());break;
@@ -285,9 +296,9 @@ sealed partial class MainForm : Form {
                 case "openStorageAdmin" when LocalOnly&&launch.Notebook==null&&assignment==null&&initialized&&
                         !booting&&!busy&&!checking&&!submitted&&!SensorAccess.Elevated():
                     var part=m.GetProperty("kind").GetString();
-                    if(part is not ("ssd" or "hdd"))break;
+                    if(part is not ("ssd" or "hdd" or "ram"))break;
                     try{
-                        using var elevated=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--local-storage "+part){
+                        using var elevated=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,part=="ram"?"--local-ram ram":"--local-storage "+part){
                             UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory
                         });
                         Send(new{type="storageAdmin",opened=elevated!=null});
@@ -301,14 +312,14 @@ sealed partial class MainForm : Form {
                     break;
                 case "restartForSensors": await RestartForSensors(m);break;
                 case "installPawn": await InstallPawn();break;
-                case "laptopInfo" when LocalOnly&&initialized&&!busy&&!checking&&!booting:
+                case "laptopInfo" when notebookDetected&&LocalOnly&&initialized&&!busy&&!checking&&!booting:
                     if(launch.Notebook?.Buyer!=true)await PreviewLaptop();
                     break;
-                case "compareNotebook" when LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting&&launch.Notebook is {Buyer:true} bound:
+                case "compareNotebook" when notebookDetected&&LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting&&launch.Notebook is {Buyer:true} bound:
                     await CompareNotebook(bound);
                     break;
-                case "surveyNotebook" when launch.Notebook?.Buyer!=true&&LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
-                    await SurveyNotebook(Laptop.ReadChecks(m.GetProperty("manual")),m.TryGetProperty("missing",out var absent)&&absent.ValueKind==JsonValueKind.True);
+                case "surveyNotebook" when notebookDetected&&launch.Notebook?.Buyer!=true&&LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
+                    await SurveyNotebook(Laptop.ReadChecks(m.GetProperty("manual")),m.TryGetProperty("missing",out var absent)&&absent.ValueKind==JsonValueKind.True,NotebookChecks.Inspection(m));
                     break;
                 case "sendBasic" when LocalOnly&&!busy&&!submitted&&!checking&&!booting&&launch.Notebook is {Buyer:false,History:false}:
                     _=SendBasic();
@@ -318,7 +329,10 @@ sealed partial class MainForm : Form {
                         if(file.ShowDialog(this)==DialogResult.OK)await File.WriteAllTextAsync(file.FileName,surveyText,Encoding.UTF8);
                     }
                     break;
-                case "laptop" when launch.Notebook?.Buyer!=true&&LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
+                case "quickNotebook" when notebookDetected&&LocalOnly&&launch.Notebook==null&&launch.Pages==null&&assignment==null&&initialized&&!busy&&!submitted&&!checking&&!booting:
+                    await QuickNotebook(m);
+                    break;
+                case "laptop" when notebookDetected&&launch.Notebook?.Buyer!=true&&LocalOnly&&initialized&&!busy&&!submitted&&!checking&&!booting:
                     await StartLaptop(m);
                     break;
                 case "scenario" when initialized&&!busy&&!submitted&&!checking&&!booting:
@@ -331,6 +345,8 @@ sealed partial class MainForm : Form {
                 case "start" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     inspector?.Cancel();
                     var plan=m.GetProperty("plan").Deserialize<Plan>(Wire.Opt);
+                    if(plan?.LocalTask=="file"&&(!m.TryGetProperty("fileConsent",out var fileConsent)||fileConsent.ValueKind!=JsonValueKind.True))
+                        throw new Stop("Подтвердите проверку временного файла.");
                     if(plan==null||plan.Scenario||plan.LocalSensors||!MatchesOrder(plan)||!plan.Valid()||!m.GetProperty("consent").GetBoolean()||
                         plan.Flow99||
                         (plan.Isolated&&(!LocalOnly||launch.Notebook!=null||assignment!=null||
@@ -345,12 +361,20 @@ sealed partial class MainForm : Form {
                     if(plan.LocalGpu==null&&!Buyer&&plan.Kind=="gpu"&&!plan.DxProbe&&!Plan.SelectableRenderWidths.Contains(plan.RenderWidth)&&
                         Pending(plan.Kind)?.Plan!=plan)throw new Stop("Выберите Full HD, 2K или 4K для нового теста.");
                     if(LocalOnly&&plan.Kind=="mb")plan=plan with{LocalSensors=true};
+                    BoardPorts? boardReview=m.TryGetProperty("boardReview",out var review)?BoardPorts.Read(review):null;
+                    if(boardReview!=null&&(plan.Kind!="mb"||plan.LocalTask is not (null or "ports"))||
+                        plan.LocalTask=="ports"&&boardReview?.Ports.Count is not >0)
+                        throw new Stop("Укажите хотя бы один разъём или выберите автоматическую проверку платы.");
                     scenarioFile=null;scenarioReports.Clear();
                     var previousHistory=historySend;historySend=null;previousHistory?.Cancel();
                     archiveRequested=LocalOnly&&!plan.Flow99&&!Slots.Portable&&plan.Level>0&&!plan.DxProbe&&
                         m.TryGetProperty("archive",out var archive)&&archive.ValueKind==JsonValueKind.True;
                     busy=true;saved=null;returnLink=null;resultDelivered=false;
-                    try {if(await DrainInspector())await Run(plan); else Send(new{type="cancelled"});} finally {busy=false;}
+                    try {
+                        string? key=plan.LocalGpu!=null&&m.TryGetProperty("graphicsKey",out var selected)?selected.GetString():null;
+                        if(key!=null&&(key.Length!=64||!key.All(Uri.IsHexDigit)))throw new Stop("Выберите видеокарту ещё раз.");
+                        if(await DrainInspector())await Run(plan,graphicsKey:key,boardReview:boardReview); else Send(new{type="cancelled"});
+                    } finally {busy=false;}
                     break;
                 case "choose" when worker!=null&&waiting:
                     waiting=false;
@@ -365,7 +389,12 @@ sealed partial class MainForm : Form {
                     break;
                 case "market" when initialized&&!busy&&!checking&&!booting:
                     OpenMarket(m);break;
+                case "importBootRam" when initialized&&LocalOnly&&!busy&&!checking&&!booting&&assignment==null:
+                    await ImportBootRam(m.TryGetProperty("scan",out var scanUsb)&&scanUsb.ValueKind==JsonValueKind.True);
+                    break;
                 case "savePassport" when !busy&&saved.HasValue:
+                case "saveNotebookImage" when initialized&&LocalOnly&&!busy&&(laptopFile.HasValue||surveyText!=null):
+                case "saveBootPassport" when initialized&&LocalOnly&&!busy&&assignment==null:
                     var png=m.GetProperty("image").GetString();
                     if(png==null||png.Length>4000000)throw new Stop("Изображение паспорта слишком большое.");
                     var bytes=Convert.FromBase64String(png);
@@ -473,7 +502,7 @@ sealed partial class MainForm : Form {
         if(current==null) return;
         try{if(!current.HasExited)current.Kill(true);}catch{}
     }
-    async Task Run(Plan plan,bool laptop=false,bool resumeStage=false) {
+    async Task Run(Plan plan,bool laptop=false,bool resumeStage=false,string? graphicsKey=null,BoardPorts? boardReview=null) {
         var psi=new ProcessStartInfo(Environment.ProcessPath!,"--worker") {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
             StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8
@@ -487,11 +516,12 @@ sealed partial class MainForm : Form {
         try {
             if(!p.Start()) throw new Stop("Не удалось открыть процесс диагностики.");
             worker=p;job.Assign(p);activeMeterKind=plan.Kind;
-            string? pin=laptop?plan.Kind switch{
+            string? pin=laptop&&!plan.Isolated?plan.Kind switch{
                 "gpu"=>notebookGpuKey,"ssd" or "hdd"=>progressNotebook!.Disks[plan.Kind],_=>null
             }:null;
+            if(plan.LocalGpu!=null&&LocalOnly)pin=graphicsKey;
             string command=pin==null?Wire.Json(plan):$"pinned:{pin}:{Wire.Json(plan)}";
-            bool automatic=plan.Kind=="gpu"&&!Buyer&&!laptop&&!plan.Scenario&&!plan.DxProbe&&!plan.Combined;
+            bool automatic=plan.Kind=="gpu"&&!Buyer&&(!laptop||plan.LocalGpu!=null)&&!plan.Scenario&&!plan.DxProbe&&!plan.Combined;
             if(!plan.Isolated&&ServerProgress&&!plan.Write&&!plan.Scenario&&!plan.DxProbe&&plan.Seconds>0){
                 string key=Scope(plan.Kind);
                 var prior=Pending(plan.Kind);
@@ -504,7 +534,7 @@ sealed partial class MainForm : Form {
                 else if(automatic)command="automatic:"+command;
                 if(!bridge.Save(assignment!))throw new Stop("Не удалось сохранить привязку к серверу. Проверьте свободное место.");
                 command=$"online:{key}:{(resume?"yes":"no")}:{command}";
-            }else if(OfflineProgress&&laptop){
+            }else if(OfflineProgress&&laptop&&!plan.Isolated){
                 command=$"cycle:{progressNotebook!.StageKey}:{(resumeStage?"yes":"no")}:{command}";
             }else if(!plan.Isolated&&OfflineProgress&&!plan.Flow99&&!plan.Scenario&&!plan.DxProbe&&!plan.Write&&plan.Seconds>0){
                 string key=Scope(plan.Kind);
@@ -530,6 +560,7 @@ sealed partial class MainForm : Form {
             }
             else if(automatic)command="automatic:"+command;
             flowAvailable=plan.Kind=="gpu"&&!plan.Combined&&!plan.DxProbe;
+            if(boardReview!=null&&plan.Kind=="mb")command="ports:"+boardReview.Encode()+":"+command;
             p.StandardInput.WriteLine(command);
             while(true) {
                 string? line;
@@ -540,7 +571,7 @@ sealed partial class MainForm : Form {
                 using var packet=JsonDocument.Parse(line);
                 var message=packet.RootElement;
                 var type=message.GetProperty("type").GetString();
-                if(type=="heartbeat"&&(plan.Level>0||plan.LocalTask=="observe")&&(plan.Kind is "mb" or "ssd" or "hdd")){
+                if(type=="heartbeat"&&(plan.Kind=="mb"||(plan.Level>0||plan.LocalTask=="surface")&&(plan.Kind is "ssd" or "hdd"))){
                     if(start.Elapsed.TotalSeconds>GpuTiming.Maximum(plan)+300)throw new Stop("Превышено время проверки.");
                     if(message.TryGetProperty("sec",out var elapsedSec)){
                         if(laptop)Send(new{type="laptopTick",sec=elapsedSec});
@@ -552,7 +583,8 @@ sealed partial class MainForm : Form {
                 if(type=="serverAttach"){
                     if(!ServerProgress||assignment==null||worker!=p)throw new Stop("Параметры задания не совпали.");
                     var prior=Pending(plan.Kind);
-                    await bridge.Attach(assignment,message.GetProperty("binding").GetString()!,prior);
+                    await bridge.Attach(assignment,message.GetProperty("binding").GetString()!,prior,
+                        message.TryGetProperty("deviceStamp",out var stamp)?stamp.GetString():null);
                     if(worker!=p)return;
                     p.StandardInput.WriteLine("ready");
                     continue;
@@ -603,7 +635,7 @@ sealed partial class MainForm : Form {
                     if(type=="pick")Send(new{type="laptopPick",names=message.GetProperty("names")});
                     if(type=="sample")Send(new{type="laptopSample",sample=message.GetProperty("sample"),
                         sceneFps=message.TryGetProperty("counters",out var counters)&&counters.TryGetProperty("sceneFps",out var fps)?fps:(JsonElement?)null,
-                        counters=plan.Kind=="gpu"&&counters.ValueKind==JsonValueKind.Object?counters:(JsonElement?)null,
+                        counters=plan.Kind is "gpu" or "ram"&&counters.ValueKind==JsonValueKind.Object?counters:(JsonElement?)null,
                         dxWarmupSec=counters.ValueKind==JsonValueKind.Object&&counters.TryGetProperty("dxWarmupSec",out var warmup)?warmup:(JsonElement?)null});
                 }else Send(message);
                 if(type=="problem") return;

@@ -47,10 +47,14 @@ window.componentPanel=()=>{
   if(snapshot.singleLabel&&s.phase==='vram')phases.vram='Сверка видеопамяти'
   const status=el('partState')
   const notice=gpu&&end&&result?gpuNotices.result(result):null
+  const ram=k==='ram'&&v.ramEngine===2
+  const ramIncomplete=ram&&end&&RamView.incomplete(v)
   const localDone=snapshot.singleLabel&&result?.state==='diagnostic'
+  const finished=!ramIncomplete&&!CpuView.incomplete(result)&&(localDone||result?.state==='completed')
+  const liveStage=ram?RamView.stages[v.ramStage]:null
   const failed=notice?notice.protection||notice.hardware&&!notice.review:end&&result?.state==='fault'
-  status.dataset.tone=failed?'error':notice?.label?'warn':end?(localDone||result?.state==='completed'?'ok':'warn'):idle?'idle':'live'
-  put(status,idle?'Ожидание запуска':end?(notice?.label|| (failed?'Обнаружена ошибка':localDone||result?.state==='completed'?'Проверка завершена':'Проверка неполная')):phases[s.phase]||'Определение устройства')
+  status.dataset.tone=failed?'error':notice?.label?'warn':end?(finished?'ok':'warn'):idle?'idle':'live'
+  put(status,idle?'Ожидание запуска':end?(notice?.label|| (failed?'Обнаружена ошибка':finished?'Проверка завершена':'Проверка неполная')):liveStage||phases[s.phase]||'Определение устройства')
   const basic=[],more=[]
   const row=(name,value,primary=false,extended=false)=>{
    if(value!=null&&value!=='')(extended?more:basic).push([name,String(value),primary])
@@ -71,6 +75,7 @@ window.componentPanel=()=>{
     row('Запись',k==='ssd'&&!level&&!sequential()?'По согласию':'Отключена')
    }else if(k==='ram'){
     row('Шаблонов','12')
+    row('Цель','До 80% свободной ОЗУ')
     row('Проверка','Запись и чтение')
    }else if(k==='cpu'){
     row('Вычисления','Целые и дробные')
@@ -83,8 +88,20 @@ window.componentPanel=()=>{
    row('Показатели',signals[k],false,true)
   }else{
    if(k==='cpu'||gpu)stat('Загрузка '+(gpu?'GPU':'CPU'),s.load,'%',true)
+   if(ram&&!end){
+    const verified=v.ramStage===3?v.ramControllerMiB:v.ramStage===5?v.ramRetentionMiB:null
+    if(finite(verified)&&v.bufferMiB>0)
+     row('Сверка',format.format(verified)+' / '+format.format(v.bufferMiB)+' МиБ')
+    if(v.ramStage===4&&finite(v.ramHoldSec)&&v.ramHoldTargetSec>0)
+     row('Пауза',format.format(v.ramHoldSec)+' / '+format.format(v.ramHoldTargetSec)+' с',true)
+    if(v.ramStage!==0&&finite(v.ramEtaSec)&&v.ramEtaSec>0&&RamView.incomplete(v)){
+     if(!snapshot.byVolume||v.ramEtaSec>seconds-elapsed)
+      row('До конца цикла','≈ '+time(Math.ceil(v.ramEtaSec)))
+     if(v.ramEtaSec>seconds-elapsed)row('Прогноз','Может не хватить времени')
+    }
+   }
    if(k==='ram')stat('Температура ОЗУ',s.memoryC,' °C',true)
-   if(disk||k==='ram')stat(k==='ram'?'Обход буфера':'Скорость',s.rate,' МиБ/с',true)
+   if(disk||k==='ram'&&v.ramStage!==4)stat(k==='ram'?'Обход буфера':'Скорость',s.rate,' МиБ/с',true)
    stat(k==='ram'?'Температура CPU':'Температура',s.temp,' °C',true)
    const memoryTest=gpu&&snapshot.singleLabel&&v.vramBufferMiB>0
    if(memoryTest){
@@ -105,28 +122,86 @@ window.componentPanel=()=>{
     stat('Вентилятор',s.rpm,' об/мин')
    }
    if(k==='cpu'){
-    stat('Активная работа',v.activeSec,' с')
-    stat('Сверок буфера',v.cpuBufferSweeps)
-    stat('Сверено, МиБ',v.cpuBufferCheckedMiB)
-    stat('Блок на поток',v.cacheKiBPerWorker,' КиБ')
-    if(v.cpuFocusedErrors!=null){
-      stat('Потоки теста',v.workers)
-      stat('Целые числа',v.cpuIntegerChecks)
-      stat('Результаты FP32',v.cpuFloatChecks)
-      stat('Результаты FP64',v.cpuFp64Checks)
+    const mode=snapshot.partTest||result?.plan?.cpuWork
+    const bench=mode==='benchmark',full=!snapshot.singleLabel||mode==='cpu'
+    if(bench||s.phase==='bench')stat('SHA-256',v.sha256MiBs,' МиБ/с',true)
+    if(!bench){
+     if(mode==='cores'||full&&(v.cpuLogicalTotal>0||v.cpuCoreAvailable===0)){
+      if(v.cpuCoreAvailable===0)row('По ядрам','Недоступно')
+      else{
+       row('Логические ЦП',CpuView.logical(v))
+       row('Физические ядра',CpuView.physical(v))
+      }
+      stat('Пропущено',v.cpuLogicalSkipped,'',false,true)
+      stat('Ошибки по ядрам',v.cpuCoreErrors,'',false,true)
+     }
+     if(mode==='cache'){
+      if(v.cpuCacheLevel>0)row('Режим кэша','L'+v.cpuCacheLevel)
+      stat('Блок на поток',v.cacheKiBPerWorker,' КиБ')
+      if(v.cpuCacheLimited===1)row('Размер блока','Ограничен')
+     }else if(full)row('Режимы кэша',CpuView.levels(v),false,true)
+     if(mode==='cache'||mode==='memory'){
+      stat('Сверок буфера',v.cpuBufferSweeps)
+      stat('Сверено, МиБ',v.cpuBufferCheckedMiB)
+     }
+     if(mode==='memory'||full){
+      stat('Буфер CPU и ОЗУ',v.cpuMixedMiB,' МиБ',false,full)
+      stat('Сверки CPU и ОЗУ',v.cpuMixedChecks,'',false,full)
+     }
+     if(mode==='variable'||full){
+      stat('Блоки · низкая',v.cpuLowBatches,'',false,full)
+      stat('Блоки · высокая',v.cpuHighBatches,'',false,full)
+     }
+     if(mode==='vector'||mode==='maximum'||mode==='variable'||full){
+      for(const [name,n] of [['FPU',v.cpuFpuChecks],['SSE2',v.cpuSse2Checks],['AVX',v.cpuAvxChecks],['AVX2',v.cpuAvx2Checks],['AVX-512',v.cpuAvx512Checks]])
+       if(n>0)stat('Сверки '+name,n,'',false,mode!=='vector')
+     }
+     stat('Активная работа',v.activeSec,' с')
+     stat('Сверки FP32',v.cpuFloatChecks,'',false,mode!=='fpu')
+     stat('Сверки FP64',v.cpuFp64Checks,'',false,mode!=='fpu')
+     stat('Целые числа',v.cpuIntegerChecks,'',false,mode!=='integer')
+     if(s.phase!=='bench')stat('SHA-256',v.sha256MiBs,' МиБ/с',false,true)
     }
-    row('Ядра',facts['Ядра']);row('Потоки',facts['Потоки'])
-    stat('SHA-256',v.sha256MiBs,' МиБ/с')
-    stat('Потоки теста',v.workers,'',false,true)
-    stat('Сверки FP32',v.cpuFloatChecks,'',false,true)
-    stat('Сверки FP64',v.cpuFp64Checks,'',false,true)
-    stat('Целочисленные сверки',v.cpuIntegerChecks,'',false,true)
+    if(v.cpuPeakWorkers>0)stat('Потоки · пик',v.cpuPeakWorkers)
+    else stat('Потоки теста',v.workers)
+    row('Ядра',facts['Ядра'],false,true);row('Потоки',facts['Потоки'],false,true)
    }else if(k==='ram'){
-    row('Модулей',facts['Модулей'])
-    stat('Объём',Number.parseFloat(facts['ОЗУ, МиБ']),' МиБ')
-    stat('Буфер',v.bufferMiB,' МиБ')
+    const proof=v.ramProof===1,done=v.ramCheckedMiB>0
+    if(proof){
+     if(done){
+      stat('Сверено',v.ramCheckedMiB,' МиБ')
+      if(finite(v.ramCoveragePct))row('От свободной ОЗУ',display(v.ramCoveragePct)+'%')
+     }else if(v.ramStage!==0){
+      const writing=s.phase==='fill'
+      stat(writing?'Первая запись':'Первая сверка',writing?v.ramFilledMiB:v.ramFirstReadMiB,' МиБ')
+     }
+     if(v.ramPatterns>0)row('Шаблоны',format.format(v.ramCompletedPatterns||0)+' из '+v.ramPatterns)
+     if(ram){
+      if(v.ramWorkers>0)stat('Потоки · пик',v.ramWorkers)
+      if(RamView.controller(v))stat('Смешанный доступ',v.ramControllerMiB,' МиБ')
+      if(RamView.retention(v))stat('После паузы',v.ramRetentionMiB,' МиБ')
+      if(v.ramPlannedMiB>0&&v.ramPlannedMiB!==v.ramTargetMiB)stat('План',v.ramPlannedMiB,' МиБ')
+      stat('Лимит потоков',v.ramThreadLimit,'',false,true)
+      row('Коррекция ошибок',RamView.ecc(v.ramEccMode),false,true)
+      if(RamView.hasEvents(v)){
+       stat('WHEA · исправлено',v.ramWheaCorrected,'',false,true)
+       stat('WHEA · не исправлено',v.ramWheaUncorrected,'',false,true)
+      }else if(end)row('События WHEA','Нет данных',false,true)
+     }
+     stat('Цель',v.ramTargetMiB,' МиБ')
+     if(v.ramLimit>0)row('Ограничение',ramLimits[v.ramLimit])
+     stat('Старт · свободно',v.availableRamMiB,' МиБ',false,true)
+     stat('Минимум свободно',v.ramMinMiB,' МиБ',false,true)
+     stat('Запас на старте',v.ramReserveMiB,' МиБ',false,true)
+     stat('Пик запаса',v.ramReservePeakMiB,' МиБ',false,true)
+     stat('Прежний расчёт',v.ramLegacyMiB,' МиБ',false,true)
+     if(v.ramPressure===1)row('ОЗУ по Windows','Нехватка',false,true)
+    }
+    stat('Буфер',v.bufferMiB,' МиБ',false,done)
     stat('Проходы',end?result?.passes:passes)
-    stat('Проверено',v.ramVerifiedMiB,' МиБ',false,true)
+    row('Модулей',facts['Модулей'],false,proof)
+    stat('Всего ОЗУ',Number.parseFloat(facts['ОЗУ, МиБ']),' МиБ',false,proof)
+    stat('С повторами',v.ramVerifiedMiB,' МиБ',false,true)
    }else if(disk){
     stat('Ёмкость',Number(facts['Ёмкость, байт'])/1e9,' ГБ')
     row('Интерфейс',facts['Интерфейс'])
