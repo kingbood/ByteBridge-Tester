@@ -25,7 +25,8 @@ internal sealed unsafe class GlContext:IDisposable {
     public GlContext(Card card,Report r){
         try{
             lib=NativeLibrary.Load("opengl32.dll",typeof(GlContext).Assembly,DllImportSearchPath.System32);
-            window=CreateWindowExW(0,"STATIC","ByteBridge GL",0x80000000,0,0,8,8,0,0,0,0);
+            if(card.Id==0)throw new Stop("OpenGL · нет устройства OpenCL для проверки привязки.");
+            window=CreateWindowExW(0,"STATIC","ByteBridge GL",0x80000000,card.DisplayX,card.DisplayY,8,8,0,0,0,0);
             if(window==0||(dc=GetDC(window))==0)throw new Stop("Не удалось открыть окно OpenGL.");
             byte* fmt=stackalloc byte[40];new Span<byte>(fmt,40).Clear();
             fmt[0]=40;fmt[2]=1;fmt[4]=0x24;fmt[9]=32;fmt[23]=24;
@@ -35,7 +36,8 @@ internal sealed unsafe class GlContext:IDisposable {
             var info=(delegate* unmanaged[Stdcall]<uint,nint>)Get("glGetString");
             string renderer=Marshal.PtrToStringAnsi(info(0x1F01))??"";
             r.Field("OpenGL · адаптер",renderer);
-            r.Field("OpenGL · версия",Marshal.PtrToStringAnsi(info(0x1F02)));
+            string version=Marshal.PtrToStringAnsi(info(0x1F02))??"";
+            r.Field("OpenGL · версия",version);
             // A vendor name alone cannot identify the active Optimus adapter.
             nint platform=0,device=0;
             nuint len=0;
@@ -51,7 +53,9 @@ internal sealed unsafe class GlContext:IDisposable {
                 }
             }
             if(device==0||device!=card.Id)
-                throw new Stop($"OpenGL выбрал «{renderer}». Совпадение с {card.Name} не подтверждено. Назначьте ByteBridge.exe высокую производительность в параметрах графики Windows.");
+                throw new Stop($"OpenGL выбрал «{renderer}». Совпадение с {card.Name} не подтверждено. В параметрах графики Windows выберите для ByteBridge.exe нужную видеокарту, если она доступна, и перезапустите приложение.");
+            if(!Version.TryParse(version.Split(' ')[0],out var supported)||supported<new Version(3,3))
+                throw new Stop("Драйвер не подтвердил OpenGL 3.3 для выбранной видеокарты.");
             r.Field("Привязка OpenGL","CL_CURRENT_DEVICE_FOR_GL_CONTEXT_KHR");
         }catch{Dispose();throw;}
     }

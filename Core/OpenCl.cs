@@ -4,7 +4,14 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Checks")]
 namespace ByteBridge;
 
-public record Card(nint Id, string Name, uint Vendor, long Bytes, int? Bus, string Driver, long? Luid=null, bool Shared=false);
+public record Card(nint Id, string Name, uint Vendor, long Bytes, int? Bus, string Driver, long? Luid=null, bool Shared=false){
+    public GraphicsAddress? Address {get;init;}
+    public string? Uuid {get;init;}
+    public string? PhysicalKey {get;init;}
+    public bool WindowsIntegrated {get;init;}
+    public int DisplayX {get;init;}
+    public int DisplayY {get;init;}
+}
 public unsafe sealed partial class OpenCl : IDisposable {
     const string Lib="OpenCL.dll";
     const int Words=VramEvidence.Words, Size=Words*sizeof(uint);
@@ -89,6 +96,8 @@ public unsafe sealed partial class OpenCl : IDisposable {
     [DllImport(Lib)] static extern int clGetDeviceInfo(nint id,uint key,nuint n,void* dest,nuint* size);
     [DllImport(Lib)] static extern nint clCreateContext(nint props,uint n,nint* devices,nint notify,nint user,int* code);
     [DllImport(Lib)] static extern nint clCreateCommandQueue(nint context,nint id,ulong flags,int* code);
+    [DllImport(Lib)] static extern int clGetCommandQueueInfo(nint queue,uint key,nuint n,nint* data,nuint* actual);
+    [DllImport(Lib)] static extern nint clGetExtensionFunctionAddressForPlatform(nint platform,string name);
     [DllImport(Lib)] static extern nint clCreateProgramWithSource(nint c,uint n,byte** src,nuint* lengths,int* code);
     [DllImport(Lib)] static extern int clBuildProgram(nint prog,uint n,nint* ids,string options,nint notify,nint user);
     [DllImport(Lib)] static extern nint clCreateKernel(nint p,string name,int* code);
@@ -139,10 +148,31 @@ public unsafe sealed partial class OpenCl : IDisposable {
                 if(Info(id,0x106c) is {Length:4} valid && BitConverter.ToUInt32(valid)==1 &&
                    Info(id,0x106d) is {Length:8} bytes) luid=BitConverter.ToInt64(bytes);
                 bool shared=Info(id,0x1035) is {Length:4} uma && BitConverter.ToUInt32(uma)==1;
-                list.Add(new(id,name,vendor,BitConverter.ToInt64(Info(id,0x101f)),bus,Text(id,0x102d),luid,shared));
+                var uuid=Info(id,0x106a);
+                var address=GraphicsAddress.FromOpenCl(pci,bus);
+                list.Add(new(id,name,vendor,BitConverter.ToInt64(Info(id,0x101f)),bus,Text(id,0x102d),luid,shared){
+                    Address=address,Uuid=uuid.Length==16?Wire.Id(Convert.ToHexString(uuid)):null
+                });
             }
         }
         return list;
+    }
+    // cl_khr_d3d11_sharing provides a direct mapping on legacy integrated
+    // drivers that expose neither a device LUID nor a PCI bus number.
+    public static bool SharesAdapter(Card card,nint adapter){
+        if(card.Id==0||adapter==0)return false;
+        try{
+            nint platform=0;
+            if(clGetDeviceInfo(card.Id,0x1031,(nuint)sizeof(nint),&platform,null)!=0||platform==0)return false;
+            var ptr=clGetExtensionFunctionAddressForPlatform(platform,"clGetDeviceIDsFromD3D11KHR");
+            if(ptr==0)return false;
+            nint* ids=stackalloc nint[64];
+            uint n=0;
+            var query=(delegate* unmanaged[Stdcall]<nint,uint,nint,uint,uint,nint*,uint*,int>)ptr;
+            if(query(platform,0x401a,adapter,0x401c,64,ids,&n)!=0||n>64)return false;
+            for(int i=0;i<n;i++)if(ids[i]==card.Id)return true;
+        }catch(EntryPointNotFoundException){}
+        return false;
     }
     nint ctx,queue,prog,mem,retained,compute,errors,table,integer,output;
     readonly uint[] words=new uint[Lanes];
@@ -165,6 +195,11 @@ public unsafe sealed partial class OpenCl : IDisposable {
         try {
             ctx=clCreateContext(0,1,&id,0,0,&code); Check(code);
             queue=clCreateCommandQueue(ctx,id,0,&code); Check(code);
+            nint executing=0;
+            Check(clGetCommandQueueInfo(queue,0x1091,(nuint)sizeof(nint),&executing,null));
+            GpuSelection.ConfirmQueue(id,executing);
+            if(card.Uuid!=null&&Wire.Id(Convert.ToHexString(Info(id,0x106a)))!=card.Uuid)
+                throw new Stop("OpenCL · физическое устройство изменилось после выбора.",protection:true);
             var bytes=Encoding.UTF8.GetBytes(Source+"\0");
             fixed(byte* ptr=bytes) {
                 var s=ptr;

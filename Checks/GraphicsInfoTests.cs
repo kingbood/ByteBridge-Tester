@@ -3,6 +3,7 @@ using System.Text;
 
 static class GraphicsInfoTests {
     public static void Run() {
+        GpuSelectionTests.Run();
         int count=0;
         void Require(bool good,string label) {
             if(!good)throw new InvalidOperationException("GPU inventory: "+label);

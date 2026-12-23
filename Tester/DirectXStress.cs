@@ -66,6 +66,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
                 int hr=D3D11CreateDevice(adapter,0,0,0,&level,1,7,&d,null,&c);
                 device=d; ctx=c;
                 Check(hr,"Создание устройства FL 11.0");
+                ConfirmDevice();
             } finally { Release(adapter); }
             if(telemetryOnly)return;
             Prepare();

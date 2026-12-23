@@ -8,36 +8,36 @@ namespace ByteBridge;
 internal sealed partial class Worker {
     void Gpu(bool probe,string? pin,bool preflight,bool paired,bool automatic,bool cycle) {
         if(!r.Plan.DxProbe)r.Results["dxMode"]=r.Plan.SelectedMode;
-        var cards=OpenCl.Cards().Where(v=>v.Vendor is 0x10de or 0x1002 or 0x8086).ToArray();
-        if(cards.Length==0) throw new Stop("Не найден GPU NVIDIA, AMD или Intel с OpenCL. Проверьте драйвер производителя.");
-        var card=pin!=null?GpuSelection.Pinned(cards,pin):(r.Plan.LocalGpu==null?GpuSelection.Preferred(cards):null) ?? cards[Pick(cards.Select(v=>
-            $"{v.Name} · {(GpuSelection.Integrated(v)?"встроенная графика":"GPU")} · {v.Bytes>>20} МиБ"+
-            (v.Bus.HasValue?$" · PCI {v.Bus}":"")).ToArray())];
-        if(probe)GpuSelection.Pinned(cards,GpuSelection.Key(card));
+        var choices=GpuHardware.Discover();
+        if(choices.Length==0)throw new Stop("Windows не обнаружила физический GPU. Проверьте драйвер производителя.");
+        var targetKey=GpuSelection.Requested(pin,Environment.GetEnvironmentVariable(GpuSelection.EnvironmentKey));
+        var binding=targetKey!=null?GpuSelection.Select(choices,targetKey):choices.Length==1?choices[0]:
+            choices[Pick(choices.Select(x=>$"{x.Adapter.Name} · {(x.Integrated?"встроенная графика":"GPU")} · "+
+                (x.Adapter.Bdf!=null?$"PCI {x.Adapter.Bdf}":$"LUID {x.Adapter.Luid:X16}")).ToArray())];
+        var card=binding.Resolve(r.Plan.LocalGpu,r.Plan.DxProbe);
+        var physical=choices.Select(x=>x.Adapter).ToArray();
+        var selected=binding.Adapter;
         bool nv=card.Vendor==0x10de;
         bool amd=card.Vendor==0x1002;
         r.Vendor=nv?"NVIDIA":amd?"AMD":"Intel"; r.Model=card.Name;
-        r.Field("Источник модели","OpenCL");
-        r.Field("OpenCL · драйвер",card.Driver);
+        r.Field("Источник модели",card.Id!=0?"OpenCL":"Windows DXGI");
+        if(card.Id!=0)r.Field("OpenCL · драйвер",card.Driver);
         r.Field("PCI Vendor",card.Vendor.ToString("X4"));
-        r.Field("Глобальная память OpenCL, МиБ",card.Bytes>>20);
-        var address=OpenCl.Describe(card,r);
+        if(card.Id!=0)r.Field("Глобальная память OpenCL, МиБ",card.Bytes>>20);
+        var address=card.Id!=0?OpenCl.Describe(card,r):null;
+        if(card.Address!=null&&address!=card.Address)
+            throw new Stop("Изменился адрес PCI выбранного устройства OpenCL.",protection:true);
         var win=Optional("SELECT Name,PNPDeviceID,VideoMemoryType,DriverVersion,DriverDate FROM Win32_VideoController")
-            .Where(x=>x.Get("PNPDeviceID").Contains($"VEN_{card.Vendor:X4}",StringComparison.OrdinalIgnoreCase)).ToArray();
-        bool single=cards.Count(x=>x.Vendor==card.Vendor)==1 && win.Length==1;
+            .Where(x=>GpuHardware.Matches(selected,physical,x.Get("PNPDeviceID"))).ToArray();
+        bool single=win.Length==1;
         // LHM constructs its Intel GPU sensor group only with CPU discovery
         // enabled. This does not start a CPU workload.
         var comp=new Computer{IsGpuEnabled=true,IsCpuEnabled=preflight||card.Vendor==0x8086};
         using var ml=new Nvml(r);
         try {
             comp.Open();
-            var sensors=comp.Hardware.OfType<GenericGpu>().Where(h=>h.HardwareType==(nv?HardwareType.GpuNvidia:amd?HardwareType.GpuAmd:HardwareType.GpuIntel)).ToArray();
-            GenericGpu? gpu=single&&sensors.Length==1?sensors[0]:null;
-            if(amd && card.Bus.HasValue) {
-                var bound=sensors.Where(h=>h.GetType().GetProperty("BusNumber")?.GetValue(h) is int bus&&bus==card.Bus).ToArray();
-                gpu=bound.Length==1?bound[0]:null;
-            }
-            if(nv) ml.Bind(card.Bus,address);
+            GenericGpu? gpu=GpuHardware.Sensor(comp,selected,physical);
+            GpuHardware.BindNvml(ml,selected,physical,address);
             WarmSensors(comp);
             // Display-only CPU readings run in the companion, never on a thermal polling thread.
             using var self=r.Plan.LocalGpu!=null?System.Diagnostics.Process.GetCurrentProcess():null;
@@ -91,9 +91,6 @@ internal sealed partial class Worker {
             var platform=GpuThermals.Detect(card.Name,system.Count==1?(int)system[0].Num("PCSystemType"):0,chassis,hasBattery);
             Identify();Phase("driver");
             Power();
-            if(!card.Luid.HasValue && !card.Bus.HasValue &&
-                (cards.Count(x=>x.Vendor==card.Vendor)>1||win.Length>1))
-                throw new Stop("Нельзя однозначно связать выбранный GPU с Direct3D и датчиками. Нагрузка запрещена.");
             // Wait only before the run. Never extend a measured phase or skip the
             // live RAM/commit and GPU page checks after creating the device.
             long renderMiB=r.Plan.Width>640?((long)r.Plan.Width*r.Plan.Height*32+1048575)/1048576:0;
@@ -125,9 +122,15 @@ internal sealed partial class Worker {
             }
             // Create the graphics context first, without drawing. Its LUID
             // also identifies the adapter for Windows temperature readings.
-            using var dx=new DirectXStress(r,card.Vendor,card.Bus,pci.Success?pci.Value:null,card.Luid,
+            using var dx=new DirectXStress(r,card.Vendor,selected.Bus,selected.Pci,card.Luid,
                 telemetryOnly:r.Plan.LocalGpu is "vram" or "compute" or "gl" or "dx12" or "rt" or "vulkan"){Present=Preview,
                 PreviewSize=initial.TotalMiB>4608&&initial.AvailableMiB>1536&&r.Plan.Width>640?640:320};
+            GpuSelection.Confirm(selected.Luid,dx.Luid,"DXGI");
+            if(r.Plan.LocalGpu!=null||r.Plan.Scenario){
+                r.Results["gpuDedicatedMiB"]=selected.DedicatedMiB;
+                r.Results["gpuSharedSystemMiB"]=selected.SharedMiB;
+                if(dx.FreeMiB is double roomMiB)r.Results["gpuProcessBudgetFreeMiB"]=roomMiB;
+            }
             if(!pci.Success){
                 r.Field("PCI ID",dx.PciId);
                 if(dx.PciId!=null)r.Field("Источник PCI ID","Windows DXGI");
@@ -137,7 +140,7 @@ internal sealed partial class Worker {
             r.Results["gpuShared"]=shared?1:0;
             if(shared){
                 r.Field("Источник объёма видеопамяти",card.Shared?"OpenCL · общая память":
-                    dx.DedicatedMiB==0?"Windows DXGI":"По модели OpenCL · предположительно");
+                    card.WindowsIntegrated?"Windows WDDM":dx.DedicatedMiB==0?"Windows DXGI":"По модели OpenCL · предположительно");
                 r.Field("Память GPU",card.Shared?"Общая с ОЗУ по данным OpenCL":
                     dx.DedicatedMiB==0?"Нет выделенной видеопамяти по DXGI":"Встроенный GPU · проверка в общей памяти");
             } else {

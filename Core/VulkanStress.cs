@@ -33,7 +33,7 @@ public sealed unsafe class VulkanStress:IDisposable {
         try{
             Select(vendor,luid);
             if(report!=null){
-                Prepare();
+                Prepare(vendor,luid);
                 reference=VulkanKernel.Reference();
                 readback=new uint[VulkanKernel.Checks+1];
                 var v=report.Results;
@@ -123,13 +123,19 @@ public sealed unsafe class VulkanStress:IDisposable {
         if(choice==uint.MaxValue)throw new Stop("Vulkan не может выделить общий буфер для сверки с процессором.");
         return choice;
     }
-    void Prepare(){
+    void Prepare(uint vendor,long? luid){
         float priority=.5f;
         QueueInfo request=new(){Type=2,Family=family,Count=1,Priorities=&priority};
         Check(vkCreateDevice(physical,new DeviceInfo{Type=3,QueueCount=1,Queues=&request},0,out var h),"открытие устройства");
         device=h;
         vkGetDeviceQueue(device,family,0,out queue);
         if(queue==0)throw new Stop("Не удалось получить очередь Vulkan.");
+        // The logical device was created from this exact physical handle.
+        // Confirm driver identity again before allocating or enqueuing work.
+        Identity identity=new(){Type=1000071004};
+        Properties props=new(){Type=1000059001,Next=&identity};
+        vkGetPhysicalDeviceProperties2(physical,&props);
+        GpuSelection.Confirm(luid,identity.Valid==1&&props.Vendor==vendor?identity.Luid:null,"Vulkan");
         Check(vkCreateBuffer(device,new BufferInfo{Type=12,Size=Bytes,Usage=0x20},0,out h),"создание буфера");
         buffer=h;
         vkGetBufferMemoryRequirements(device,buffer,out var req);

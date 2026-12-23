@@ -64,6 +64,9 @@ internal sealed class Nvml(Report report) : IDisposable {
                 throw new Stop("NVML вернул данные другого адаптера PCI. Нагрузка запрещена.",protection:true);
             Pci=$"VEN_10DE&DEV_{id>>16:X4}&SUBSYS_{sub:X8}";
         }
+        // A successful handle lookup alone does not establish PCI identity.
+        // Leave this optional source unavailable when the driver cannot prove it.
+        if(Pci==null)return;
         gpu=dev;
         string? ReadText(string name) {
             var text=new StringBuilder(128);
