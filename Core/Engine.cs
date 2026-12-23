@@ -431,6 +431,11 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         void Memory(string? phase) {
             bool checking=gpu.Verifying;
             uint errors=gpu.MemoryStep();
+            if(memoryOnly&&gpu.Rounds<=1){
+                var totals=gpu.Transfers;
+                report.Results["vramWrittenMiB"]=totals.Written;
+                report.Results["vramComparedMiB"]=totals.Compared;
+            }
             report.Results["vramAddressRounds"]=gpu.AddressRounds;
             report.Results["vramWalkingRounds"]=gpu.WalkingRounds;
             if(checking||errors!=0) {

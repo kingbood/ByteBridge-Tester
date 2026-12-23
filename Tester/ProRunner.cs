@@ -228,8 +228,8 @@ internal sealed partial class ProRunner {
                             if(disabled.Count>0&&suite.Groups.All(g=>g.Tasks.All(t=>disabled.Contains(t.Id))))session.Cancel();
                         }
                         session.Token.ThrowIfCancellationRequested();
-                        if(group.PauseSeconds>0&&(cycle<suite.Cycles||i+1<suite.Groups.Length||repeat<group.Repeat)){
-                            notify(new{type="proRest",seconds=group.PauseSeconds,elapsedSeconds=Elapsed});
+                        if(group.PauseSeconds>0&&(group.Cooldown||cycle<suite.Cycles||i+1<suite.Groups.Length||repeat<group.Repeat)){
+                            notify(new{type="proRest",seconds=group.PauseSeconds,group.Cooldown,elapsedSeconds=Elapsed});
                             await Task.Delay(TimeSpan.FromSeconds(group.PauseSeconds),session.Token).ConfigureAwait(false);
                         }
                     }

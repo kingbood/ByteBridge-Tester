@@ -287,6 +287,13 @@ public unsafe sealed partial class OpenCl : IDisposable {
     }
     public void BeginMemoryCycle() {page=0; verify=false;holdNeighbours=false;pendingExtra=false;}
     public bool Verifying=>verify;
+    // Read the cursor only after MemoryStep has completed. Rewrites and
+    // additional patterns never increase distinct bytes touched by this run.
+    internal static (int Written,int Compared) MemoryProgress(int sizeMiB,int nextPage,bool reading,uint rounds){
+        int prefix=Math.Min(sizeMiB,nextPage*GpuMemoryBudget.SegmentMiB);
+        return (rounds>0||reading?sizeMiB:prefix,rounds>0?sizeMiB:reading?prefix:0);
+    }
+    internal (int Written,int Compared) Transfers=>MemoryProgress(MiB,page,verify,Rounds);
     public uint IntegerStep(uint salt) {
         Arg(integer,0,output);Arg(integer,1,salt);
         Run(integer,Lanes);

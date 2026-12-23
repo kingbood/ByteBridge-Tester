@@ -62,6 +62,11 @@ static class GpuSelectionTests {
         Require(!GpuSelection.SensorMatch(a,[a],null),"missing identity");
         Require(!GpuSelection.SensorMatch(a,[a],i.Pci,1,0),"wrong vendor/device sensor");
         Require(GpuSelection.SensorMatch(i,[a,i],i.Pci),"hybrid unique PCI");
+        Require(OpenCl.MemoryProgress(39,1,false,0)==(16,0),"only finished writes count");
+        Require(OpenCl.MemoryProgress(39,0,true,0)==(39,0),"short final write");
+        Require(OpenCl.MemoryProgress(39,2,true,0)==(39,32),"partial comparison");
+        Require(OpenCl.MemoryProgress(39,0,false,1)==(39,39),"complete comparison");
+        Require(OpenCl.MemoryProgress(39,1,true,13)==(39,39),"patterns never multiply coverage");
         Console.WriteLine($"{checks} GPU selection and sensor checks passed (no driver or workload)");
     }
 }

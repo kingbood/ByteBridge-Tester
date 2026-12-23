@@ -127,6 +127,8 @@ internal sealed partial class Worker {
                 PreviewSize=initial.TotalMiB>4608&&initial.AvailableMiB>1536&&r.Plan.Width>640?640:320};
             GpuSelection.Confirm(selected.Luid,dx.Luid,"DXGI");
             if(r.Plan.LocalGpu!=null||r.Plan.Scenario){
+                r.Field("GPU · LUID DXGI",dx.Luid?.ToString("X16"));
+                r.Field("GPU · адрес PCI",address?.ToString()??selected.Bdf);
                 r.Results["gpuDedicatedMiB"]=selected.DedicatedMiB;
                 r.Results["gpuSharedSystemMiB"]=selected.SharedMiB;
                 if(dx.FreeMiB is double roomMiB)r.Results["gpuProcessBudgetFreeMiB"]=roomMiB;
@@ -138,6 +140,7 @@ internal sealed partial class Worker {
             bool shared=GpuSelection.Integrated(card)||(dx.DedicatedMiB==0&&ml.Memory is not >0);
             if(shared&&measured)GpuMemoryBudget.CheckStart(initial.AvailableMiB,initial.CommitMiB,renderMiB,false);
             r.Results["gpuShared"]=shared?1:0;
+            if(r.Plan.LocalGpu!=null||r.Plan.Scenario)r.Field("GPU · тип памяти",shared?"Общая с ОЗУ":"Выделенная");
             if(shared){
                 r.Field("Источник объёма видеопамяти",card.Shared?"OpenCL · общая память":
                     card.WindowsIntegrated?"Windows WDDM":dx.DedicatedMiB==0?"Windows DXGI":"По модели OpenCL · предположительно");

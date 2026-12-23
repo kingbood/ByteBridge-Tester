@@ -36,6 +36,10 @@ Require(ProRunner.RequiredFeatures(parsed).ToHashSet().SetEquals(["multiTest","m
 Require(ProRunner.RequiredFeatures(Parse(Suite(dx,other) with{Mode="multiGpu"})).SequenceEqual(["multiGpu"]),"independent multi GPU grant");
 Require(ProRunner.RequiredFeatures(Parse(Suite(cpu) with{Mode="queue"})).Single()=="queue","queue permission");
 Require(Parse(Suite(cpu) with{Cycles=1440}).Duration==86400,"24h inclusive");
+Require(Parse(Suite(cpu) with{Groups=[new([cpu],1,300,true)]}).Duration==360,"timed cooling after final task");
+Require(Parse(Suite(cpu) with{Groups=[new([cpu],1,300)]}).Duration==60,"ordinary pauses between tasks only");
+Rejected(()=>Parse(Suite(cpu) with{Groups=[new([cpu],1,0,true)]}),"no zero cooldown");
+Rejected(()=>Parse(Suite(cpu) with{Groups=[new([cpu],1,86400,true)]}),"cooldown counts towards the limit");
 Rejected(()=>Parse(Suite(cpu) with{Cycles=1440,Groups=[new([cpu],1,1)]}),"pauses count");
 Rejected(()=>Parse(Suite(cpu,cpu with{Id="again"})),"two CPUs");
 Rejected(()=>Parse(Suite(dx,dx with{Id="again"})),"duplicate engine");

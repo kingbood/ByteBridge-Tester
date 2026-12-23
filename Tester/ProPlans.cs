@@ -4,10 +4,11 @@ using System.Text.Json.Serialization;
 namespace ByteBridge;
 
 internal sealed record ProTask(string Id,Plan Plan,string? GraphicsKey);
-internal sealed record ProGroup(ProTask[] Tasks,int Repeat,int PauseSeconds);
+internal sealed record ProGroup(ProTask[] Tasks,int Repeat,int PauseSeconds,bool Cooldown=false);
 internal sealed record ProSuite(string Mode,string Name,int Cycles,bool StopOnError,ProGroup[] Groups) {
-    // Pauses separate runs, never follow the last run. Parallel clocks overlap.
-    [JsonIgnore] public int Duration=>checked((int)(Groups.Sum(g=>(long)(g.Tasks.Max(t=>t.Plan.Seconds)+g.PauseSeconds)*g.Repeat)*Cycles-Groups[^1].PauseSeconds));
+    // Pauses separate runs. Explicit timed cooling includes the final run.
+    [JsonIgnore] public int Duration=>checked((int)(Groups.Sum(g=>(long)(g.Tasks.Max(t=>t.Plan.Seconds)+g.PauseSeconds)*g.Repeat)*Cycles-
+        (Groups[^1].Cooldown?0:Groups[^1].PauseSeconds)));
 }
 
 internal sealed record ProAdapter(string? Key,string Name,long Mb,bool Dx12,bool Ray,bool Vulkan,
@@ -56,7 +57,8 @@ internal sealed partial class ProRunner {
             List<ProGroup> result=[];
             HashSet<string> ids=[];
             foreach(var group in groups.EnumerateArray()){
-                Schema(group,"tasks","repeat","pauseSeconds");
+                Schema(group,"tasks","repeat","pauseSeconds","cooldown");
+                bool cooldown=group.TryGetProperty("cooldown",out var rest)&&rest.GetBoolean();
                 int repeat=group.GetProperty("repeat").GetInt32(),pause=group.GetProperty("pauseSeconds").GetInt32();
                 var raw=group.GetProperty("tasks");
                 Check(repeat is >=1 and <=1440&&pause is >=0 and <=86400&&raw.GetArrayLength() is >=1 and <=32,
@@ -90,7 +92,8 @@ internal sealed partial class ProRunner {
                 if(mode=="multiGpu")
                     Check(graphics.Length==tasks.Count&&graphics.Select(t=>t.GraphicsKey).Distinct().Count()>=2,
                         "Выберите как минимум две разные видеокарты.");
-                result.Add(new(tasks.ToArray(),repeat,pause));
+                Check(!cooldown||pause>0,"Для охлаждения укажите длительность в секундах.");
+                result.Add(new(tasks.ToArray(),repeat,pause,cooldown));
             }
             var suite=new ProSuite(mode,name,cycles,stop,result.ToArray());
             Check(suite.Duration<=86400,"Суммарное время с паузами и повторами не должно превышать 24 часа.");
