@@ -4,7 +4,7 @@
 window.gpuNotices=(()=>{
  const fields=['gpuLoadZeroDrops','gpuLoadMissing','gpuClockMissing','gpuSensorDisagreement','gpuPerformanceDrops','gpuThrottleWarnings','gpuPowerLost',
   'gpuTemperatureRise','gpuTemperatureRetries','gpuTemperatureRecoveries','gpuIncompleteStages']
- const checks=['gpuPreflightErrors','computeErrors','integerErrors','vramErrors','dxErrors','glErrors','gfxErrors']
+ const checks=['gpuPreflightErrors','computeErrors','integerErrors','vramErrors','dxErrors','dx12Errors','glErrors','gfxErrors']
  const failed=v=>checks.some(key=>v?.[key]>0)
  function list(v,s){
   const messages=[]
@@ -102,7 +102,7 @@ window.FlowHUD=(()=>{
   const {s,v,name,width}=dashboard
   const stage={vram:'VRAM до прогрева',stress:'Вычисления OpenCL',gpuRest:'Отдых перед DirectX 11',
    afterGl:'Подготовка к VRAM',warmVram:'VRAM после прогрева',bench:'Бенчмарк'}
-  const api=v.handoff?'Переход к OpenGL':v.glRunning?'OpenGL':'DirectX 11'
+  const api=v.handoff?'Переход к OpenGL':v.soloApi||(v.glRunning?'OpenGL':'DirectX 11')
   text('flowModel',name||'Видеокарта')
   text('flowMode',last?api+' · '+width+' × '+width*9/16:stage[s.phase]||'Первичная проверка')
   telemetry(dashboard)
@@ -230,8 +230,16 @@ window.FlowHUD=(()=>{
   row('Троттлинг по температуре',flag(v.thermalFlags),true)
   row('Лимит мощности',flag(v.powerFlags),true)
   row('Замедление GPU',flag(v.slowdownFlags),true)
-  row('Ошибки DirectX 11',unit(counts.get('dxErrors')),true)
-  row('Ошибки OpenGL',unit(counts.get('glErrors')),true)
+  // Standalone engines publish frame mismatches under dxErrors, including GL.
+  // DX12 has an additional, independent CPU reference comparison.
+  for(const api of ['DirectX 11','DirectX 12','OpenGL']){
+   const label='Ошибки '+api
+   const key=!v.soloApi&&api==='OpenGL'?'glErrors':'dxErrors'
+   row(label,unit(counts.get(key)),true)
+   rows.get(label).node.hidden=v.soloApi?api!==v.soloApi:api==='DirectX 12'
+  }
+  row('Ошибки сверки с CPU',unit(counts.get('dx12Errors')),true)
+  rows.get('Ошибки сверки с CPU').node.hidden=v.soloApi!=='DirectX 12'
   row('Ошибки пробы OpenCL',unit(counts.get('gpuPreflightErrors')),true)
   row('Ошибки бенчмарка 3D',unit(counts.get('gfxErrors')),true)
   row('Ошибки вычислений',counts.has('computeErrors')||counts.has('integerErrors')?
@@ -241,7 +249,7 @@ window.FlowHUD=(()=>{
   row('Порог Hotspot',celsius(v.dxHotspotGuardC??v.hotspotStopC),true)
   row('Порог VRAM',celsius(v.dxMemoryGuardC??v.vramStopC),true)
   row('Пауза / возврат',!v.dualApi&&finite(v.gpuRestC)?unit(v.gpuRestC)+' / '+celsius(v.gpuRestC-6):null,true)
-  rows.get('Пауза / возврат').node.hidden=!!v.dualApi||!finite(v.gpuRestC)
+  rows.get('Пауза / возврат').node.hidden=!!(v.dualApi||v.soloApi)||!finite(v.gpuRestC)
   row('Предел мощности',unit(v.gpuLimitW,' Вт'),true)
  }
  function mode(value){
@@ -330,7 +338,7 @@ window.FlowHUD=(()=>{
  document.addEventListener('keyup',e=>{if(e.key==='Escape')escape=false},true)
  function tick(){
   if(!active||!last)return
-  if(last.v?.dualApi&&last.v.apiDuration){
+  if((last.v.dualApi||last.v.soloApi)&&last.v.apiDuration){
    const {apiSec,apiDuration,dxWarmupSec}=last.v
    const warm=last.s.phase==='gpuWarmup'
    const elapsed=Math.max(0,apiSec-(dxWarmupSec||0))
@@ -352,13 +360,14 @@ window.FlowHUD=(()=>{
   if(!active||!last)return
   const {s,v,laptop,width,name}=last
   const warm=s.phase==='gpuWarmup'
-  const api=v.handoff?'DirectX 11 → OpenGL':v.glRunning?'OpenGL':'DirectX 11'
+  const api=v.handoff?'DirectX 11 → OpenGL':v.soloApi||(v.glRunning?'OpenGL':'DirectX 11')
   text('flowModel',name||'Видеокарта')
   text('flowMode',api+' · '+width+' × '+width*9/16)
   canvas.setAttribute('aria-label','Проверенный кадр · '+api)
   telemetry()
   text('flowKind',laptop?'Проверка ноутбука':'Проверка GPU')
-  text('flowPhase',v.handoff?'Переход к OpenGL':v.dualApi?(warm?(v.glRunning?'Проверка стабильности OpenGL':'Прогрев DirectX 11'):(v.glRunning?'OpenGL · замер':'DirectX 11 · замер')):warm?'Подбор нагрузки':'Стресс-тест 3D')
+  const phase=warm?(api==='OpenGL'?'Проверка стабильности OpenGL':'Прогрев '+api):api+' · замер'
+  text('flowPhase',v.handoff?'Переход к OpenGL':v.dualApi||v.soloApi?phase:warm?'Подбор нагрузки':'Стресс-тест 3D')
   const steps=el(laptop?'nbSteps':'steps')
   const key=laptop+':'+steps.querySelectorAll('.failed').length+':'+steps.querySelector('.live')?.textContent.replace(/[0-9:]+$/,'')+':'+el('flowPhase').textContent
   if(key!==stepKey){
@@ -370,7 +379,7 @@ window.FlowHUD=(()=>{
    }))
   }
   const frameErrors=v.glRunning?v.glErrors:v.dxErrors
-  const state=v.dualApi?(warm?'Подготовка · в замер не входит':'Ошибки кадров · '+(v.dxFrames>0||frameErrors>0?unit(frameErrors)??'нет данных':'ожидание')):v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&finite(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
+  const state=v.dualApi||v.soloApi?(warm?'Подготовка · в замер не входит':'Ошибки кадров · '+(v.dxFrames>0||frameErrors>0?unit(frameErrors)??'нет данных':'ожидание')):v.gpuVerifyingRise?'Проверяем скачок температуры · нагрузка снята':v.gpuResting&&finite(v.gpuRestC)?'Пауза охлаждения · ждём '+(v.gpuRestC-6)+' °C':warm?'Прогрев вне зачёта'+(v.dxCooling?' · снижаем нагрузку':''):v.dxCooling?'Снижаем нагрузку':v.dxCalReady===0?'При прогреве не удалось удержать нагрузку. Продолжаем замер.':''
   text('flowState',state)
   tick()
  }
