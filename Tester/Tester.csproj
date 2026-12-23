@@ -9,7 +9,7 @@
     <SelfContained>true</SelfContained>
     <AssemblyName>ByteBridge</AssemblyName>
     <AssemblyTitle>ByteBridge Hardware Tester</AssemblyTitle>
-    <Version>1.6.54</Version>
+    <Version>1.6.55</Version>
     <DefineConstants>$(DefineConstants);BYTEBRIDGE_HARDWARE_SERVICE</DefineConstants>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

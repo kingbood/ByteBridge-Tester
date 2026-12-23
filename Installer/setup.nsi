@@ -7,11 +7,11 @@ InstallDir "$LOCALAPPDATA\Programs\ByteBridgeTester"
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 BrandingText "ByteBridge   •   1.0"
-VIProductVersion "1.6.54.0"
+VIProductVersion "1.6.55.0"
 VIAddVersionKey "ProductName" "ByteBridge Hardware Tester"
-VIAddVersionKey "ProductVersion" "1.6.54"
+VIAddVersionKey "ProductVersion" "1.6.55"
 VIAddVersionKey "FileDescription" "ByteBridge Hardware Tester Setup"
-VIAddVersionKey "FileVersion" "1.6.54"
+VIAddVersionKey "FileVersion" "1.6.55"
 VIAddVersionKey "LegalCopyright" "ByteBridge"
 !define MUI_ICON "../Tester/app.ico"
 !define MUI_UNICON "../Tester/app.ico"
@@ -40,7 +40,11 @@ Section
   SetShellVarContext current
   SetOutPath "$INSTDIR"
   Delete "$INSTDIR\ui\ByteBridge-Tour.mp4"
-  File /r "../out/app/*"
+  !ifdef BB_WINDOWS_BUILD
+    File /r "..\out\app\*"
+  !else
+    File /r "../out/app/*"
+  !endif
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\ByteBridge Hardware Tester.lnk" "$INSTDIR\ByteBridge.exe" "" "$INSTDIR\BB-085.ico" 0
   CreateShortcut "$DESKTOP\ByteBridge Hardware Tester.lnk" "$INSTDIR\ByteBridge.exe" "" "$INSTDIR\BB-085.ico" 0
@@ -49,7 +53,7 @@ Section
   WriteRegStr HKCU "Software\Classes\bytebridge\DefaultIcon" "" '"$INSTDIR\BB-085.ico",0'
   WriteRegStr HKCU "Software\Classes\bytebridge\shell\open\command" "" '"$INSTDIR\ByteBridge.exe" "%1"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayName" "ByteBridge Hardware Tester"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayVersion" "1.6.54"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayVersion" "1.6.55"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "Publisher" "ByteBridge"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayIcon" "$INSTDIR\BB-085.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -94,7 +98,11 @@ Section "Uninstall"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester"
   Delete "$SMPROGRAMS\ByteBridge Hardware Tester.lnk"
   Delete "$DESKTOP\ByteBridge Hardware Tester.lnk"
-  !include "../out/files.nsh"
+  !ifdef BB_WINDOWS_BUILD
+    !include "..\out\files.nsh"
+  !else
+    !include "../out/files.nsh"
+  !endif
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd
