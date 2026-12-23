@@ -104,10 +104,12 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
     // themselves must never overlap, and the checked image stays square.
     const host=box('Frame'),live=document.querySelector('#flowFrame canvas')
     const ring=live.getBoundingClientRect()
+    // The studio keeps the system meters above the scene in both modes.
+    const header=document.querySelector('body.studio.flowOpen header').getBoundingClientRect()
     const size=Math.min(.74*innerWidth,1.45*innerHeight)
     if(Math.abs(ring.width-size)>.2||Math.abs(ring.height-size)>.2||
-       Math.abs(ring.x+ring.width/2-innerWidth/2)>.2||Math.abs(ring.y+ring.height/2-innerHeight/2)>.2||
-       host.width!==innerWidth||host.height!==innerHeight||getComputedStyle(live).objectFit!=='contain')
+       Math.abs(ring.x+ring.width/2-innerWidth/2)>.2||Math.abs(ring.y+ring.height/2-(innerHeight+header.bottom)/2)>.2||
+       header.height<=0||host.top!==header.bottom||host.width!==innerWidth||host.bottom!==innerHeight||getComputedStyle(live).objectFit!=='contain')
      result.push('unexpected ring scale or aspect')
     if(getComputedStyle(document.getElementById('flowFrame'),'::after').backgroundImage!=='none')
      result.push('overlay behind indicators')

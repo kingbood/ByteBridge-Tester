@@ -97,6 +97,7 @@ window.flowTimeline=host=>{
   badge.hidden=!label
  }
  function profileTime(s,v){
+  if(v.soloApi)return s.phase==='gpuWarmup'?0:Math.max(0,s.sec-(v.dxWarmupSec||0))
   const rest=total-planned-glSeconds,gl=v.glRunning===1,dx=planned*.3+rest,afterDx=planned*.8+rest
   if(s.phase==='gpuRest')return s.sec
   if(s.phase==='handoff'||v.handoff)return afterDx
@@ -112,7 +113,7 @@ window.flowTimeline=host=>{
   if(!total||!finite(s.sec)||s.sec<0)return
   const prior=readings.at(-1)
   if(prior&&s.sec<prior.wall)return
-  const api=v.glRunning?'OpenGL':'DirectX 11'
+  const api=v.soloApi||(v.glRunning?'OpenGL':'DirectX 11')
   const name=v.handoff?labels.handoff:s.phase==='gpuWarmup'?api+' · подготовка':s.phase==='render'?api:labels[s.phase]||'Проверка GPU'
   const sec=Math.min(total,Math.max(prior?.sec||0,profileTime(s,v)))
   const point={name,sec,wall:s.sec,gap:s.gpuTelemetryGap===true}

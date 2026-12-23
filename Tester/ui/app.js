@@ -1051,6 +1051,7 @@ function configureGpuTest(id,fromHome=false){
    singleTest=id;seconds=Number($('localTime').value);level=0;gpuMode=graphics?3:1
    renderWidth=graphics?Number($('localSize').value):0
    desktopTest=id;desktopSeconds=seconds;if(graphics)desktopWidth=renderWidth;savePreset()
+   if(graphics)FlowHUD.begin($('dxLive'),seconds,0)
    componentClock.stop();clockSec=0;gpuStats={};readingCache.clear();lastPointAt=0;state='running';samples=[];result=null;idx=0;render()
    send('start',{plan:{kind:'gpu',seconds,localGpu:id,renderWidth,gpuMode,...memory},...(card?{graphicsKey:card.key}:{}),consent:true,localConsent:true,share:false})
  }]])
@@ -2160,13 +2161,16 @@ function receive(m){
    else if(m.sample.phase!=='gpuWarmup')scene?.warning?.clear()
    if(m.sample.phase==='handoff')m.sample={...m.sample,phase:'gpuWarmup'}
    if(kind==='gpu')m.sample={...m.sample,sec:gpuWallSec(m.sample,gpuStats)}
-   if(!singleTest&&kind==='gpu'&&!demo&&!probing&&state==='running')FlowHUD.sample($('dxLive'),m.sample,gpuStats,renderWidth,device.model)
+   if((!singleTest||ringTest(singleTest))&&kind==='gpu'&&!demo&&!probing&&state==='running'){
+    const hud=singleTest?{...gpuStats,soloApi:renderApi(),apiSec:m.sample.sec,apiDuration:seconds}:gpuStats
+    FlowHUD.sample($('dxLive'),m.sample,hud,renderWidth,device.model)
+   }
    samples.push(m.sample);lastPointAt=performance.now();updateMeters()
    if(!demo&&!probing&&state==="running")componentClock.sync(m.sample.sec)
    if(samples.length>graphLimit)samples=graphSamples(samples);idx=m.sample.phase==='afterGl'?4:phaseIndex(m.sample.phase)+(dualCycle()&&(gpuStats.glRunning||['warmVram','bench'].includes(m.sample.phase))?1:0)
    render();InspectorUI.sample(m.sample);break
   case 'done':
-   if(!soloName())FlowHUD.end($('dxLive'),m.report)
+   if(!soloName()||ringTest(singleTest))FlowHUD.end($('dxLive'),m.report)
    if(m.report?.state==='completed'&&conf.progress)conf.progress=conf.progress.filter(x=>x.plan.kind!==kind)
 
    componentClock.stop()
