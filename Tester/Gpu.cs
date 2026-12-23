@@ -162,16 +162,16 @@ internal sealed partial class Worker {
                 CrossCheck=limits.CoreReadings,Limits=limits,
                 Dedicated=!shared,Link=new GpuLink(r,ml,single?win[0].Get("PNPDeviceID"):null)
             };
-            double? Free() {
+            double? Free(double? current=null) {
                 if(shared) return null;
                 // DXGI reports the remaining process budget, not physical free
                 // VRAM. Use the tighter limit from the available sources.
-                double? driver=monitor.FreeMiB??ml.Free??Peak(gpu?.Sensors??[],SensorType.SmallData,"GPU Memory Free");
+                double? driver=current??ml.Free??Peak(gpu?.Sensors??[],SensorType.SmallData,"GPU Memory Free");
                 double? budget=dx.FreeMiB;
                 return driver is double value&&budget is double room?Math.Min(value,room):driver??budget;
             }
-            void CheckSpace() {
-                if(Free() is <32) throw new Stop("Осталось мало доступной видеопамяти. Закройте графические приложения.");
+            void CheckSpace(double? current) {
+                if(Free(current) is <32) throw new Stop("Осталось мало доступной видеопамяти. Закройте графические приложения.");
             }
             Sample Read() {
                 // Catch device loss during OpenCL and VRAM phases as well.
@@ -199,14 +199,14 @@ internal sealed partial class Worker {
                     }
                 }
                 var sample=monitor.Read();
-                CheckSpace();
+                CheckSpace(monitor.FreeMiB);
                 return limits.MonitoredCycle?sample with{CoreSources=null}:sample;
             }
             void DuringAllocation() {
                 Power();
                 var memory=SystemMemory.Read();
                 GpuMemoryBudget.Observe(r,memory.AvailableMiB,memory.CommitMiB);
-                CheckSpace();
+                CheckSpace(monitor.FreeMiB);
             }
             bool fullCycle=r.Plan.LocalGpu==null&&!r.Plan.Combined&&!r.Plan.Scenario&&!r.Plan.DxProbe&&!saturation;
             var adapter=dx.Luid??card.Luid;

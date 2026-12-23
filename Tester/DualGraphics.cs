@@ -4,7 +4,7 @@ namespace ByteBridge;
 
 internal sealed partial class Worker {
     void DualGraphics(double start,Card card,DirectXStress dx,GpuThermals outer,GenericGpu? gpu,Nvml ml,bool shared,
-                      Action space,Func<Report,GpuThermals> createGuard){
+                      Action<double?> space,Func<Report,GpuThermals> createGuard){
         var timer=Stopwatch.StartNew();
         r.GlSamples=[];
         r.Results["glExtensionSec"]=0;
@@ -29,7 +29,7 @@ internal sealed partial class Worker {
                 CrossCheck=guard.CoreReadings,Limits=guard,Dedicated=!shared};
             Sample Read(){
                 var value=monitor.Read();
-                space();
+                space(monitor.FreeMiB);
                 return value;
             }
             double lastSent=-1,glOrigin=0;
@@ -117,7 +117,7 @@ internal sealed partial class Worker {
                             sampler.GetAwaiter().GetResult();
                         }
                         PollTransition();
-                        space();
+                        space(monitor.FreeMiB);
                         bool fine=DirectXStress.timeBeginPeriod(1)==0;
                         glOrigin=start+timer.Elapsed.TotalSeconds;
                         try{session.Sustained(frames,Read,renderer.Pump,renderer.Warmup);}

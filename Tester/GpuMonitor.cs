@@ -89,14 +89,14 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         }
         // Read VRAM once per poll, outside the two core temperature reads.
         queryStart=Stopwatch.GetTimestamp();
-        bool dx12=localRing&&report.GraphicsApi=="DirectX 12"&&Dedicated&&ml.Memory>0;
-        double? Vram(string name)=>dx12?ThermalWatch.Metric(sensors,SensorType.SmallData,n=>n==name,1048576,.5):null;
+        bool checkSensors=streaming&&Dedicated&&ml.Memory>0;
+        double? Vram(string name)=>checkSensors?ThermalWatch.Metric(sensors,SensorType.SmallData,n=>n==name,1048576,.5):null;
         var used=Vram("GPU Memory Used");
         var total=Vram("GPU Memory Total");
         // The same adapter's LHM update already queries physical VRAM.
         // Use the tighter free count only for a complete, matching set.
         // DXGI process budget is still checked independently on every poll.
-        if(dx12&&GraphicsInfo.PhysicalFreeMiB(ml.Memory,total,used,Vram("GPU Memory Free")) is double available){
+        if(checkSensors&&GraphicsInfo.PhysicalFreeMiB(ml.Memory,total,used,Vram("GPU Memory Free")) is double available){
             FreeMiB=available;
             report.Results["dxMemorySensorReads"]=report.Results.GetValueOrDefault("dxMemorySensorReads")+1;
         }else{
