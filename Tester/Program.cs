@@ -59,6 +59,10 @@ static class Program {
     }
     [STAThread] static void Main(string[] args) {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+        if(args is ["--configure-hardware"]&&!Slots.Portable){
+            Environment.ExitCode=HardwareProvision.Ensure().GetAwaiter().GetResult();
+            return;
+        }
         if(args is ["--hardware-service"]){HardwareBridge.Host();return;}
         if(args is ["--inspect"]) {Inspector.Run();return;}
         if(args is ["--worker"]) {Worker.MainLoop();return;}
@@ -295,14 +299,12 @@ sealed partial class MainForm : Form {
                     Process.Start(new ProcessStartInfo(Logs){UseShellExecute=true})?.Dispose();
                     break;
                 case "installHardware" when LocalOnly&&launch.Notebook==null&&assignment==null&&initialized&&
-                        !booting&&!busy&&!checking&&!submitted&&!SensorAccess.Elevated()&&!HardwareBridge.Active:
+                        !booting&&!busy&&!checking&&!submitted&&!SensorAccess.Elevated()&&!HardwareBridge.Configured:
+                    busy=true;
                     try{
-                        using var setup=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"ByteBridgeHardwareSetup.exe"),"--install"){
-                            UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory
-                        });
-                        if(setup!=null)await setup.WaitForExitAsync();
-                    }catch(System.ComponentModel.Win32Exception){}
-                    Send(new{type="hardwareSetup",ok=HardwareBridge.Active});
+                        int result=await HardwareProvision.Ensure();
+                        Send(new{type="hardwareSetup",ok=result==0,message=HardwareProvision.Notice(result)});
+                    }finally{busy=false;}
                     break;
                 case "openStorageAdmin" when LocalOnly&&launch.Notebook==null&&assignment==null&&initialized&&
                         !booting&&!busy&&!checking&&!submitted&&!SensorAccess.Elevated():

@@ -17,16 +17,20 @@ internal sealed class HardwareBridge : IDisposable {
     [DllImport("advapi32")] static extern bool QueryServiceStatusEx(nint service,int level,[Out]int[] data,int length,out int used);
     [DllImport("advapi32")] static extern bool CloseServiceHandle(nint handle);
     [DllImport("kernel32")] static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle,out int pid);
-    static int Pid(){
-        if(!OperatingSystem.IsWindows()||hosting||SensorAccess.Elevated())return 0;
+    static int Pid()=>hosting||SensorAccess.Elevated()?0:Running(Service);
+    internal static bool Configured=>Running(Service)!=0&&Running("PawnIO")!=0;
+    static int Running(string name){
+        if(!OperatingSystem.IsWindows())return 0;
         var scm=OpenSCManager(null,null,1);
         if(scm==0)return 0;
         try{
-            var service=OpenService(scm,Service,4);
+            var service=OpenService(scm,name,4);
             if(service==0)return 0;
             try{
                 var info=new int[9];
-                return QueryServiceStatusEx(service,0,info,36,out _)&&info[1]==4?info[7]:0;
+                if(!QueryServiceStatusEx(service,0,info,36,out _)||info[1]!=4)return 0;
+                // Kernel drivers have no process id.
+                return name==Service?info[7]:1;
             }finally{CloseServiceHandle(service);}
         }finally{CloseServiceHandle(scm);}
     }

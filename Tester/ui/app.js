@@ -572,7 +572,7 @@ function desktopView(){
    box.append(note,open)
    if(conf.hardwareSetup){
      open.textContent='Подключить датчики и SMART'
-     open.title='Один запрос Windows для установки локальной службы. Тестер останется без прав администратора.'
+     open.title='Один запрос Windows для установки локальной службы и драйвера PawnIO. Тестер останется без прав администратора.'
      open.onclick=()=>hardwareSetup()
      note.textContent='Для всех запусков достаточно одной установки службы ByteBridge Hardware.'
    }
@@ -1071,7 +1071,7 @@ function chooseScope(){
  ])
 }
 function hardwareSetup(){
- modal('Подключить датчики и SMART','<p>Windows запросит права администратора один раз. Локальная служба ByteBridge Hardware будет запускаться вместе с Windows. Она читает датчики CPU, ОЗУ и SMART, а также проверяет чтение диска. Содержимое блоков не передаётся тестеру. Запись временного файла выполняет сам тестер с правами пользователя.</p><p>Удалить службу можно через ByteBridgeHardwareSetup.exe.</p>',
+ modal('Подключить датчики и SMART','<p>Windows запросит права администратора один раз. Если драйвера PawnIO нет, программа скачает его с GitHub, проверит подпись и установит. Локальная служба ByteBridge Hardware будет запускаться вместе с Windows. Она читает датчики CPU, ОЗУ и SMART, а также проверяет чтение диска. Содержимое блоков не передаётся тестеру. Запись временного файла выполняет сам тестер с правами пользователя.</p><p>Удалить службу можно через ByteBridgeHardwareSetup.exe.</p>',
    [['Отмена',null,'secondary'],['Установить службу',()=>send('installHardware')]])
 }
 function cpuPermission(){
@@ -2121,7 +2121,7 @@ function receive(m){
    break
   case 'hardwareSetup':
    if(m.ok){conf.hardwareService=true;cpuAccess='open';if($('storageAdmin'))$('storageAdmin').hidden=true;if($('storageNote'))$('storageNote').hidden=true}
-   modal(m.ok?'Служба подключена':'Служба не подключена',m.ok?'<p>Права администратора для окна тестера больше не требуются. Можно запускать проверку.</p>':'<p>Установка отменена или служба не ответила. Для повторной установки откройте ByteBridgeHardwareSetup.exe из папки тестера.</p>',[['Закрыть',null]])
+   modal(m.ok?'Служба подключена':'Настройка датчиков не завершена',m.ok?'<p>Права администратора для окна тестера больше не требуются. Можно запускать проверку.</p>':'<p>'+esc(m.message||'Установка отменена или служба не ответила.')+'</p>',[['Закрыть',null]])
    break
   case 'storageAdmin':
    if($('storageAdmin')){

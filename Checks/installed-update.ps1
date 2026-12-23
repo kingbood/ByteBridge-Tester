@@ -84,6 +84,13 @@ try {
   Write-Host "Verified running application: $version"
   Confirm-Job $draft $draftSecret 'Seller'
   Write-Host "Verified seller draft handoff across update from $v"
+  if ([version]$expected -ge [version]'1.6.53') {
+    $hardware=Get-CimInstance Win32_Service -Filter "Name='ByteBridgeHardware'"
+    $driver=Get-CimInstance Win32_SystemDriver -Filter "Name='PawnIO'"
+    Write-Host "Automatic hardware setup from $v to $expected. Service=$($hardware.State) PawnIO=$($driver.State)"
+    if ($hardware.State -ne 'Running' -or $hardware.StartMode -ne 'Auto') {throw 'Automatic ByteBridge Hardware setup failed'}
+    if ($driver.State -ne 'Running') {throw 'Automatic PawnIO setup failed'}
+  }
   $app=Get-Process ByteBridge | Where-Object Path -eq $updated
   if ($app.MainWindowTitle -cne "ByteBridge Tester 1.0") {throw 'Native title not updated'}
   $registered=(Get-Item $command).GetValue('')

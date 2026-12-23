@@ -3,6 +3,8 @@
     <TargetFramework>net48</TargetFramework>
     <OutputType>WinExe</OutputType>
     <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <AssemblyName>ByteBridgeHardwareSetup</AssemblyName>
@@ -12,6 +14,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Net.Http" />
+    <Compile Include="../Tester/PawnPackage.cs" Link="PawnPackage.cs" />
     <Reference Include="System.Windows.Forms" />
     <EmbeddedResource Include="$(HardwareFiles)" LogicalName="HardwareFiles" />
   </ItemGroup>

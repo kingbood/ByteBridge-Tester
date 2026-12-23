@@ -9,6 +9,7 @@ using System.Security.Principal;
 using System.ServiceProcess;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using ByteBridge;
 
 static class Setup {
     const string Name="ByteBridgeHardware";
@@ -91,6 +92,51 @@ static class Setup {
             throw;
         }
     }
+    static void StartIfNeeded(string name){
+        using(var service=new ServiceController(name)){
+            if(service.Status==ServiceControllerStatus.Stopped)service.Start();
+            service.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(20));
+        }
+    }
+    static int EnsureDriver(){
+        // Never replace an existing driver or change its start policy.
+        using(var key=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO")){
+            if(key!=null){StartIfNeeded("PawnIO");return 0;}
+        }
+        var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ByteBridge-PawnIO-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        string path=Path.Combine(folder,"PawnIO_setup.exe");
+        try{
+            PawnPackage.Download(path,System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+            using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                PawnPackage.Verify(file);
+                using(var child=Process.Start(new ProcessStartInfo(path,"-install -silent"){
+                    UseShellExecute=false,WorkingDirectory=folder})){
+                    child.WaitForExit();
+                    if(child.ExitCode!=0)return child.ExitCode;
+                }
+            }
+            StartIfNeeded("PawnIO");
+            return 0;
+        }finally{
+            try{File.Delete(path);Directory.Delete(folder,false);}catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+    }
+    static int EnsureComponents(){
+        using(var gate=new System.Threading.Mutex(false,@"Global\ByteBridge.HardwareSetup")){
+            try{if(!gate.WaitOne(TimeSpan.FromMinutes(3)))return 1618;}
+            catch(System.Threading.AbandonedMutexException){}
+            try{
+                string existing=Existing();
+                if(existing!=null&&existing!=Command)throw new InvalidDataException("Путь службы не совпадает.");
+                int driver;
+                try{driver=EnsureDriver();}catch(Exception){driver=1603;}
+                // SMART remains useful even if Windows blocked the driver.
+                if(existing==null)Install();else StartIfNeeded(Name);
+                return driver;
+            }finally{gate.ReleaseMutex();}
+        }
+    }
     [STAThread] static int Main(string[] args){
         bool interactive=args.Length==0;
         try{
@@ -98,9 +144,15 @@ static class Setup {
             bool remove=interactive?Existing()!=null:args.Length==1&&args[0]=="--remove";
             if(!interactive&&!remove&&(args.Length!=1||args[0]!="--install"))return 2;
             if(interactive&&MessageBox.Show(remove?"Остановить и удалить локальную службу ByteBridge Hardware? Завершите проверки перед удалением.":
-                "Установить локальную службу ByteBridge Hardware с автоматическим запуском для чтения датчиков CPU, ОЗУ, SMART и проверки чтения диска? Окно тестера останется без прав администратора.",
+                "Установить службу ByteBridge Hardware и при необходимости скачать и установить подписанный драйвер PawnIO для чтения датчиков? Служба будет запускаться вместе с Windows.",
                 Label,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return 1223;
-            if(remove)Remove();else Install();
+            if(remove)Remove();else{
+                int result=EnsureComponents();
+                if(result!=0){
+                    if(interactive)MessageBox.Show(result==3010?"Перезагрузите компьютер для завершения установки PawnIO.":"Служба запущена, но PawnIO недоступен. Проверьте подключение к интернету и состояние драйвера.",Label);
+                    return result;
+                }
+            }
             if(interactive)MessageBox.Show(remove?"Служба удалена.":"Служба запущена. Можно открыть тестер обычным способом.",Label);
             return 0;
         }catch(Exception e){

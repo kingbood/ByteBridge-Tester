@@ -7,19 +7,21 @@ InstallDir "$LOCALAPPDATA\Programs\ByteBridgeTester"
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 BrandingText "ByteBridge   •   1.0"
-VIProductVersion "1.6.52.0"
+VIProductVersion "1.6.53.0"
 VIAddVersionKey "ProductName" "ByteBridge Hardware Tester"
-VIAddVersionKey "ProductVersion" "1.6.52"
+VIAddVersionKey "ProductVersion" "1.6.53"
 VIAddVersionKey "FileDescription" "ByteBridge Hardware Tester Setup"
-VIAddVersionKey "FileVersion" "1.6.52"
+VIAddVersionKey "FileVersion" "1.6.53"
 VIAddVersionKey "LegalCopyright" "ByteBridge"
 !define MUI_ICON "../Tester/app.ico"
 !define MUI_UNICON "../Tester/app.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Установка ByteBridge Hardware Tester"
-!define MUI_WELCOMEPAGE_TEXT "Диагностика комплектующих для Windows 10 и 11 x64.$\r$\n$\r$\nПриложение установится в ваш профиль и зарегистрирует ссылки bytebridge://. Для интерфейса нужен Microsoft Edge WebView2 Runtime.$\r$\n$\r$\nЭто испытательная версия. Испытания на физических устройствах не завершены. Закройте предыдущую версию перед установкой."
+!define MUI_WELCOMEPAGE_TEXT "Диагностика комплектующих для Windows 10 и 11 x64.$\r$\n$\r$\nПриложение установится в ваш профиль и зарегистрирует ссылки bytebridge://. Для интерфейса нужен Microsoft Edge WebView2 Runtime.$\r$\n$\r$\nДля датчиков программа установит службу ByteBridge Hardware и при необходимости скачает подписанный драйвер PawnIO. Подтвердите запрос Windows.$\r$\n$\r$\nЭто испытательная версия. Испытания на физических устройствах не завершены. Закройте предыдущую версию перед установкой."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
+Var hardwareSummary
+!define MUI_FINISHPAGE_TEXT "$hardwareSummary"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Открыть ByteBridge Hardware Tester"
 !define MUI_FINISHPAGE_RUN_FUNCTION Launch
@@ -47,11 +49,31 @@ Section
   WriteRegStr HKCU "Software\Classes\bytebridge\DefaultIcon" "" '"$INSTDIR\BB-085.ico",0'
   WriteRegStr HKCU "Software\Classes\bytebridge\shell\open\command" "" '"$INSTDIR\ByteBridge.exe" "%1"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayName" "ByteBridge Hardware Tester"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayVersion" "1.6.52"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayVersion" "1.6.53"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "Publisher" "ByteBridge"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayIcon" "$INSTDIR\BB-085.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  StrCpy $hardwareSummary "Тестер установлен. Служба ByteBridge Hardware и драйвер PawnIO работают."
+  DetailPrint "Настройка службы ByteBridge Hardware и драйвера PawnIO…"
+  ClearErrors
+  ExecWait '"$INSTDIR\ByteBridge.exe" --configure-hardware' $0
+  IfErrors hardwareFailed
+  StrCmp $0 0 hardwareDone
+  StrCmp $0 3010 hardwareRestart
+  StrCmp $0 1223 hardwareCancelled
+hardwareFailed:
+  StrCpy $1 "Не удалось подключить все датчики. Проверьте подключение к интернету, службу ByteBridge Hardware и драйвер PawnIO."
+  Goto hardwareNotice
+hardwareCancelled:
+  StrCpy $1 "Настройка датчиков отменена. Некоторые проверки будут недоступны."
+  Goto hardwareNotice
+hardwareRestart:
+  StrCpy $1 "Для завершения установки драйвера PawnIO перезагрузите компьютер."
+hardwareNotice:
+  DetailPrint "$1"
+  StrCpy $hardwareSummary "$1"
+hardwareDone:
 SectionEnd
 
 Function Launch

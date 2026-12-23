@@ -122,8 +122,12 @@ sealed partial class MainForm {
         if(!ContainsFocus)FlashWindow(Handle,true);
     }
     async Task Begin(){
-        bool candidate=Slots.Candidate;
+        bool candidate=Slots.Candidate&&Environment.GetEnvironmentVariable("BB_START_TOKEN")!=null;
         if(!Slots.Portable&&!Slots.Acknowledge()){Close();return;}
+        if(candidate&&!Slots.Portable){
+            updateStatus=HardwareProvision.Notice(await HardwareProvision.Ensure());
+            if(IsDisposed)return;
+        }
         ShowJob();
         bool protocolReady=restartKey!=null||Slots.RepairProtocol();
         if(restartKey==null&&!Slots.Portable&&!candidate&&await CheckUpdates(false))return;
