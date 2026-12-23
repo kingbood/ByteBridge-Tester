@@ -39,6 +39,12 @@ internal sealed partial class Worker(Report r) {
             catch(Exception){Send(new{type="problem",reason="Нет ответа служб Windows при опросе ноутбука."});}
             return;
         }
+        string? groupTicket=null;
+        if(line.StartsWith("pro:",StringComparison.Ordinal)){
+            var group=line.Split(':',3);
+            if(group.Length!=3||group[1].Length>64)return;
+            groupTicket=group[1];line=group[2];
+        }
         BoardPorts? manual=null;
         if(line.StartsWith("ports:",StringComparison.Ordinal)){
             var pair=line.Split(':',3);
@@ -78,12 +84,19 @@ internal sealed partial class Worker(Report r) {
         if(plan.Flow99&&(!automatic||scope!=null||online||cycle||resume))return;
         if(automatic&&(probe||pin!=null&&plan.LocalGpu==null||plan.Kind!="gpu"||plan.Scenario||plan.DxProbe||plan.Combined))return;
         if(preflight&&(plan.Kind!="gpu"||(paired||pin!=null)&&pin?.Length!=64||!Laptop.ValidProbe(plan,paired)))return;
+        if(groupTicket!=null&&(!plan.Isolated||plan.Kind is not ("cpu" or "ram" or "gpu")||
+            plan.Kind=="gpu"&&pin==null||manual!=null))return;
         using Mutex single=new(false,@"Local\ByteBridge.Tester.Stress.v2");
         // An idle window holds this mutex only for one sensor read. Wait
         // for its release without permitting overlapping hardware tests.
-        try { if(!single.WaitOne(2500)) throw new Stop("Другая проверка уже идёт."); }
+        try {
+            if(groupTicket!=null){
+                if(!ProRunGuard.Join(groupTicket))throw new Stop("Не подтверждён локальный сеанс.");
+            }else if(!single.WaitOne(2500))throw new Stop("Другая проверка уже идёт.");
+        }
         catch(AbandonedMutexException) { }
         catch(Stop e) {Send(new{type="problem",reason=e.Message});return;}
+        bool protection=false;
         var report=new Report(plan);
         try {
             using var awake=plan.Kind=="gpu"&&!probe?new GpuAwake():null;
@@ -115,14 +128,15 @@ internal sealed partial class Worker(Report r) {
             else report.Finish("completed","В выполненных тестах ошибок не обнаружено.");
         } catch(MissingCpuTemperature e) when(preflight){
             Send(new{type="cpuUnavailable",reason=e.Message,sensor=e.Sensor,pawn=new Worker(report).PawnStatus(),firmware=BoardSensors.FirmwareTemperatures()});return;
-        } catch(Stop e) {report.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
+        } catch(Stop e) {protection=e.Protection;report.Finish(e.Fault?"fault":"incomplete",e.Message,e.Protection);}
         catch(DllNotFoundException) {report.Finish("incomplete","Нет необходимой библиотеки драйвера. Для GPU требуется OpenCL.");}
         catch(UnauthorizedAccessException) {report.Finish("incomplete","Windows ограничила доступ. Недоступные проверки пропущены.");}
         catch(Exception e) {report.Finish("incomplete","Проверка прервана · "+e.GetType().Name+" · "+e.HResult.ToString("X8"));}
         if(probe){Send(new{type="problem",reason=report.Reason});return;}
         if(scope!=null&&(!resume||report.Resume!=null)&&((!cycle&&!online&&report.State=="completed")||report.Severity is "critical" or "review"||!TestProgress.Safe(report)))
             ProgressStore.Clear(scope);
-        Send(new{type="done",report});
+        if(groupTicket!=null)Send(new{type="done",report,protection});
+        else Send(new{type="done",report});
     }
     static (long,long) Available() {
         var m=SystemMemory.Read();
