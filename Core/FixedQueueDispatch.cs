@@ -1,9 +1,9 @@
 namespace ByteBridge;
 
-// Short DX11 / GL diagnostics only. A single time-based start followed
-// by fixed demand. Telemetry can veto a grant, never tune its percentage.
-internal sealed class FixedQueueDispatch(int mode):IRenderGovernor {
-    public const double RampSeconds=3, MinWarmup=10, MaxWarmup=15;
+// Full demand from the first warm-up submission. Safety checks can
+// veto a grant but never tune its percentage.
+internal sealed class FixedQueueDispatch(int mode,bool independent=true) {
+    public const double RampSeconds=0, MinWarmup=10, MaxWarmup=15;
     public const double ProbeSeconds=3, ProbeTimeout=6;
     Sample? last;
     double rampStart=double.NaN;
@@ -25,6 +25,14 @@ internal sealed class FixedQueueDispatch(int mode):IRenderGovernor {
     public bool Recovering=>false;
 
     public void Observe(Sample s,GpuThermals limits,bool limited,bool driverLimited=false){
+        if(!independent){
+            limits.Check(s);
+            Duty=1;
+            Ready=true;
+            Gap=s.GpuTelemetryGap||last!=null&&s.Sec-last.Sec>GpuSensorWindow.MaxAge;
+            last=s;
+            return;
+        }
         if(!limits.ShortFlight||s.Phase is not ("gpuWarmup" or "render")||measuring&&s.Phase!="render")
             throw new InvalidOperationException("Invalid fixed GPU session");
         limits.Check(s);
@@ -61,9 +69,9 @@ internal sealed class FixedQueueDispatch(int mode):IRenderGovernor {
         }
         if(double.IsNaN(rampStart))rampStart=s.Sec;
         double elapsed=s.Sec-rampStart;
-        Duty=elapsed>=RampSeconds?1:.22+.78*elapsed/RampSeconds;
+        Duty=1;
         // A low reading is a valid result. It cannot change the workload
         // or keep the monitor in warm-up indefinitely.
-        Ready=elapsed>=RampSeconds+3;
+        Ready=elapsed>=ProbeSeconds;
     }
 }

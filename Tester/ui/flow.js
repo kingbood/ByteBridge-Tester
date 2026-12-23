@@ -2,7 +2,7 @@
 // These counters describe observations. Only the worker decides whether a
 // run must stop. No rule here changes the load or estimates missing values.
 window.gpuNotices=(()=>{
- const fields=['gpuLoadMissing','gpuClockMissing','gpuSensorDisagreement','gpuPerformanceDrops','gpuThrottleWarnings','gpuPowerLost',
+ const fields=['gpuLoadZeroDrops','gpuLoadMissing','gpuClockMissing','gpuSensorDisagreement','gpuPerformanceDrops','gpuThrottleWarnings','gpuPowerLost',
   'gpuTemperatureRise','gpuTemperatureRetries','gpuTemperatureRecoveries','gpuIncompleteStages']
  const checks=['gpuPreflightErrors','computeErrors','integerErrors','vramErrors','dxErrors','glErrors','gfxErrors']
  const failed=v=>checks.some(key=>v?.[key]>0)
@@ -17,7 +17,9 @@ window.gpuNotices=(()=>{
   if(v.gpuIncompleteStages>0)messages.push('Не все этапы подтверждены')
   if(v.gpuPowerLost>0)messages.push('Пропадало питание от сети')
   if(v.gpuSensorDisagreement>0)messages.push('Расхождение показаний датчиков')
-  if(v.gpuPerformanceDrops>0)messages.push('Падение частоты под нагрузкой')
+  const when=sec=>Number.isFinite(sec)?' (впервые на '+sec.toLocaleString('ru-RU')+' с)':''
+  if(v.gpuLoadZeroDrops>0)messages.push('Загрузка GPU падала до 0%'+when(v.gpuFirstZeroSec))
+  if(v.gpuPerformanceDrops>0)messages.push('Падение частоты под нагрузкой'+when(v.gpuFirstClockDropSec))
   if(v.rateChangePct<=-5)messages.push('Снижение скорости вычислений')
   if(v.powerFlags>0)messages.push('Был достигнут лимит мощности')
   if(v.gpuLoadMissing>0&&(!s||Number.isFinite(s.load)))messages.push('Пропуски замеров загрузки GPU')

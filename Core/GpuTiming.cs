@@ -10,7 +10,7 @@ public static class GpuTiming {
     // The supervisor spans both runs. Sensor freshness and device
     // watchdogs remain per pass and are not extended by this limit.
     public static int WorkerSeconds(Plan p)=>Maximum(p)*(p.FlowTenMinutes&&p.SingleApi==null?2:1)+300;
-    public static int WorkerMessageLimit(Plan p)=>p.FlowTenMinutes?(p.SingleApi==null?24_000_000:12_000_000):8_000_000;
+    public static int WorkerMessageLimit(Plan p)=>p.LocalGpu is "dx" or "gl" or "dx12" or "auto"?16_000_000:p.FlowTenMinutes?(p.SingleApi==null?24_000_000:12_000_000):8_000_000;
     // Place the *first* render reading just before (or on) the scheduled
     // window. The final sensor read brackets its other end. This never
     // extends evidence past either actual observation.

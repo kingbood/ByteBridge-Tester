@@ -123,7 +123,8 @@ public record Plan(string Kind, int Seconds, bool Write = false, bool Extended =
             !Write&&!Extended&&!Scenario&&!Combined&&!DxProbe&&!LocalSensors&&!Flow99&&!FlowTenMinutes&&
             SingleApi==null&&Level==0&&CpuThreads==0&&CpuProfile==null&&GpuMode is >=1 and <=3&&
             (LocalGpu switch {
-                "vram" or "compute" or "dx12" or "rt" or "vulkan"=>RenderWidth==0,
+                "vram" or "compute" or "rt" or "vulkan"=>RenderWidth==0,
+                "dx12"=>RenderWidth==0||SelectableRenderWidths.Contains(RenderWidth),
                 "dx" or "gl" or "auto"=>SelectableRenderWidths.Contains(RenderWidth),
                 _=>false
             });
@@ -254,14 +255,30 @@ public partial class Report(Plan plan) {
     public void ObserveGpuSignals(Sample s,Sample? prior=null){
         if(Plan.Kind!="gpu")return;
         void Note(string key)=>Results[key]=Results.GetValueOrDefault(key)+1;
+        if(Plan.LocalGpu!=null&&(s.Temp-prior?.Temp>=12||s.Hotspot-prior?.Hotspot>=12||s.MemoryC-prior?.MemoryC>=12))
+            Note("gpuTemperatureRise");
         if(s.Load is not (>=0 and <=100))Note("gpuLoadMissing");
         if(s.Mhz is not (>0 and <=30000))Note("gpuClockMissing");
-        if(prior!=null&&s.Phase==prior.Phase&&!s.GpuTelemetryGap&&!prior.GpuTelemetryGap&&
-           s.Load>=90&&prior.Load>=90&&prior.Mhz is >0 and <=30000&&s.Mhz>0&&s.Mhz<prior.Mhz*.8)
+        if(prior==null||s.Phase!=prior.Phase||s.GpuTelemetryGap||prior.GpuTelemetryGap)return;
+        if(prior.Load>0&&s.Load==0){
+            Note("gpuLoadZeroDrops");
+            Results.TryAdd("gpuFirstZeroSec",s.Sec);
+        }
+        if(prior.Mhz is >0 and <=30000&&s.Mhz>=0&&s.Mhz<prior.Mhz*.8){
             Note("gpuPerformanceDrops");
+            if(Plan.LocalGpu!=null)Results.TryAdd("gpuFirstClockDropSec",s.Sec);
+        }
     }
     public void AssertCorrect(long errors,string operation="") {
         Errors+=errors;
+        if(errors>0&&(Plan.Isolated||Plan.Write||Plan.Kind is "cpu" or "ram")){
+            Results["localErrors"]=Errors;
+            if(Plan.Kind is "cpu" or "ram" or "ssd" or "hdd"){
+                Results.TryAdd("firstErrorSec",Elapsed);
+                Facts.TryAdd("Первое расхождение",operation.Trim());
+            }
+        }
+        if(Plan.Kind is "cpu" or "ram"||Plan.Write)return;
         if(Errors!=0&&Plan.Kind!="gpu") throw new Stop(operation+"Найдены несовпадения данных. Нагрузка снята. Сохраните JSON и не повторяйте нагрузку до выяснения причины.",true);
     }
     // A prior mismatch can grade even a cancelled pass as fault or review.
@@ -287,7 +304,7 @@ public partial class Report(Plan plan) {
                 if(Plan.LocalGpu is null or "vram" && !Plan.DxOnly&&Results.GetValueOrDefault("vramInitialRounds")<12) Miss("Сверка двенадцати шаблонов VRAM");
                 if(Plan.LocalGpu==null&&!Plan.DxOnly&&Results.GetValueOrDefault("vramWarmRounds")<12) Miss("Повторная сверка VRAM после нагрузки");
                 if(Plan.LocalGpu is null or "compute" && !Plan.DxOnly&&Results.GetValueOrDefault("integerRuns")==0) Miss("Сверка целочисленных расчётов GPU с CPU");
-            if((Plan.LocalGpu is null or "dx" or "gl" || Plan.LocalGpu=="auto"&&GraphicsApi=="DirectX 11") && (Results.GetValueOrDefault("dxFrames")<(Plan.DxProbe?3:60)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0))
+            if((Plan.LocalGpu is null or "dx" or "gl" or "auto" or "dx12") && (Results.GetValueOrDefault("dxFrames")<(Plan.DxProbe?3:60)|| !Results.TryGetValue("dxErrors",out var dx)||dx!=0))
                     Miss("Графическая нагрузка "+(GraphicsApi??"Direct3D 11")+" со сверкой кадров");
                 Miss("3DMark Time Spy и графические артефакты в играх");
                 Miss("Часы работы и процент деградации GPU");
@@ -310,6 +327,11 @@ public partial class Report(Plan plan) {
                 Miss("Подтверждённая нагрузка GPU в выбранном диапазоне");
             }
         }
+        // This marker is only written for a returned workload. Cancellation,
+        // driver failures and protection stops must never advance a sequence.
+        if(state is "completed" or "diagnostic" && !protectionStop&&
+            (Errors>0||Results.GetValueOrDefault("thermalFlags")>0||Results.GetValueOrDefault("slowdownFlags")>0))
+            Results["workloadComplete"]=1;
         bool gpu=Plan.Kind=="gpu";
         if(gpu&&protectionStop)Results["gpuProtectionStop"]=1;
         if(state!="completed") Miss("Полный цикл выбранного профиля");
@@ -321,7 +343,7 @@ public partial class Report(Plan plan) {
         bool gpuWarning=gpu&&(GpuWarnings.Keys.Any(k=>Count(k)>0)||Count("powerFlags")>0||
             Count("slowdownFlags")>0||Count("thermalFlags")>0||Count("rateChangePct")<=-5);
         if(Errors>0){
-            if(gpu&&state is "completed" or "diagnostic"){
+            if(state is "completed" or "diagnostic"){
                 reason=ruleOnly?"Сверка с правилами сцены не пройдена. Источник расхождения не установлен.":
                     $"Проверка завершена с расхождениями ({Errors}). Подробности в отчёте.";
             }
@@ -372,8 +394,5 @@ public static class Guard {
             throw new Stop($"Достигнут температурный предел. Дайте устройству остыть. Порог основного датчика {limit:0.#} °C.",protection:true);
         if(idle && s.Temp>=limit-8) throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }
-    public static double Duty(double sec, double temp, double limit) {
-        var ramp=sec<10?.18:sec<25?.36:sec<45?.55:.78;
-        return Math.Min(ramp,Math.Clamp((limit-temp)*.085,.08,.78));
-    }
+
 }

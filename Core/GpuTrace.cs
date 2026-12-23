@@ -28,13 +28,13 @@ public sealed record GpuTrace(
         double? FanRpm,double? Fan0Rpm,double? Fan1Rpm,double? Fan0Pct,double? Fan1Pct,double? Fps,
         bool? ThermalThrottling,bool? HardwareSlowdown,bool? PowerLimited);
 
-    public static GpuTrace Build(Report report) {
+    public static GpuTrace Build(Report report,List<Sample>? readings=null) {
         var v=report.Results;
         double? Get(string key)=>v.TryGetValue(key,out var value)&&double.IsFinite(value)?value:null;
         bool? Flag(string key)=>Get(key) is double n?n>0:null;
         int duration=report.Plan.Seconds;
         double origin=GpuTiming.Warmup(report);
-        var rows=report.Samples.Where(s=>s.Phase=="render"&&double.IsFinite(s.Sec)&&
+        var rows=(readings??report.Samples).Where(s=>s.Phase=="render"&&double.IsFinite(s.Sec)&&
             s.Sec>=origin-.011&&s.Sec<=origin+duration+3).ToArray();
         Metrics Measure(IEnumerable<Sample> samples){
             Metric Read(Func<Sample,double?> select){

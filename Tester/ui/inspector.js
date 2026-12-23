@@ -133,8 +133,8 @@ const InspectorUI=(()=>{
    const rows=[],source=profiles[kind][0]
    const row=(id,label,unit,value,group=source)=>rows.push({id,source:group,label,unit,value})
    if(kind==='gpu'&&s.phase==='render'){
-     row('dxLoad','Загрузка 3D','%',s.load,'DirectX 11')
-     row('pairs','Сверка кадров','пар/с',s.rate,'DirectX 11')
+     row('dxLoad','Загрузка 3D','%',s.load,renderApi())
+     row('pairs','Сверка кадров','пар/с',s.rate,renderApi())
    }
    for(const name of ['temp','load','hotspot','memoryC','mhz','memoryMhz','watts','rpm']){
      let [label,unit]=keys[name]
@@ -220,7 +220,8 @@ const InspectorUI=(()=>{
      p.remove.setAttribute('aria-label','Убрать график «'+p.title.textContent+'»')
    })
    el('insp-note').textContent=selected.some(c=>c.id==='dxLoad')&&!probing&&modeRanges[gpuMode]?
-     'Полоса на графике показывает цель '+gpuTargetLabel()+' в DirectX 11. При нагреве тестер снижает нагрузку.':
+     ringTest(singleTest)?renderApi()+' · цель 100%. На графике показаны замеры. Нагрузка подаётся без регулирования.':
+     'Полоса на графике показывает цель '+gpuTargetLabel()+' в '+renderApi()+'.':
      'Выберите до четырёх датчиков в списке. Пробелы означают, что в это время показаний не было.'
    draw()
  }
@@ -268,8 +269,8 @@ const InspectorUI=(()=>{
      ctx.fillStyle=line;ctx.fillRect(left,y(v),right-left,1)
    }
    if(dx&&!probing&&modeRanges[gpuMode]){
-     const [lo,hi]=isFlow99Run()?[99,100]:modeRanges[gpuMode]
-     ctx.fillStyle=blue;ctx.globalAlpha=.18;ctx.fillRect(left,y(hi),right-left,y(lo)-y(hi));ctx.globalAlpha=1
+     const [lo,hi]=[100,100]
+     ctx.fillStyle=blue;ctx.globalAlpha=.18;ctx.fillRect(left,y(hi),right-left,Math.max(1,y(lo)-y(hi)));ctx.globalAlpha=1
    }
    const gradient=ctx.createLinearGradient(0,0,0,bottom)
    gradient.addColorStop(0,blue+'55');gradient.addColorStop(1,blue+'00')

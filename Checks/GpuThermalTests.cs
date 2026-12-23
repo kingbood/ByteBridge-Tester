@@ -15,14 +15,41 @@ static class GpuThermalTests {
             return policy;
         }
         var mobile=Profile("GT 720M",GpuPlatform.Mobile);
-        foreach(string name in new[]{"vram","compute","dx","gl"}){
-            var isolatedPlan=new Plan("gpu",60){LocalGpu=name,GpuMode=1,RenderWidth=name is "dx" or "gl"?1920:0};
+        foreach(string name in new[]{"vram","compute","dx","gl","dx12","auto","rt","vulkan"}){
+            var isolatedPlan=new Plan("gpu",60){LocalGpu=name,GpuMode=1,RenderWidth=name is "dx" or "gl" or "auto"?1920:0};
             var isolatedReport=new Report(isolatedPlan){Model="GT 720M"};
             var local=new GpuThermals(isolatedReport,GpuPlatform.Mobile);
             local.CoreReadings!.Observe(73,52,null);
-            foreach(var c in new[]{57,73,81,100,105})local.Check(new Sample(1,"vram",c,c,c,Load:0),true);
-            Require(local.Standalone&&!isolatedReport.Results.ContainsKey("stopC"),"monitor only");
+            local.Check(new Sample(1,"render",50,50,50,Load:0),true);
+            Protected(()=>local.Check(new Sample(1,"render",local.Core)),"local stop");
+            Require(local.Standalone&&isolatedReport.Results["stopC"]==local.Core,"local guard");
             Protected(()=>local.Check(new Sample(1,"vram",null)),"lost sensors");
+            Require(local.Core==100&&local.Hotspot==81&&local.Memory==77&&local.RestC==null,"standalone boundaries "+name);
+            var desktopLocal=new GpuThermals(new Report(isolatedPlan),GpuPlatform.Desktop);
+            Require(desktopLocal.Core==100&&desktopLocal.Hotspot==87&&desktopLocal.Memory==83,"desktop boundaries");
+            var warm=new Sample(10,"render",99.9,80.9,76.9,Mhz:1000,Load:100);
+            local.Check(warm,true);
+            Protected(()=>local.Check(warm with{Hotspot=81}),"full hotspot stop");
+            Protected(()=>local.Check(warm with{MemoryC=77}),"full memory stop");
+            Protected(()=>GpuThermals.CheckSupervisor(105,isolatedPlan),"standalone supervisor");
+            GpuThermals.CheckSupervisor(104.9,isolatedPlan);
+            var before=warm with{Sec=9,Temp=54};
+            isolatedReport.Samples.Add(before);
+            int revoked=0;
+            local.CoreReadings.SuspendSubmissions=()=>revoked++;
+            local.CoreReadings.CheckBeforeTelemetry(local,99.9,80.9,76.9);
+            Require(revoked==0,"no hidden stop on rapid rise");
+            local.CoreReadings.CheckBeforeTelemetry(local,100,80.9,76.9);
+            Require(revoked==1,"immediate stop on limit");
+            isolatedReport.ObserveGpuSignals(warm with{Mhz=700,Load=0},before);
+            new ThrottleMonitor(isolatedReport).Observe("test",new(true,true,true));
+            GpuWarnings.ObservePower(isolatedReport,false);
+            isolatedReport.AssertCorrect(3);
+            isolatedReport.AssertCorrect(0);
+            isolatedReport.Finish("diagnostic","end");
+            Require(isolatedReport.State=="fault"&&isolatedReport.Errors==3&&
+                new[]{"gpuTemperatureRise","gpuLoadZeroDrops","gpuPerformanceDrops","gpuPowerLost","gpuThrottleWarnings","gpuSensorDisagreement"}
+                .All(k=>isolatedReport.Results[k]>0),"observations survive a mismatch");
         }
         {
             var plan=new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920};
@@ -149,7 +176,7 @@ static class GpuThermalTests {
         // Repeat the measured 720M peak and low load as a constant synthetic
         // input. We can check the scheduler, never infer what utilization
         // a real card will achieve from the duty budget.
-        var scene=new RenderControl(2);
+        var scene=new LegacyRenderControl(2);
         var adaptive=new AdaptiveDuty(true);
         var compute=new AdaptiveDuty(true);
         for(int i=0;i<120;i++){
@@ -175,7 +202,7 @@ static class GpuThermalTests {
         Protected(()=>adaptive.Observe(121,double.NaN,true),"invalid thermal reading");
         // A mobile sensor alternating by two degrees used to renew a
         // five-second hold on every second reading, indefinitely.
-        var oscillating=new RenderControl(2);
+        var oscillating=new LegacyRenderControl(2);
         var ramp=new AdaptiveDuty(true);
         void Feed(int t,int temp){
             oscillating.Observe(new Sample(t,"render",temp,Load:31),73,mobile);
@@ -201,7 +228,7 @@ static class GpuThermalTests {
         Require(oscillating.Cooling&&ramp.Cooling,"sensor gap restarts recovery");
         for(int t=116;t<125;t++)Feed(t,64);
         Require(oscillating.Cooling&&ramp.Cooling&&ramp.Budget<=.41,"nine-degree reserve cannot recover");
-        var fresh=new RenderControl(2);
+        var fresh=new LegacyRenderControl(2);
         fresh.Observe(new Sample(0,"render",59,Load:31),73,mobile);
         for(int i=0;i<3;i++)fresh.PairCompleted(.025);
         Require(!fresh.CanOverlap(1,.70,14),"wait for four retired pairs");
@@ -212,7 +239,7 @@ static class GpuThermalTests {
         // A recovered single reading at 55 -> 58 -> 55 must not ratchet
         // down either governor. Repeated sustained heat must still back off.
         var mobileRamp=new AdaptiveDuty(true);
-        var mobileRender=new RenderControl(2);
+        var mobileRender=new LegacyRenderControl(2);
         void Tick(int sec,int temp){
             mobileRamp.Observe(sec,73-temp,true);
             mobileRender.Observe(new Sample(sec,"render",temp,Load:22),73,mobile);
@@ -389,7 +416,7 @@ static class GpuThermalTests {
         p.Check(safe,true);
         foreach(var bad in new[]{safe with{Temp=73},safe with{Hotspot=86},safe with{MemoryC=77},safe with{Hotspot=105},safe with{Temp=null},safe with{Temp=double.NaN}}) {
             Protected(()=>p.Check(bad),"probe");
-            Protected(()=>new RenderControl(1).Observe(bad,p.Core,p),"3D");
+            Protected(()=>new LegacyRenderControl(1).Observe(bad,p.Core,p),"3D");
             var r=new Report(new Plan("gpu",1200));
             int reads=0;
             Protected(()=>new Engine(r,_=>{},()=>{},p).Run(()=>reads++==0?safe:bad,p.Core,_=>"vram",_=>throw new Exception("dispatched after trip")),"OpenCL");
@@ -397,7 +424,7 @@ static class GpuThermalTests {
         Protected(()=>p.Check(safe with{MemoryC=69},true),"VRAM start");
         Protected(()=>RenderControl.CheckStart(3,safe with{Hotspot=74},p.Core,p),"intensive headroom");
         Protected(()=>p.CheckRise(safe,safe with{Hotspot=77}),"rapid auxiliary rise");
-        var throttled=new RenderControl(2);
+        var throttled=new LegacyRenderControl(2);
         throttled.Observe(safe with{MemoryC=72},p.Core,p);
         Require(throttled.Cooling&&!throttled.CanCreditSleep&&GpuThermals.DutyCeiling(5)<=.12,"back off before trip");
         var dual=Profile("RTX 4070",GpuPlatform.Mobile,dual:true);

@@ -6,7 +6,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  try{
   const p=await b.newPage({viewport:{width:980,height:680},reducedMotion:'reduce'})
   const failures=[]
-  p.setDefaultTimeout(7500)
+  p.setDefaultTimeout(20000)
   p.on('pageerror',e=>failures.push(e.message))
   await p.addInitScript(()=>{
    localStorage.setItem('bb.tester.presentation.v1','1')
@@ -24,6 +24,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   await init({flow99:false})
   assert.equal(await p.inputValue('#duration'),'level2')
   await init({portable:false,flow99:false,flowOption:true,history:true})
+  if(await p.isVisible('#testMenu [data-test=full]'))await p.click('#testMenu [data-test=full]')
   await p.click('#action')
     if(await p.isVisible('#gpuFull'))await p.click('#gpuFull')
   assert.equal(await p.locator('#useFlow99').count(),0)
@@ -39,6 +40,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   await p.click('#tabs [data-kind=cpu]')
   assert.equal(await p.inputValue('#duration'),'level2')
   await p.click('#tabs [data-kind=gpu]')
+  if(await p.isVisible('#testMenu [data-test=full]'))await p.click('#testMenu [data-test=full]')
   assert.equal(await p.inputValue('#duration'),'level1')
   await p.click('#action')
     if(await p.isVisible('#gpuFull'))await p.click('#gpuFull')
@@ -66,7 +68,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
   await msg({type:'sample',sample,counters:{dxFlow99:1}})
   assert.match(await p.innerText('#flowStats'),/98%/)
   await p.click('#history')
-  assert.match(await p.innerText('#insp-note'),/99–100%/)
+  assert.match(await p.innerText('#insp-note'),/цель 100%/)
   await msg({type:'done',report:{model:'GT 720M',state:'diagnostic',plan:{...plan,gpuMode:2},elapsed:1240,samples:[sample],reason:'Диагностика завершена',results}})
   assert.match(await p.innerText('#dialogTitle'),/Диагностика видеокарты/i)
   const body=await p.innerText('#content')

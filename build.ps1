@@ -20,6 +20,7 @@ Invoke-CheckedProgram 'dotnet' @('publish','Tester','-c','Release','--no-restore
 Copy-Item 'Licenses' 'out/app/Licenses' -Recurse
 Add-ReleaseSignature 'out/app/ByteBridge.exe'
 Invoke-CheckedProgram 'node' @('Installer/manifest.mjs')
+Add-ReleaseSignature 'out/app/ByteBridgeHardwareSetup.exe'
 Invoke-CheckedProgram 'node' @('Installer/demo.mjs')
 Invoke-CheckedProgram 'makensis.exe' @('Installer/setup.nsi')
 Add-ReleaseSignature 'out/ByteBridge-Setup.exe'

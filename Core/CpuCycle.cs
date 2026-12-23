@@ -51,7 +51,7 @@ internal sealed class CpuCycle {
     public string Phase(double t)=>t<30?"ramp":t<benchStart?"stress":"bench";
     public double? Step(double t) {
         // Even a direct batch needs a fresh, valid sensor sample. Engine.Run
-        // still checks power, temperature rise, sampling delays and duty.
+        // still checks power, temperature and sampling delays.
         if(report.Samples.Count==0 || !report.Results.TryGetValue("stopC",out double limit) ||
            !double.IsFinite(limit) || !double.IsFinite(t))
             throw new Stop("Нет данных температурной защиты CPU.",protection:true);
@@ -60,7 +60,7 @@ internal sealed class CpuCycle {
             throw new Stop("Нет свежей температуры CPU.",protection:true);
         limit=Math.Min(limit,Guard.Limit("cpu"));
         Guard.Check(sample,limit);
-        var stage=CpuVectors.Select(t,benchStart,limit-sample.Temp!.Value,requested);
+        var stage=CpuVectors.Select(t,benchStart,requested);
         int vectorErrors=0,vectorSkipped=0;
         int errors=0,floatErrors=0,integerErrors=0,fp64Errors=0,fp64Skipped=0;
         // Keep the final SHA throughput measurement comparable to older runs.
@@ -110,17 +110,17 @@ internal sealed class CpuCycle {
             }
         });
         concurrency.Publish(report.Results);
-        report.Results["shaErrors"]=errors;
-        report.Results["cpuFloatErrors"]=floatErrors;
+        report.Results["shaErrors"]=report.Results.GetValueOrDefault("shaErrors")+errors;
+        report.Results["cpuFloatErrors"]=report.Results.GetValueOrDefault("cpuFloatErrors")+floatErrors;
         report.Results["cpuFloatChecks"]=(report.Passes/4+n)*64;
         report.Results["cpuIntegerChecks"]=(report.Passes/4+n)*64;
-        report.Results["cpuIntegerErrors"]=integerErrors;
+        report.Results["cpuIntegerErrors"]=report.Results.GetValueOrDefault("cpuIntegerErrors")+integerErrors;
         if(matrix)fp64Checks+=n*CpuMatrix.Elements-fp64Skipped;
         report.Results["cpuFp64Checks"]=fp64Checks;
-        report.Results["cpuFp64Errors"]=fp64Errors;
+        report.Results["cpuFp64Errors"]=report.Results.GetValueOrDefault("cpuFp64Errors")+fp64Errors;
         if(stage is CpuStage measured)
             report.Results[CpuVectors.Metric(measured)]+=n*CpuVectors.Outputs-vectorSkipped;
-        report.Results["cpuVectorErrors"]=vectorErrors;
+        report.Results["cpuVectorErrors"]=report.Results.GetValueOrDefault("cpuVectorErrors")+vectorErrors;
         report.AssertCorrect(errors+floatErrors+integerErrors+fp64Errors+vectorErrors,first?.Describe(report)??"");
         var delta=Math.Max(Stopwatch.GetElapsedTime(st).TotalSeconds,.000001);
         report.Passes+=n*4;
@@ -133,14 +133,14 @@ internal sealed class CpuCycle {
         foreach(var stage in CpuVectors.Available){
             if(requested!=null && requested!=stage)continue;
             if(report.Results[CpuVectors.Metric(stage)]==0)
-                report.Miss($"{CpuVectors.Name(stage)} · недостаточно температурного запаса или времени");
+                report.Miss($"{CpuVectors.Name(stage)} · недостаточно времени");
             else checkedAny=true;
         }
         // A custom run may not claim success based solely on SHA or matrices.
         // Preserve the original completion rules for unmodified site plans.
         if(!checkedAny && (report.Plan.Scenario||report.Plan.LocalTask=="cpu")){
             string name=requested is CpuStage chosen?CpuVectors.Name(chosen):"Авто";
-            throw new Stop($"Профиль CPU «{name}» не выполнен. Для проверки не хватило температурного запаса или времени.");
+            throw new Stop($"Профиль CPU «{name}» не выполнен. Для проверки не хватило времени.");
         }
         report.Results["sha256MiBs"]=Math.Round(bytes/time/1048576,2);
     }

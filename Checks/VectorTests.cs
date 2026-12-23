@@ -63,16 +63,16 @@ static class VectorTests {
             string key=CpuVectors.Metric(stage);
             double t=30+i*4;
             int reserve=stage switch {CpuStage.Avx512=>16,CpuStage.Fpu=>8,_=>12};
-            Require(CpuVectors.Select(t,96,reserve-.1)==null,"headroom gate "+stage);
+            Require(CpuVectors.Select(t,96)==stage,"fixed schedule "+stage);
             Step(t,82-reserve+.1);
-            Require(r.Results[key]==0,"no credit for heat-limited stage "+stage);
+            Require(r.Results[key]==batch,"warm verified batch "+stage);
             Step(t+.1,45);
-            Require(r.Results[key]==batch,"one verified batch "+stage);
+            Require(r.Results[key]==2*batch,"both verified batches "+stage);
         }
         Step(96,45);
         cycle.Finish();
         foreach(var stage in Enum.GetValues<CpuStage>())
-            Require(r.Results[CpuVectors.Metric(stage)]==(CpuVectors.Supported(stage)?batch:0),"stage counts and SHA isolation");
+            Require(r.Results[CpuVectors.Metric(stage)]==(CpuVectors.Supported(stage)?2*batch:0),"stage counts and SHA isolation");
         Require(r.Results["cpuVectorErrors"]==0&&r.Results["sha256MiBs"]>0&&
             r.Results["cpuIntegerChecks"]==16*r.Passes,"legacy counter semantics");
 
@@ -107,7 +107,7 @@ static class VectorTests {
                 job.Step(t);
             }
             At(29.99,45);
-            At(30,75); // Even scalar FPU needs a reserve of at least eight degrees.
+            At(30,75); // A warm first batch still counts when verified.
             int slots=plan.CpuProfile is null or "auto"?CpuVectors.Available.Length:4;
             for(int i=0;i<slots;i++)At(30.1+4*i,hot?75:45);
             At(96,45);
@@ -126,26 +126,24 @@ static class VectorTests {
                 Rejected(Custom(key));
                 continue;
             }
-            double reserve=mode switch {CpuStage.Avx512=>16,CpuStage.Fpu=>8,_=>12};
-            Require(CpuVectors.Select(41,96,reserve-.1,mode)==null&&
-                CpuVectors.Select(41,96,reserve,mode)==mode,"manual headroom "+key);
+            Require(CpuVectors.Select(41,96,mode)==mode,"manual stage "+key);
             var chosen=RunProfile(Custom(key),false);
             Require(chosen.State=="completed"&&chosen.Results["workers"]==1&&chosen.Passes==28&&
                 chosen.Results["sha256MiBs"]>0&&chosen.Results["cpuFp64Checks"]==6*CpuMatrix.Elements,
                 "manual CPU keeps all other phases "+key);
             foreach(var other in Enum.GetValues<CpuStage>())
-                Require(chosen.Results[CpuVectors.Metric(other)]==(other==mode?4*CpuVectors.Outputs:0),
+                Require(chosen.Results[CpuVectors.Metric(other)]==(other==mode?5*CpuVectors.Outputs:0),
                     "fixed CPU stage without fallback "+key);
             Require(chosen.Missing.All(s=>!s.StartsWith("AVX")&&!s.StartsWith("FPU")),
                 "unselected CPU stages were not expected");
-            var skipped=RunProfile(Custom(key),true);
-            Require(skipped.State=="incomplete"&&skipped.Errors==0&&skipped.Reason.Contains(CpuVectors.Name(mode))&&
-                skipped.Results[CpuVectors.Metric(mode)]==0,"no false success after cooling "+key);
+            var warm=RunProfile(Custom(key),true);
+            Require(warm.State=="completed"&&warm.Errors==0&&warm.Results[CpuVectors.Metric(mode)]==
+                chosen.Results[CpuVectors.Metric(mode)],"same CPU workload below cutoff "+key);
         }
         var auto=RunProfile(Custom("auto"),false);
         Require(auto.State=="completed"&&CpuVectors.Available.All(s=>auto.Results[CpuVectors.Metric(s)]>0),
             "custom auto rotates");
-        Require(RunProfile(Custom("auto"),true).State=="incomplete","custom auto requires some work");
+        Require(RunProfile(Custom("auto"),true).State=="completed","warm auto uses all available instructions");
         Require(RunProfile(new Plan("cpu",120),true).State=="completed","preserve standard CPU completion rules");
         Console.WriteLine($"{count} CPU vector checks passed ({string.Join(", ",CpuVectors.Available)})");
     }

@@ -180,17 +180,20 @@ static class SaturationTests {
             Check(stricter.Core<limits.Core&&limits.Core<GpuThermals.EmergencyC,"device-specific limit first");
             Protected(()=>hot.Observe(safe with{Temp=stricter.Core},stricter,false),"earlier driver limit");
         }
-        var sensors=new GpuCoreReadings(new Report(new Plan("gpu",1200)));
+        var telemetry=new Report(new Plan("gpu",1200));
+        var sensors=new GpuCoreReadings(telemetry);
         for(int i=0;i<100;i++)sensors.Observe(60,null,null);
         sensors.Observe(60,null,70);
         sensors.Observe(60,71,70);
         sensors.Observe(60,60,null);
         Protected(()=>sensors.Observe(null,null,null),"no core reading");
-        Protected(()=>sensors.Observe(60,76,null),"conflicting sources");
+        sensors.Observe(60,76,null);
+        Check(sensors.Spread==16&&!sensors.Consistent,"conflicting channels retained");
         sensors.Observe(60,60,null);
         sensors.Observe(60,70,null);
         sensors.Observe(60,72,null);
-        Protected(()=>sensors.Observe(60,71,null),"sustained sensor disagreement");
+        sensors.Observe(60,71,null);
+        Check(telemetry.Results["gpuSensorDisagreement"]>=4&&telemetry.Results["gpuCoreSpreadC"]==16,"sustained disagreement recorded");
         foreach(var platform in new[]{GpuPlatform.Mobile,GpuPlatform.Desktop,GpuPlatform.Unknown}){
             var plan=new Plan("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920};
             var report=new Report(plan);

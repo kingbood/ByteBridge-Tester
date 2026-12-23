@@ -82,10 +82,11 @@ const PassportView=(()=>{
    }
    if(x.vbiosVersionMatch===0)put('Версии VBIOS','Не совпадают')
    if(!local)put('Изменения настроек','Не проверялись')
-   if(!local||local==='dx'||local==='gl'||local==='auto'&&r.graphicsApi==='DirectX 11'){
-    const api=local==='gl'?'OpenGL':'DirectX 11'
+   if(!local||local==='dx'||local==='gl'||(local==='auto'||local==='dx12')&&x.dxFrames!=null){
+    const api=local==='gl'?'OpenGL':local&&r.graphicsApi==='DirectX 12'?'DirectX 12':'DirectX 11'
     if(x.dxWidth&&x.dxHeight)put('Разрешение',x.dxWidth+' × '+x.dxHeight)
     else if(p.renderWidth)put('Разрешение',p.renderWidth+' × '+p.renderWidth*9/16)
+    if(local)put('Средняя загрузка GPU',x.dxLoad,'%')
     put(api+' · пары кадров',x.dxFrames)
     put(api+' · частота',x.sceneFps??x.sceneAvg??x.dxFps,' FPS')
     put(api+' · ошибки',x.dxErrors)

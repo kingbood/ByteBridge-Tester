@@ -246,7 +246,7 @@ internal sealed unsafe partial class DirectXStress {
         bool clear=drain&&!carry;
         headroom=allowBatch&&!clear&&!resting;
         if(clear||resting)budget.Pause(now,pending>0);
-        else budget.Advance(now,pending>0,duty,report.Plan.DxOnly&&(headroom||report.Plan.FixedFlow&&allowPair));
+        else budget.Advance(now,pending>0,duty,(Ring||report.Plan.DxOnly)&&(headroom||report.Plan.FixedFlow&&allowPair));
         bool overlap=!clear&&!resting&&(headroom||allowPair)&&duty==1&&flow!.Milliseconds is >0 and <=200&&budget.Remaining==0;
         bool submitted=pending>0&&PollGraphics(now,overlap,96);
         PollComparison();
@@ -295,7 +295,7 @@ internal sealed unsafe partial class DirectXStress {
         bool resting=duty==0;
         headroom=overlap&&allowLoad&&!drain&&!resting;
         if(drain||resting)budget.Pause(now,pending>0);
-        else budget.Advance(now,pending>0,duty,report.Plan.DxOnly&&(headroom||report.Plan.FixedFlow&&overlap));
+        else budget.Advance(now,pending>0,duty,(Ring||report.Plan.DxOnly)&&(headroom||report.Plan.FixedFlow&&overlap));
         if(comparison!=null&&Stopwatch.GetElapsedTime(cpuSince).TotalSeconds>=1.5)
             throw new Stop("Direct3D 11 · Сверка кадров не отвечает. Нагрузка снята.",protection:true);
         bool submitted=pending>0&&PollGraphics(now,!drain&&overlap&&duty==1,iterations);
@@ -304,7 +304,7 @@ internal sealed unsafe partial class DirectXStress {
         // preview. Never start a second readback or exceed the two events.
         // With full clearance keep a second slot ready when a CPU check
         // is about to finish. Never enqueue on a failed or draining pair.
-        bool topUp=report.Plan.DxOnly&&headroom&&pending==1&&comparison is {IsCompletedSuccessfully:true}&&
+        bool topUp=(Ring||report.Plan.DxOnly)&&headroom&&pending==1&&comparison is {IsCompletedSuccessfully:true}&&
             flow!.Milliseconds is >0 and <=100;
         if(!submitted&&!drain&&overlap&&duty==1&&(pending==0||topUp)&&comparison!=null&&
            (!comparison.IsCompleted||comparison.IsCompletedSuccessfully&&comparison.Result.Result.Errors==0)&&

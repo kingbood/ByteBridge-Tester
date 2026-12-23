@@ -114,10 +114,10 @@ internal sealed class FocusedCpu {
         var x=report.Results;
         concurrency.Publish(x);
         if(first!=null){
-            x["cpuFocusedErrors"]=1;
+            x["cpuFocusedErrors"]=x.GetValueOrDefault("cpuFocusedErrors")+1;
             report.AssertCorrect(1,first.Describe(report));
         }
-        x["cpuFocusedErrors"]=0;
+        x.TryAdd("cpuFocusedErrors",0);
         report.Passes++;
         if(mode is "integer" or "memory")x["cpuIntegerChecks"]=x.GetValueOrDefault("cpuIntegerChecks")+(mode=="integer"?32768:1024)*lanes;
         if(mode=="fpu"){

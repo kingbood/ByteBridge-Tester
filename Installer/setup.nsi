@@ -7,11 +7,11 @@ InstallDir "$LOCALAPPDATA\Programs\ByteBridgeTester"
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 BrandingText "ByteBridge   •   1.0"
-VIProductVersion "1.6.49.0"
+VIProductVersion "1.6.52.0"
 VIAddVersionKey "ProductName" "ByteBridge Hardware Tester"
-VIAddVersionKey "ProductVersion" "1.6.49"
+VIAddVersionKey "ProductVersion" "1.6.52"
 VIAddVersionKey "FileDescription" "ByteBridge Hardware Tester Setup"
-VIAddVersionKey "FileVersion" "1.6.49"
+VIAddVersionKey "FileVersion" "1.6.52"
 VIAddVersionKey "LegalCopyright" "ByteBridge"
 !define MUI_ICON "../Tester/app.ico"
 !define MUI_UNICON "../Tester/app.ico"
@@ -47,7 +47,7 @@ Section
   WriteRegStr HKCU "Software\Classes\bytebridge\DefaultIcon" "" '"$INSTDIR\BB-085.ico",0'
   WriteRegStr HKCU "Software\Classes\bytebridge\shell\open\command" "" '"$INSTDIR\ByteBridge.exe" "%1"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayName" "ByteBridge Hardware Tester"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayVersion" "1.6.49"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayVersion" "1.6.52"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "Publisher" "ByteBridge"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "DisplayIcon" "$INSTDIR\BB-085.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\ByteBridgeTester" "UninstallString" '"$INSTDIR\Uninstall.exe"'

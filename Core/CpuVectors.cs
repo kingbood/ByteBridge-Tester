@@ -59,13 +59,11 @@ internal static class CpuVectors {
         _=>throw new ArgumentOutOfRangeException(nameof(stage))
     };
 
-    // A fixed profile replaces only the four-second rotation. Never extend
-    // the stress interval or lower the reserve to make up skipped batches.
-    internal static CpuStage? Select(double t,double benchStart,double margin,CpuStage? requested=null) {
+    // Fixed time slots. CpuCycle and CpuLoad validate fresh temperatures before dispatch.
+    internal static CpuStage? Select(double t,double benchStart,CpuStage? requested=null) {
         if(t<30 || t>=benchStart)return null;
         var stage=requested??Available[(int)((t-30)/4)%Available.Length];
-        double reserve=stage switch {CpuStage.Avx512=>16,CpuStage.Fpu=>8,_=>12};
-        return margin>=reserve?stage:null;
+        return stage;
     }
 
     // |x_j| = |start + j*step| <= 786432. Products and sums

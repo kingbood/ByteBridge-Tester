@@ -68,7 +68,27 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
     public string? Source {get;private set;}
     public string SensorState {get;private set;}="unavailable";
     public bool HasMargin {get;private set;}
+    internal ThrottleFlags? Flags {get;private set;}
+    internal double? Margin {get;private set;}
+    readonly HardwareBridge? bridge=HardwareBridge.Active?new HardwareBridge():null;
+    public HardwareBridge.Timing[][]? Spd()=>bridge?.Ask<HardwareBridge.Timing[][]>(9);
     public Sample Read() {
+        if(bridge!=null){
+            var packet=bridge.Cpu();
+            if(started&&packet.Sensor.Temp==null)throw ThrottleMonitor.Lost(report,"CPU");
+            started=true;
+            SensorState=packet.State;CoolingTarget=packet.Target;
+            if(packet.Source!=null){
+                Source=packet.Source+" · ByteBridge Hardware";
+                report.Field(report.Plan.Combined?"Датчик температуры CPU":"Датчик температуры",Source);
+            }
+            if(packet.Margin is double m){
+                HasMargin=true;
+                report.Results["minTjMarginC"]=Math.Min(report.Results.GetValueOrDefault("minTjMarginC",m),m);
+            }
+            throttle.Observe("Intel · IA32_PACKAGE_THERM_STATUS",packet.Flags);
+            return packet.Sensor;
+        }
         if(started)return Poll();
         // Confirm live channels before the caller can start a workload.
         var first=Poll();
@@ -160,6 +180,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
                 double d=(bits>>16)&127;
                 margin=Math.Min(margin??d,d);
             }
+            Flags=flags;
             throttle.Observe("Intel · IA32_PACKAGE_THERM_STATUS",flags);
         }
         watch.Complete();
@@ -171,6 +192,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
         } else if(CoolingTarget.HasValue && verified!=CoolingTarget)
             throw ThrottleMonitor.Lost(report,"Intel TjMax");
         if(Source!=null)report.Field(report.Plan.Combined?"Датчик температуры CPU":"Датчик температуры",Source);
+        Margin=margin;
         if(margin.HasValue) {
             HasMargin=true;
             report.Results["minTjMarginC"]=Math.Min(report.Results.GetValueOrDefault("minTjMarginC",margin.Value),margin.Value);
@@ -181,5 +203,5 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             Watts:ThermalWatch.Metric(sensors,SensorType.Power,n=>n.Contains("Package"),2000),
             Load:ThermalWatch.Metric(sensors,SensorType.Load,n=>n=="CPU Total",100));
     }
-    public void Dispose(){module?.Close();amd?.Close();}
+    public void Dispose(){bridge?.Dispose();module?.Close();amd?.Close();}
 }

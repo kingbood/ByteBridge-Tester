@@ -19,6 +19,14 @@ static class AdvancedGpuTests {
             Require(p.Valid()&&p.Isolated,"standalone request");
             Require(!(p with{Level=1}).Valid()&&!(p with{VramPercent=80}).Valid()&&!(p with{Seconds=59}).Valid(),"invalid request");
         }
+        foreach(string test in new[]{"dx","dx12","gl","auto"}){
+            var local=new Plan("gpu",60){GpuMode=3,RenderWidth=1920,LocalGpu=test};
+            foreach(int width in Plan.SelectableRenderWidths)
+                Require((local with{RenderWidth=width}).Valid(),"Flow resolution "+test);
+            Require(!(local with{RenderWidth=1919}).Valid(),"reject invalid size");
+            var safety=new GpuThermals(new Report(local),GpuPlatform.Mobile,warning:94);
+            Require(safety.Core<=78,"keep driver margin "+test);
+        }
         var report=new Report(new Plan("gpu",1200){Level=1,RenderWidth=1920,GpuMode=2});
         var r=report.Results;
         r["vramTotalMiB"]=2048;r["videoBudgetMiB"]=1691.4;r["gpuShared"]=0;r["vramStepMiB"]=1;

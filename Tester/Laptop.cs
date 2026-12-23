@@ -214,7 +214,9 @@ sealed partial class MainForm {
         if(resume&&prior==null)throw new Stop("Проверьте уровень и тип диска.");
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(updateCancel.Token);
         bool unplugged=false,gpuStage=false;
-        bool gpuReport=false,gpuFinishedWithErrors=false,gpuProtectionStop=false;
+        bool gpuReport=false,gpuFinishedWithErrors=false,gpuProtectionStop=false,cycleFindings=false;
+        var diagnosticStages=new List<JsonElement>();
+        var findings=new List<string>();
         using var watchdog=new System.Windows.Forms.Timer{Interval=1000};
         watchdog.Tick+=(_,_)=>{
             // GPU is the last stage. Its own worker logs the power change
@@ -310,7 +312,11 @@ sealed partial class MainForm {
                 await Run(plan,true,at>0,boardReview:plan.Kind=="mb"?boardReview:null);
                 cancel.Token.ThrowIfCancellationRequested();
                 if(saved is not JsonElement report)throw new Stop("Нет отчёта этапа.");
-                if(!cycle.Accept(plan,report)){
+                diagnosticStages.Add(report.Clone());
+                bool accepted=cycle.Accept(plan,report);
+                if(!accepted&&cycle.KeepFindings(plan,report)){
+                    findings.Add(phase);
+                }else if(!accepted){
                     var why=report.GetProperty("reason").GetString();
                     if(gpuStage&&report.GetProperty("plan").Deserialize<Plan>(Wire.Opt)==plan&&
                        report.GetProperty("state").GetString() is "fault" or "incomplete"){
@@ -330,13 +336,22 @@ sealed partial class MainForm {
                     throw new Stop(report.GetProperty("state").GetString()=="completed"||string.IsNullOrWhiteSpace(why)
                         ?"Проверку остановило предупреждение оборудования. Проверьте журнал диагностики.":why);
                 }
-                if(OfflineProgress){
+                if(OfflineProgress&&!cycle.DiagnosticOnly){
                     if(ProgressStore.Write(Scope("laptop"),cycle.Capture(manual)))ProgressStore.Clear(key);
                     else Send(new{type="saveWarning"});
                 }
-                Send(new{type="laptopStage",stage=cycle.Stages[i]});
+                Send(new{type="laptopStage",stage=cycle.Stages[i],accepted});
             }
             var stages=cycle.Stages;
+            if(cycle.DiagnosticOnly){
+                cycleFindings=true;
+                reason="Все этапы выполнены. Ошибки или предупреждения на этапах "+string.Join(", ",findings)+". Сохраните JSON. Паспорт не выдан.";
+                // Diagnostic output has no ticket, issuer, signature or upload path.
+                laptopFile=JsonSerializer.SerializeToElement(new{schema="ByteBridge.local-findings.v1",started,stages,reports=diagnosticStages,reason},Wire.Opt);
+                progressNotebook=null;
+                ProgressStore.Clear(Scope("laptop"));
+                return;
+            }
             phase="Паспорт";
             cancel.Token.ThrowIfCancellationRequested();
             if(target is {} bound&&reason==""){
@@ -360,10 +375,16 @@ sealed partial class MainForm {
         }catch(Exception e){
             reason=phase+" · "+(unplugged?"Отключено питание от сети.":cancel.IsCancellationRequested?"Проверка отменена.":e is Stop?e.Message:"Проверка прервана. "+e.GetType().Name);
         }finally{
+            if(!string.IsNullOrEmpty(reason)&&!cycleFindings&&diagnosticStages.Count>0){
+                laptopFile=JsonSerializer.SerializeToElement(new{schema="ByteBridge.local-interrupted.v1",started,
+                    stages=progressNotebook?.Stages,reports=diagnosticStages,reason},Wire.Opt);
+                gpuReport=false;
+                if(progressNotebook?.DiagnosticOnly==true)progressNotebook=null;
+            }
             watchdog.Stop();StopWorker();saved=null;scenarioCancel=null;busy=false;
             if(!prompted&&!IsDisposed&&!updateCancel.IsCancellationRequested){
                 var checkpoint=StageCheckpoint(progressNotebook);
-                Send(new{type="laptopEnd",reason,summary,canSave=laptopFile.HasValue,gpuReport,gpuFinishedWithErrors,gpuProtectionStop,
+                Send(new{type="laptopEnd",reason,summary,cycleFindings,canSave=laptopFile.HasValue,gpuReport,gpuFinishedWithErrors,gpuProtectionStop,
                     resumeIndex=progressNotebook?.Next,at=checkpoint?.Seconds??0,
                     dxWarmupSec=checkpoint?.Values.GetValueOrDefault("dxWarmupSec")??0,mode=progressNotebook?.Current?.GpuMode});
             }

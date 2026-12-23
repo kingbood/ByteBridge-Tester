@@ -59,6 +59,7 @@ static class Program {
     }
     [STAThread] static void Main(string[] args) {
         Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+        if(args is ["--hardware-service"]){HardwareBridge.Host();return;}
         if(args is ["--inspect"]) {Inspector.Run();return;}
         if(args is ["--worker"]) {Worker.MainLoop();return;}
         if(SharedSystemDpi()){
@@ -68,7 +69,7 @@ static class Program {
         }else ApplicationConfiguration.Initialize();
         // This local shortcut opens a tab only. It never accepts a job, starts
         // a test or transfers parameters from a listing to an elevated process.
-        if((args is ["--local-storage", "ssd" or "hdd"] or ["--local-ram","ram"])&&SensorAccess.Elevated()){
+        if((args is ["--local-storage", "ssd" or "hdd"] or ["--local-ram","ram"] or ["--local-cpu","cpu"])&&SensorAccess.Elevated()){
             Application.Run(new MainForm(new Launch(null,null),args[1]));
             return;
         }
@@ -293,12 +294,22 @@ sealed partial class MainForm : Form {
                     Directory.CreateDirectory(Logs);
                     Process.Start(new ProcessStartInfo(Logs){UseShellExecute=true})?.Dispose();
                     break;
+                case "installHardware" when LocalOnly&&launch.Notebook==null&&assignment==null&&initialized&&
+                        !booting&&!busy&&!checking&&!submitted&&!SensorAccess.Elevated()&&!HardwareBridge.Active:
+                    try{
+                        using var setup=Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"ByteBridgeHardwareSetup.exe"),"--install"){
+                            UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory
+                        });
+                        if(setup!=null)await setup.WaitForExitAsync();
+                    }catch(System.ComponentModel.Win32Exception){}
+                    Send(new{type="hardwareSetup",ok=HardwareBridge.Active});
+                    break;
                 case "openStorageAdmin" when LocalOnly&&launch.Notebook==null&&assignment==null&&initialized&&
                         !booting&&!busy&&!checking&&!submitted&&!SensorAccess.Elevated():
                     var part=m.GetProperty("kind").GetString();
-                    if(part is not ("ssd" or "hdd" or "ram"))break;
+                    if(part is not ("ssd" or "hdd" or "ram" or "cpu"))break;
                     try{
-                        using var elevated=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,part=="ram"?"--local-ram ram":"--local-storage "+part){
+                        using var elevated=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,part=="cpu"?"--local-cpu cpu":part=="ram"?"--local-ram ram":"--local-storage "+part){
                             UseShellExecute=true,Verb="runas",WorkingDirectory=AppContext.BaseDirectory
                         });
                         Send(new{type="storageAdmin",opened=elevated!=null});
@@ -509,6 +520,7 @@ sealed partial class MainForm : Form {
         };
         using var p=new Process{StartInfo=psi};
         using var job=new Job();
+        previewPending=false;
         using var journal=new RunJournal(Logs,plan);
         currentLog=journal;
         bool loading=false;
@@ -595,9 +607,9 @@ sealed partial class MainForm : Form {
                 if(type=="sample") {
                     meterSampleReady=true;
                     loading=true;
-                    if(plan.Kind=="gpu"&&plan.LocalGpu==null&&message.GetProperty("sample").TryGetProperty("temp",out var coreTemp)
+                    if(plan.Kind=="gpu"&&message.GetProperty("sample").TryGetProperty("temp",out var coreTemp)
                         &&coreTemp.ValueKind==JsonValueKind.Number)
-                        GpuThermals.CheckSupervisor(coreTemp.GetDouble(),dualCycle:message.TryGetProperty("counters",out var watch)&&
+                        GpuThermals.CheckSupervisor(coreTemp.GetDouble(),plan,dualCycle:message.TryGetProperty("counters",out var watch)&&
                             (watch.TryGetProperty("apiDuration",out _)||watch.TryGetProperty("handoff",out _)||
                              watch.TryGetProperty("dualApi",out var dual)&&dual.GetDouble()==1));
                     if(assignment!=null){

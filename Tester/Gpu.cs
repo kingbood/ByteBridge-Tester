@@ -98,7 +98,7 @@ internal sealed partial class Worker {
             // live RAM/commit and GPU page checks after creating the device.
             long renderMiB=r.Plan.Width>640?((long)r.Plan.Width*r.Plan.Height*32+1048575)/1048576:0;
             bool measured=!probe&&!r.Plan.Combined&&!r.Plan.Scenario&&!r.Plan.DxProbe&&!r.Plan.Flow99&&
-                (r.Plan.LocalGpu is null or "vram")&&!GpuSelection.Integrated(card)&&mib>0;
+                (r.Plan.LocalGpu is null or "vram" or "dx" or "gl" or "dx12" or "auto")&&!GpuSelection.Integrated(card)&&mib>0;
             var need=GpuMemoryBudget.StartRequirements(renderMiB,measured);
             var initial=SystemMemory.Read();
             if(initial.AvailableMiB>0&&initial.CommitMiB>0&&
@@ -155,7 +155,7 @@ internal sealed partial class Worker {
             bool saturation=(Slots.Flow99||r.Plan.Flow99)&&automatic&&!restoring&&!online&&!cycle&&
                 r.Plan is {Level:1,Seconds:1200,Scenario:false,Combined:false,DxProbe:false};
             var caps=DirectXStress.WindowsLimits(dx.Luid??card.Luid);
-            var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:saturation);
+            var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:false,direct:!probe&&!r.Plan.DxProbe&&r.Plan.LocalGpu==null);
             if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
             Identify();
             using var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
@@ -317,14 +317,13 @@ internal sealed partial class Worker {
                 }
                 int mode=RenderControl.Automatic(samples,limits);
                 r.SelectGpuLoad(mode);
-                if(mode<3)r.Field("Автоматическая нагрузка",
-                    "Для полной нагрузки недостаточно данных о нагреве или температурного запаса.");
+                r.Field("Автоматическая нагрузка","Полная подача команд. Доступные датчики определяют состав отчёта.");
                 if(saturation){
                     if(shared||mode<2)
                         throw new Stop("Для проверки 99–100% нужна выделенная видеокарта с контролем температуры.",protection:true);
                     r.Results["dxFlow99"]=1;
                     r.Results["gpuEmergencyC"]=GpuThermals.EmergencyC;
-                    r.Field("Автоматическая нагрузка","Локальная диагностика · цель 99–100% на 600 с. При нагреве или ограничениях драйвера нагрузка снижается.");
+                    r.Field("Автоматическая нагрузка","Локальная диагностика · цель 99–100% на 600 с. Полная подача команд при свежих показаниях температуры.");
                     r.Field("Термозащита GPU",$"{r.Facts["Термозащита GPU"]} · остановка при {limits.Core} °C, аварийная отсечка {GpuThermals.EmergencyC} °C");
                 }
                 Send(new{type="gpuSelected",mode,flow99=saturation});
@@ -346,7 +345,28 @@ internal sealed partial class Worker {
                 }finally{r.Elapsed=clock.Elapsed.TotalSeconds;}
                 return;
             }
-            if(local is "dx12" or "rt" or "vulkan"){
+            void RunRing(Report frames,Func<double,bool,int,bool,bool,RenderTick> pump){
+                using var live=new GpuLiveFeed(r,(sample,counters,passes)=>Send(new{type="sample",sample,counters,passes}));
+                // DX11 owns its timer. GL and DX12 need the same precision
+                // for polling pending work on Windows as the sale runner.
+                bool fine=local!="dx"&&DirectXStress.timeBeginPeriod(1)==0;
+                try{Engine(limits,live.Publish).LocalGraphics(frames,Read,pump);}
+                finally{if(fine)DirectXStress.timeEndPeriod(1);}
+            }
+            if(local=="dx12"){
+                DuringAllocation();
+                r.GraphicsApi="DirectX 12";
+                using var native=new Dx12Diagnostic(adapter!.Value,false);
+                var frames=new Report(r.Plan){GraphicsApi=r.GraphicsApi};
+                var flight=new Dx12Flight(frames,native,Preview,dx.PreviewSize);
+                DuringAllocation();
+                monitor.BeginWindow();
+                try{RunRing(frames,flight.Pump);}
+                finally{FinishPreview();}
+                if(r.Results.GetValueOrDefault("dx12Checks")==0)throw new Stop("Нет контрольных кадров DirectX 12.");
+                return;
+            }
+            if(local is "rt" or "vulkan"){
                 DuringAllocation();
                 using var gfx=new GraphicsChecks(r,card.Vendor,adapter!.Value,[local]);
                 monitor.BeginWindow();
@@ -357,15 +377,20 @@ internal sealed partial class Worker {
                 DuringAllocation();
                 bool gl=r.Plan.LocalGpu=="gl";
                 r.GraphicsApi=gl?"OpenGL":"DirectX 11";
+                var frames=new Report(r.Plan){GraphicsApi=r.GraphicsApi};
+                r.Results["dxWidth"]=r.Plan.Width;r.Results["dxHeight"]=r.Plan.Height;
                 monitor.BeginWindow();
                 try{
                     if(gl){
                         using var context=new GlContext(card,r);
-                        var renderer=new GlFlight(r,context.Get,Preview,dx.PreviewSize);
+                        var renderer=new GlFlight(frames,context.Get,Preview,dx.PreviewSize);
                         DuringAllocation();
                         monitor.BeginWindow();
-                        Engine(limits).LocalGraphics(Read,renderer.Pump);
-                    }else Engine(limits).LocalGraphics(Read,dx.Pump);
+                        RunRing(frames,renderer.Pump);
+                    }else{
+                        dx.UseRenderReport(frames);
+                        RunRing(frames,dx.Pump);
+                    }
                 }finally{FinishPreview();}
                 return;
             }
@@ -495,12 +520,6 @@ internal sealed partial class Worker {
             if(r.Plan.LocalGpu=="vram"){
                 Engine(limits).Gpu(workload,Read,limits.Core,_=>throw new Stop("Рендеринг в режиме VRAM запрещён."));
                 return;
-            }
-            bool allowPulses=!dual&&(automatic||cycle&&!restoring||restoring&&r.Results.ContainsKey("dxPulseCount")) &&
-                !shared && r.Plan.SelectedMode==2 && (idle.Hotspot==null||idle.MemoryC==null);
-            if(allowPulses&&!saturation){
-                r.Results.TryAdd("dxPulseCount",0);
-                r.Field("Автоматическая нагрузка","Нет части термодатчиков. При стабильном нагреве возможны короткие пробы до 100%. Фактическая загрузка указана отдельно.");
             }
             using var additions=checks.Length==0?null:new GraphicsChecks(r,card.Vendor,adapter!.Value,checks);
             Engine(limits).Gpu(workload,Read,limits.Core,dx.Step,n=>dx.ExtraDraws=n,

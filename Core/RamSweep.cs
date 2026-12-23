@@ -74,7 +74,7 @@ internal sealed class RamSweep(bool gentle,int chunkWords=RamSweep.WordsPerMiB) 
 
     void Advance(int length,long words,Report report){
         if(!Filling){
-            report.Results["ramErrors"]=0;
+            report.Results.TryAdd("ramErrors",0);
             if(phase is Phase.Forward or Phase.ReadOnly && report.Results.ContainsKey("ramProof"))
                 report.Results["ramFirstReadMiB"]=Math.Max(report.Results.GetValueOrDefault("ramFirstReadMiB"),(processed+length)/(double)WordsPerMiB);
         }
@@ -102,7 +102,11 @@ internal sealed class RamSweep(bool gentle,int chunkWords=RamSweep.WordsPerMiB) 
         }
     }
 
-    internal static void Check(Span<uint> data,long start,uint pass,Report? report,bool reverse,bool invert){
+    internal static void Check(Span<uint> data,long start,uint pass,Report? report,bool reverse,bool invert,Action<long,uint,uint,uint>? record=null){
+        void Mismatch(long word,uint expected,uint actual){
+            if(record!=null)record(word,pass,expected,actual);
+            else Fault(report,word,pass,expected,actual);
+        }
         uint seed=Seed(start,pass);
         if(pass%12<=3&&Vector.IsHardwareAccelerated&&data.Length%Vector<uint>.Count==0){
             // Check before writing, including on the descending traversal.
@@ -116,7 +120,7 @@ internal sealed class RamSweep(bool gentle,int chunkWords=RamSweep.WordsPerMiB) 
                     for(int n=0;n<Vector<uint>.Count;n++){
                         int lane=reverse?Vector<uint>.Count-n-1:n;
                         if(actual[lane]!=expected[lane])
-                            Fault(report,start+k*Vector<uint>.Count+lane,pass,expected[lane],actual[lane]);
+                            Mismatch(start+k*Vector<uint>.Count+lane,expected[lane],actual[lane]);
                     }
                 }
                 if(invert)vectors[k]=~expected;
@@ -125,18 +129,18 @@ internal sealed class RamSweep(bool gentle,int chunkWords=RamSweep.WordsPerMiB) 
         }
         for(int i=reverse?data.Length-1:0;(uint)i<(uint)data.Length;i+=reverse?-1:1){
             uint expected=Patterns.Word(unchecked(seed+(uint)i),pass), actual=data[i];
-            if(actual!=expected)Fault(report,start+i,pass,expected,actual);
+            if(actual!=expected)Mismatch(start+i,expected,actual);
             if(invert)data[i]=~expected;
         }
     }
-    internal static void Fault(Report? report,long word,uint pass,uint expected,uint actual){
+    internal static void Fault(Report? report,long word,uint pass,uint expected,uint actual,long count=1){
         if(report==null)throw new RamMismatch(word,pass,expected,actual);
         uint diff=actual^expected;
         long offset=word*4+BitOperations.TrailingZeroCount(diff)/8;
-        report.Results["ramErrors"]=1;
-        report.Results["ramFaultOffset"]=offset;
-        report.Results["ramFaultBits"]=BitOperations.PopCount(diff);
-        report.Results["ramFaultPattern"]=pass%12+1;
-        report.AssertCorrect(1,$"ОЗУ · шаблон №{pass%12+1}, смещение в буфере {offset} байт. Ожидалось {expected:X8}, получено {actual:X8}. ");
+        report.Results["ramErrors"]=report.Results.GetValueOrDefault("ramErrors")+count;
+        report.Results.TryAdd("ramFaultOffset",offset);
+        report.Results.TryAdd("ramFaultBits",BitOperations.PopCount(diff));
+        report.Results.TryAdd("ramFaultPattern",pass%12+1);
+        report.AssertCorrect(count,$"ОЗУ · шаблон №{pass%12+1}, смещение в буфере {offset} байт. Ожидалось {expected:X8}, получено {actual:X8}. ");
     }
 }

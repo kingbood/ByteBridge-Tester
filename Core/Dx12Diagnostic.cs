@@ -154,6 +154,7 @@ public sealed unsafe partial class Dx12Diagnostic : IDisposable {
     public Dx12Batch Step(uint seed,Func<bool>? allowed=null){
         lock(gate){
             ObjectDisposedException.ThrowIf(closed,this);
+            if(ringRoot!=0)throw new InvalidOperationException();
             if(failed)throw new Stop("DirectX 12 · очередь остановлена. Начните новый тест.");
             try{
                 if(recorded){
@@ -177,13 +178,14 @@ public sealed unsafe partial class Dx12Diagnostic : IDisposable {
     ulong Completed()=>((delegate* unmanaged[Stdcall]<nint,ulong>)Method(fence,8))(fence);
     int DeviceStatus()=>((delegate* unmanaged[Stdcall]<nint,int>)Method(device,37))(device);
 
-    void Submit(){
+    void Submit(bool wait=true){
         nint one=commands;
         ++submitted;
         inFlight=true;
         ((delegate* unmanaged[Stdcall]<nint,uint,nint*,void>)Method(queue,10))(queue,1,&one);
         Check(((delegate* unmanaged[Stdcall]<nint,nint,ulong,int>)Method(queue,14))
             (queue,fence,submitted),"Signal");
+        if(!wait)return;
         if(Completed()<submitted){
             Check(((delegate* unmanaged[Stdcall]<nint,ulong,nint,int>)Method(fence,9))
                 (fence,submitted,ready.SafeWaitHandle.DangerousGetHandle()),"SetEventOnCompletion");

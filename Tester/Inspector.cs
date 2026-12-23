@@ -44,6 +44,7 @@ internal static class Inspector {
         bool opened=false;
         var timer=Stopwatch.StartNew();
         try{
+            using var bridge=mode!="headerGpu"&&HardwareBridge.Active?new HardwareBridge():null;
             do{
                 // During a run the worker owns the stress lock and supplies its own device.
                 // The companion reads only the other group, never the active GPU.
@@ -54,6 +55,7 @@ internal static class Inspector {
                         if(mode!="headerGpu")try{pc.IsCpuEnabled=true;}catch(Exception){}
                         if(mode!="headerCpu")try{pc.IsGpuEnabled=true;}catch(Exception){}
                     }
+                    var remote=bridge?.Cpu().Sensor;
                     var devices=new List<object>();
                     foreach(var hw in pc.Hardware){
                         bool cpu=hw.HardwareType==HardwareType.Cpu;
@@ -70,10 +72,10 @@ internal static class Inspector {
                         double? Peak(string unit)=>rows.Where(x=>x.Unit==unit&&x.Label.StartsWith("CPU Core #"))
                             .Select(x=>(double?)x.Value).Max();
                         devices.Add(new{cpu,name=Inventory.Clean(hw.Name),id=hw.Identifier.ToString(),
-                            temp=cpu?Value("°C","CPU Package","Core Max","Core (Tctl/Tdie)")??Peak("°C"):Value("°C","GPU Core"),
-                            load=cpu?Value("%","CPU Total"):Value("%","GPU Core","GPU Render/Compute","D3D 3D"),mhz=cpu?Peak("МГц")??Value("МГц","CPU Core"):Value("МГц","GPU Core","GPU Clock"),
+                            temp=cpu?remote?.Temp??Value("°C","CPU Package","Core Max","Core (Tctl/Tdie)")??Peak("°C"):Value("°C","GPU Core"),
+                            load=cpu?remote?.Load??Value("%","CPU Total"):Value("%","GPU Core","GPU Render/Compute","D3D 3D"),mhz=cpu?remote?.Mhz??Peak("МГц")??Value("МГц","CPU Core"):Value("МГц","GPU Core","GPU Clock"),
                             volts=Value("В",cpu?"CPU Core":"GPU Core",cpu?"Vcore":"GPU Core Voltage"),
-                            watts=Value("Вт",cpu?"CPU Package":"GPU Package","GPU Power"),
+                            watts=(cpu?remote?.Watts:null)??Value("Вт",cpu?"CPU Package":"GPU Package","GPU Power"),
                             used=Value("МиБ","GPU Memory Used","D3D Dedicated Memory Used"),
                             total=Value("МиБ","GPU Memory Total","D3D Dedicated Memory Total")});
                     }
@@ -163,12 +165,17 @@ internal static class Inspector {
             var timer=Stopwatch.StartNew();
             var failedDisks=new Dictionary<IHardware,TimeSpan>();
             var board=new BoardSensors();
+            using var bridge=HardwareBridge.Active?new HardwareBridge():null;
             bool legacy=CpuThermometry.Detect().UnsupportedAmd;
             var identities=new Dictionary<string,(string Source,string Label,string Unit)>();
             var batteries=new Dictionary<IHardware,int>();
             do {
                 bool partial=!complete;
                 var rows=new List<Channel>();
+                if(bridge?.Inspect() is {} snapshot){
+                    if(snapshot.Temp is double t)rows.Add(new("service-cpu","ByteBridge Hardware","CPU · максимум","°C",t));
+                    if(snapshot.MemoryC is double m)rows.Add(new("service-dimm","ByteBridge Hardware","DIMM · максимум","°C",m));
+                }
                 if(legacy && LegacyAmdReference.Read() is double reference)
                     rows.Add(new("amd-reference","HWiNFO · справочно","CPU · датчик AMD","°C",reference));
                 var ram=SystemMemory.Read();

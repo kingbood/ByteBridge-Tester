@@ -42,6 +42,19 @@ public static class Laptop {
         }
         return result;
     }
+    // Continuing a diagnostic and accepting a sale certificate are separate decisions.
+    public static bool FinishedWithFindings(Plan plan,JsonElement report){
+        if(!plan.Valid()||report.ValueKind!=JsonValueKind.Object||
+            !report.TryGetProperty("plan",out var raw)||raw.Deserialize<Plan>(Wire.Opt)!=plan||
+            !report.TryGetProperty("results",out var v)||v.ValueKind!=JsonValueKind.Object||
+            !report.TryGetProperty("elapsed",out var time)||time.GetDouble()<plan.Seconds||
+            !report.TryGetProperty("state",out var state)||state.GetString() is not ("fault" or "completed")||
+            !report.TryGetProperty("errors",out var errors)||!GpuTiming.Complete(plan,report,v))return false;
+        double Value(string k)=>v.TryGetProperty(k,out var n)?n.GetDouble():0;
+        if(Value("workloadComplete")!=1||Value("gpuProtectionStop")!=0||Value("sensorLosses")!=0||
+           Value("wheaEvents")!=0||Value("displayResets")!=0||Value("diskEvents")!=0)return false;
+        return errors.GetInt64()>0||Value("thermalFlags")>0||Value("slowdownFlags")>0;
+    }
     public static bool Passed(Plan expected,JsonElement report){
         if(!expected.Valid()||report.GetProperty("plan").Deserialize<Plan>(Wire.Opt)!=expected||
            report.GetProperty("state").GetString()!="completed"||

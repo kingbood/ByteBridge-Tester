@@ -51,7 +51,7 @@ static class Beta120Tests {
                 var test=new Session(api);
                 for(int i=0;i<100;i++){
                     test.Poll(i/10d,Math.Min(87,55+i/2),load);
-                    Check(Math.Abs(test.Policy.Duty-Math.Min(1,.22+.78*i/30d))<1e-8,api+" fixed start");
+                    Check(test.Policy.Duty==1,api+" fixed start");
                 }
                 // The old OpenGL policy cut to 65% at 9.904, then gave
                 // only 78.83% at 14.904. Sensor values alone cannot pace.

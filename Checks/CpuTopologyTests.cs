@@ -72,8 +72,15 @@ static class CpuTopologyTests {
         using(var fault=new CpuTopology(report,new Probe([new(0,0,0,0)],_=>new("error",.1,"FP32")))){
             bool stopped=false;
             try{fault.Step();}catch(Stop e){stopped=e.Fault;}
-            Check(stopped&&report.CpuCores![0].Errors==1&&report.Results["cpuCoreErrors"]==1&&!fault.Complete,"mismatch");
+            Check(!stopped&&report.CpuCores![0].Errors==1&&report.Results["cpuCoreErrors"]==1&&!fault.Complete,"mismatch");
         }
+        var local=new Report(new Plan("cpu",60){LocalTask="cpu",CpuProfile="auto"});
+        int attempts=0;
+        using(var retry=new CpuTopology(local,new Probe([new(0,0,0,0)],_=>++attempts==1?new("error",.1,"FP32"):new("tested",.1)))){
+            Check(retry.Step()&&retry.Step()&&local.Errors==1&&local.CpuCores![0].Errors==1&&!retry.Complete,"local core fault remains recorded");
+        }
+        local.Finish("diagnostic","end");
+        Check(local.State=="fault"&&local.Facts["Первое расхождение"].Contains("FP32"),"CPU fault report");
         var target=new CpuCoreReading(1,63,0,0);
         int restored=0,calls=0;
         var ok=CpuTopology.Measure(target,()=>true,_=>{calls++;return null;},()=>restored++);

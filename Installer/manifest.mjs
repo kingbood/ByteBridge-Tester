@@ -1,5 +1,7 @@
 import {readdirSync, writeFileSync} from "node:fs"
 import {join,relative} from "node:path"
+import {packageHardware} from '../HardwareSetup/package.mjs'
+packageHardware('out/app')
 const list=[]
 function walk(folder){
   for(const entry of readdirSync(folder,{withFileTypes:true})){

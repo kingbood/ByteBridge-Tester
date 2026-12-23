@@ -59,7 +59,7 @@
  <div id="nbCpuModel"></div><div id="nbGpuModel"></div>
  <div id="nbBattery"></div></div>
  <div class="nbOptions">
- <label hidden style="display:none"><select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · ${modeTargets[i]}</option>`).join('')}</select></label>
+ <label hidden style="display:none"><select id="nbMode" aria-describedby="nbModeHint">${[1,2,3].map(i=>`<option value="${i}">${modeLabels[i]} · 100%</option>`).join('')}</select></label>
  <label>Накопители <select id="nbDisk"><option value="ssd">SSD</option><option value="hdd">HDD</option><option value="both">SSD и HDD</option></select></label>
  <label>3D <select id="nbSize" aria-label="Разрешение 3D-теста">${gpuSizeOptions()}</select></label>
  <label>Уровень <select id="nbLevel"><option value="1">Basic</option><option value="2" selected>Standard</option></select></label></div>
@@ -109,7 +109,7 @@
  <button class="secondary" id="nbSurveySave">Сохранить отчёт TXT</button>
  </section>
  <fieldset id="nbSetup">
- <div class="line"><h2>Осмотр ноутбука</h2><small id="nbPauses">Паузы между этапами по 2 мин</small></div>
+ <div class="line"><h2>Осмотр ноутбука</h2><small id="nbPauses">Этапы идут подряд</small></div>
  <p>Откройте «Осмотр» или нажмите на название устройства. Для камеры и микрофона нужно отдельное разрешение. В отчёте сохранятся отметки и счётчики действий. Нажатые символы, изображение и звук не сохраняются.</p>
  <small id="nbTestSummary" role="status"></small>
  <div id="nbChecks"></div>
@@ -302,14 +302,14 @@
  function plan(){
   const disk=$('nbDisk').value
   sequence=['mb',...disk==='both'?['ssd','hdd']:[disk],'cpu','ram','gpu']
-  let min=quick?0:2*(sequence.length-1)
+  let min=0
   for(const id of ['nbLevel','nbSize'])$(id).parentElement.hidden=quick
   $('nbModeHint').hidden=quick&&ready
   $('nbCooling').hidden=quick
   $('nbHistoryOption').hidden=quick||!conf.history||!!conf.laptopId
   $('nbQuick').setAttribute('aria-pressed',String(quick))
   $('nbComplete').setAttribute('aria-pressed',String(!quick))
-  setText('nbPauses',quick?'Без 3D и оценки для продажи':'Паузы между этапами по 2 мин')
+  setText('nbPauses',quick?'Без 3D и оценки для продажи':'Этапы идут подряд')
   $('nbSteps').replaceChildren(...sequence.map((k,j)=>{
    const row=document.createElement('div'),n=secondsFor(k)/60
    min+=n;row.className='step'
@@ -420,7 +420,7 @@
   for(const [index,opt] of Array.from($('nbMode').options).entries()){
    opt.disabled=errors[index]!==null
    const label=modeLabels[index+1]
-   opt.textContent=label+' · '+modeTargets[index+1]+(opt.disabled?' · недоступен':'')
+   opt.textContent=label+' · 100%'+(opt.disabled?' · недоступен':'')
    if(errors[index])groups.set(errors[index],[...(groups.get(errors[index])||[]),label])
   }
   const enabled=Array.from($('nbMode').options).filter(opt=>!opt.disabled)
@@ -436,7 +436,7 @@
   $('nbMode').value=keep&&enabled.some(o=>+o.value===resumeMode)?String(resumeMode):best
   const selected=+$('nbMode').value
   if(!running)plan()
-  const summary=!ready?'Нагрузка недоступна.':selected>=2?'Минута отдыха перед DirectX 11 → OpenGL (+10 мин) · до 100% нагрузки. При перегреве или потере температуры на 2 секунды тест остановится. Ошибки сверки попадут в отчёт.':'Ограниченная проверка без OpenGL.'
+  const summary=!ready?'Нагрузка недоступна.':selected>=2?'Минута отдыха перед DirectX 11 → OpenGL (+10 мин) · цель 100%. При перегреве или потере температуры на 2 секунды тест остановится. Ошибки сверки попадут в отчёт.':'DirectX 11 без OpenGL · цель 100%.'
   const details=ready?[]:[...groups.keys()]
   const cpu=m.cpuSource&&Number.isFinite(m.peakCpu)&&m.peakCpu>0?'Пик при опросе · CPU '+m.peakCpu.toLocaleString('ru-RU')+' °C'+(m.peakGpu?' · GPU '+m.peakGpu.toLocaleString('ru-RU')+' °C':'')+'. ':''
   $('nbModeHint').title=cpu?m.cpuSource:''
@@ -782,7 +782,7 @@
     if(m.plan?.kind==='gpu'&&!quick)FlowHUD.begin($('nbLive'),m.plan.seconds,Math.max(0,secondsFor('gpu')-m.plan.seconds))
     else FlowHUD.reset($('nbLive'))
     for(const [index,row] of Array.from($('nbSteps').children).entries())
-     row.className='step'+(index<i?' ok':index===i?' live':'')
+     row.className='step'+(index<i?(row.classList.contains('failed')?' failed':' ok'):index===i?' live':'')
     $('nbProcess').scrollTop=0
     setText('nbPhase','Измерение показателей');setText('nbStage',names[sequence[i]])
     setText('nbElapsed','0:00');setText('nbTemp','—')
@@ -827,7 +827,9 @@
     stageClock.stop()
     if(Number.isFinite(m.stage.elapsed))setText('nbElapsed',clock(m.stage.elapsed))
     plot(m.stage.elapsed??stageSamples.at(-1)?.sec??0,'done')
-    $('nbSteps').children[i].title=m.stage.model;break
+    $('nbSteps').children[i].title=m.stage.model
+    if(m.accepted===false)$('nbSteps').children[i].className='step failed'
+    break
    case 'laptopHistory':
     if(running)break
     $('nbRetry').hidden=m.state!=='archiveRetry'
@@ -845,7 +847,7 @@
     if(m.type==='laptopEnd'){
      resumeIndex=m.resumeIndex||0;resumeAt=m.at||0;resumeMode=m.mode||0;resumeWarmup=warmupSeconds(m.dxWarmupSec)
     }
-    const completedWithErrors=m.gpuFinishedWithErrors&&!m.gpuProtectionStop
+    const completedWithErrors=(m.cycleFindings||m.gpuFinishedWithErrors)&&!m.gpuProtectionStop
     const success=m.type==='laptopEnd'&&!m.reason&&m.canSave&&!m.gpuReport&&!completedWithErrors&&!m.gpuProtectionStop
     if(!success&&typeof i==='number'&&$('nbSteps').children[i])$('nbSteps').children[i].classList.remove('live')
     setText('nbTitle',success?'Проверка завершена':m.gpuProtectionStop?'Защитная остановка':completedWithErrors?'Завершено с ошибками':'Проверка прервана')
@@ -854,7 +856,7 @@
     unlock()
     if(success||completedWithErrors){
      progress(100)
-     $('nbSteps').lastChild.className=success?'step ok':'step failed'
+     if(!m.cycleFindings)$('nbSteps').lastChild.className=success?'step ok':'step failed'
     }else if(!continuingCycle())progress(0)
     setText('nbSave',m.gpuReport?'Сохранить JSON видеокарты':'Сохранить JSON')
     $('nbSave').hidden=!m.canSave

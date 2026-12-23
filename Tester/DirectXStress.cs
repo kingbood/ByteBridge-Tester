@@ -12,7 +12,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
     // Called after identification and preflight, before any work is queued.
     // The device owner remains on the same thread for the entire pass.
     internal void UseRenderReport(Report target){
-        if(streamStarted||target.Plan.Width!=Width||!target.Plan.DxOnly)
+        if(streamStarted||target.Plan.Width!=Width||!(target.Plan.DxOnly||target.Plan==report.Plan&&Ring))
             throw new InvalidOperationException();
         bool prepare=target.Plan.FixedFlow&&!Ring;
         report=target;
@@ -171,7 +171,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         !r.Plan.DxProbe&&!r.Plan.Combined&&
         (r.Resume==null||r.Resume.Values.GetValueOrDefault("dxFlowVersion")==1||
          r.Resume.Values.GetValueOrDefault("dxFrames")==0&&r.Resume.Values.GetValueOrDefault("dxWarmupSec")==0);
-    bool Ring=>report.Plan.FixedFlow;
+    bool Ring=>report.Plan.FixedFlow||report.Plan.LocalGpu is "dx" or "auto";
     void PrepareMaterial(){
             string material=Ring?RingScene.Source:FlowScene;
             flowVs=Shader("VS","vs_5_0",12,material);
@@ -204,7 +204,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             if(flow){
                 report.Results["dxFlowVersion"]=1;
                 report.Field("Direct3D · стресс-тест",Ring?"ByteBridge Flow · 730 нитей":report.Plan.DxOnly?"ByteBridge Flow · полёт в пространстве":"ByteBridge Flow 1 · металлические нити и частицы");
-                if(report.Plan.DxOnly)report.Results["dxFlightVersion"]=Ring?2:1;
+                if(Ring||report.Plan.DxOnly)report.Results["dxFlightVersion"]=Ring?2:1;
             }
         }
         uint* values=stackalloc uint[4]{scene,(uint)iterations,0,0};
@@ -214,7 +214,7 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
             if(!animationClock.IsRunning)animationClock.Start();
             double now=animationClock.Elapsed.TotalSeconds;
             float phase=(float)(now%8*(Math.Tau/8));
-            if(report.Plan.DxOnly)values[3]=Ring?RingScene.Pose(phase):FlightPose(now);
+            if(Ring||report.Plan.DxOnly)values[3]=Ring?RingScene.Pose(phase):FlightPose(now);
             values[2]=BitConverter.SingleToUInt32Bits(phase);
         }
         // UpdateSubresource: one 16-byte constant buffer, identical for both renders.
@@ -393,6 +393,18 @@ internal sealed unsafe partial class DirectXStress : IDisposable {
         return Keep(view);
     }
 
+    internal static byte[] CompileRing(string entry,string profile){
+        nint blob=0,diagnostics=0;
+        try{
+            byte[] source=Encoding.ASCII.GetBytes(RingScene.Source);
+            fixed(byte* data=source)
+                if(D3DCompile(data,(nuint)source.Length,0,0,0,entry,profile,0,0,&blob,&diagnostics)<0)
+                    throw new Stop("DirectX 12 · не удалось собрать шейдер "+profile);
+            nint code=((delegate* unmanaged[Stdcall]<nint,nint>)Slot(blob,3))(blob);
+            nuint length=((delegate* unmanaged[Stdcall]<nint,nuint>)Slot(blob,4))(blob);
+            return new ReadOnlySpan<byte>((void*)code,checked((int)length)).ToArray();
+        }finally{Release(diagnostics);Release(blob);}
+    }
     nint Shader(string entry,string profile,int slot,string material) {
         nint blob=0,diagnostics=0;
         try {

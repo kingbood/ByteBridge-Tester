@@ -84,7 +84,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
  await s(1,'stress',5,96);await s(2,'render',57,6)
  await click('#history')
  assert.equal((await action()).action,'start')
- assert.match(await p.innerText('#insp-note'),/40–60%/)
+ assert.match(await p.innerText('#insp-note'),/100%/)
  await s(3,'render',45,5)
  assert.deepEqual(await values(),['45','45','51','57'])
  assert.match(await p.innerText('#insp-menu'),/GFLOP/)

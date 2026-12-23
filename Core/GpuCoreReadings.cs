@@ -88,6 +88,10 @@ public sealed class GpuCoreReadings(Report report) {
     // A fan speed or PCIe query must not postpone a known thermal interlock.
     public void CheckBeforeTelemetry(GpuThermals limits,double? core,double? hot,double? memory){
         if(SuspendSubmissions==null)return;
+        if(limits.Standalone){
+            if(core>=limits.Core||hot>=limits.Hotspot||memory>=limits.Memory)SuspendSubmissions();
+            return;
+        }
         var last=report.Samples.LastOrDefault();
         if(core==null||core>=limits.RestC||hot>=limits.Hotspot-GpuThermals.Reserve||memory>=limits.Memory-GpuThermals.Reserve||
            !report.Plan.FixedFlow&&(core-last?.Temp>=12||hot-last?.Hotspot>=12||memory-last?.MemoryC>=12))
@@ -109,7 +113,7 @@ public sealed class GpuCoreReadings(Report report) {
         var c=first.CoreSources!;
         var chosen=Select(c)??throw new Stop("Потерян основной канал температуры GPU.",protection:true);
         c=c with{PrimaryC=chosen};
-        if(report.Plan.FixedFlow||limits.MonitoredCycle){
+        if(report.Plan.FixedFlow||limits.MonitoredCycle||limits.Standalone){
             // Several valid driver interfaces can sample at different times.
             // Keep the high reading for protection and let the next normal
             // poll update agreement. No queue hold or extra vote is needed.
@@ -303,7 +307,7 @@ public sealed class GpuCoreReadings(Report report) {
             Track(0,lhm);Track(1,nvml);Track(2,windows);
             agreeing=Math.Min(3,agreeing+1);
         }
-        if(report.Plan.LocalGpu!=null||report.Plan.FixedFlow||DualEvidence.Eligible(report)){
+        if(report.Plan.Kind=="gpu"){
             if(Spread>4)v["gpuSensorDisagreement"]=v.GetValueOrDefault("gpuSensorDisagreement")+1;
             return;
         }

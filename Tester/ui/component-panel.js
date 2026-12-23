@@ -220,6 +220,11 @@ window.componentPanel=()=>{
      stat('Сверки OpenCL',v.integerRuns)
     }
     stat('Hotspot',s.hotspot,' °C')
+    if(snapshot.singleLabel&&s.phase==='render'){
+     if(!snapshot.singleLabel&&v.dxCooling)row('Нагрузка','Снижена при нагреве')
+     if(v.dx12Available!=null||v.glEngine)row('API',v.glEngine?'OpenGL':v.dx12Available?'DirectX 12':'DirectX 11')
+     stat('Ошибки узора DX12',v.dx12Errors)
+    }
     stat('FPS',v.sceneFps)
     stat('Сверено пар',v.dxFrames)
     stat(snapshot.singleLabel?'Ошибки 3D':'Ошибки DirectX 11',v.dxErrors)

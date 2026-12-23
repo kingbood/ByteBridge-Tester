@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Core/Core.csproj"/>
+    <Compile Include="../Checks/Historical/LegacyRenderControl.cs" Link="LegacyRenderControl.cs"/>
     <Compile Include="../Tester/DirectX*.cs" Link="%(Filename)%(Extension)"/>
   </ItemGroup>
 </Project>

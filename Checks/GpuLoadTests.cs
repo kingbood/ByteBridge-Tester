@@ -38,7 +38,7 @@ static class GpuLoadTests {
         }
         Check(pressure.Results["ramMinMiB"]==199&&pressure.Results["commitMinMiB"]==3999&&
             pressure.Results["renderRamMinMiB"]==199&&pressure.Results["vramRamMinMiB"]==610,"save phase minima before abort");
-        var batch=new RenderControl(2);
+        var batch=new LegacyRenderControl(2);
         batch.Observe(At(0,20),80);
         for(int i=0;i<80;i++)batch.PairCompleted(.01);
         Check(batch.DrawBudget(true)==32,"bounded GPU work");
@@ -83,7 +83,7 @@ static class GpuLoadTests {
         GpuLoadEvidence.Summarize(limited);
         Check(limited.Results["dx70Sec"]==4&&limited.Results["dx70LongestSec"]==2,"adaptive includes peaks, breaks on dips and gaps");
         var governor=new AdaptiveDuty();
-        var dx=new RenderControl(3);
+        var dx=new LegacyRenderControl(3);
         for(int i=0;i<80;i++){
             governor.Observe(i,24);
             dx.Observe(At(i,95) with{Hotspot=60,MemoryC=60},80);
@@ -164,8 +164,8 @@ static class GpuLoadTests {
                     throw new OperationCanceledException();
                 });
             } catch(OperationCanceledException){}
-            double cooling=report.Results["dxCoolingSec"];
-            Check((warm?cooling>0:cooling==0)&&cooling<=report.Results["renderSec"],"actual controller time");
+            double cooling=report.Results.GetValueOrDefault("dxCoolingSec");
+            Check(cooling==0&&report.Results["renderSec"]>=.02,"warm and cold runs dispatch without pacing");
         }
         Console.WriteLine($"{checks} GPU load evidence checks passed");
     }

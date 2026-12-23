@@ -177,7 +177,7 @@ const Builder=(()=>{
      field('seconds','Длительность',durations[k],p.seconds,duration)+
      (k==='cpu'?field('cpuProfile','Инструкции CPU',cpuModes(),p.cpuProfile,v=>cpuNames[v])+
        field('cpuThreads','Потоки',Array.from({length:maxThreads()+1},(_,i)=>i),p.cpuThreads,v=>v||'Авто'):
-     k==='gpu'?field('gpuMode','Цель в DirectX 11',[1,2,3],p.gpuMode,v=>modeLabels[v]+' · '+modeTargets[v])+
+     k==='gpu'?field('gpuMode','Проверка DirectX 11 · цель 100%',[1,2,3],p.gpuMode,v=>modeLabels[v])+
        field('renderWidth','Разрешение',gpuWidths,p.renderWidth,gpuSizeLabel):'')
    el('tip').textContent={
      cpu:'«Авто» доверяет тестеру выбор инструкций или числа потоков. Для первого запуска оставьте оба параметра в этом режиме.',

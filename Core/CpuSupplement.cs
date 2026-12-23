@@ -14,10 +14,6 @@ internal sealed class CpuSupplement : IDisposable {
     readonly int n;
     internal static bool Enabled(Plan p)=>p.Kind=="cpu"&&p.CpuWork==null&&
         (p.Level>0||p.LocalTask=="cpu"&&p.CpuProfile=="auto")&&!p.Scenario;
-    // Keep repeated transitions in the first minute, then a short low-load
-    // window each minute. Never boost an existing thermal/power budget.
-    internal static bool Low(double t,double total)=>t<total*.8&&(t<60?CpuLoad.Low(t):t%60<3);
-
     internal CpuSupplement(Report report,Func<(long physical,long commit)> available){
         this.report=report;
         this.available=available;
@@ -88,13 +84,13 @@ internal sealed class CpuSupplement : IDisposable {
     }
     internal void Record(double t){
         if(t<report.Plan.Seconds*.8)
-            report.Results[Low(t,report.Plan.Seconds)?"cpuLowBatches":"cpuHighBatches"]++;
+            report.Results["cpuHighBatches"]++;
     }
     internal void Finish(){
         cores.Finish(required:false);
         var x=report.Results;
-        if(x["cpuLowBatches"]<=0||x["cpuHighBatches"]<=0)
-            throw new Stop("Не подтверждена смена нагрузки процессора.");
+        if(x["cpuHighBatches"]<=0)
+            throw new Stop("Не подтверждены вычисления под нагрузкой CPU.");
         if(x.GetValueOrDefault("cpuMixedMiB")>0&&x.GetValueOrDefault("cpuMixedChecks")<=0)
             throw new Stop("Не завершилась сверка данных при совместной нагрузке процессора и памяти.");
         foreach(var a in areas)if(x[a.Key]<=0)

@@ -22,8 +22,8 @@ public sealed class ThrottleMonitor(Report report) {
         bool graphics=report.Plan.Kind=="gpu";
         void Warning()=>values["gpuThrottleWarnings"]=values.GetValueOrDefault("gpuThrottleWarnings")+1;
         void Missing(){
-            if(!graphics)throw Lost(report,source);
-            Warning();
+            if(graphics)Warning();
+            else values["throttleMissing"]=values.GetValueOrDefault("throttleMissing")+1;
         }
         if(flags is not { } sample) {
             if(values.ContainsKey("throttleReads"))Missing();
@@ -42,6 +42,7 @@ public sealed class ThrottleMonitor(Report report) {
             if(sample.Thermal||sample.Slowdown==true)Warning();
             return;
         }
+        if(report.Plan.Kind is "cpu" or "ram")return;
         if(sample.Thermal) throw new Stop($"{source} сообщает о температурном ограничении. Проверьте охлаждение.");
         if(sample.Slowdown==true) throw new Stop($"{source} сообщает об аппаратном замедлении или сигнале защиты. Проверьте питание и охлаждение.");
     }

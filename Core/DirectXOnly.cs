@@ -30,11 +30,10 @@ public sealed partial class Engine {
         }
         RenderTick Tick(bool drain) {
             double before=v.GetValueOrDefault("dxFrames");
-            var tick=pump(drain?0:renderDuty,!drain&&canOverlap,control!.Iterations,drain,!drain&&canDrawLoad);
+            var tick=pump(drain?0:renderDuty,!drain&&canOverlap,192,drain,!drain&&canDrawLoad);
             if(v.GetValueOrDefault("dxFrames")!=before+(tick.Verified?1:0))
                 throw new Stop("Счётчик сверенных кадров не совпал.");
             if(tick.Verified){
-                control.PairCompleted(tick.PairSeconds);
                 GpuLoadEvidence.RecordPair(report,Active-GpuTiming.Warmup(report),report.Plan.Seconds);
             }
             return tick;
@@ -43,7 +42,7 @@ public sealed partial class Engine {
         Run(read,gpuLimits.Core,Stage,t=>{
             if(!measuring){
                 draining|=report.Plan.Seconds==120 ? t>=15||t>=10&&governor!.Ready : t>=58.5||t>=30&&governor!.Ready;
-                drained=warmup(renderDuty,draining,canDrawLoad,canOverlap&&gpuLimits.Tracked)&&draining;
+                drained=warmup(renderDuty,draining,canDrawLoad,canOverlap)&&draining;
                 return null;
             }
             Tick(false);

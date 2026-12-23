@@ -128,7 +128,7 @@ static class Beta127Tests {
         foreach(string api in new[]{"OpenGL","DirectX 11"}){
             var solo=new Beta120Tests.Session(api,ten:true);
             solo.Poll(0,55);
-            Check(solo.Policy.Duty==.22&&!solo.Policy.Ready,"cold ramp changed");
+            Check(solo.Policy.Duty==1&&!solo.Policy.Ready,"cold ramp changed");
         }
         Console.WriteLine("1.0.27 warm GL only, full 600s synthetic evidence, temperature stops and nonfatal driver, telemetry and clock warnings passed");
     }

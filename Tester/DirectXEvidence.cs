@@ -28,7 +28,7 @@ internal sealed unsafe partial class DirectXStress {
         Add(benchmark?"gfxErrors":"dxErrors",c.Errors);
         Add(benchmark?"gfxPairMismatch":"dxPairMismatch",c.Different);
         Add(benchmark?"gfxRuleMismatch":"dxRuleMismatch",c.InvalidEither);
-        r.Errors+=c.Errors;
+        r.AssertCorrect(c.Errors);
     }
     // Never block a running render queue on bitmap writes. Only the first
     // incident owns a snapshot. Later pairs keep updating the counters.

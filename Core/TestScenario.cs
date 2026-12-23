@@ -62,14 +62,18 @@ public sealed class TestScenario {
 
     public async Task<bool> Execute(Func<int,Plan,Task<JsonElement>> run,Func<int,int,CancellationToken,Task> rest,
         CancellationToken token) {
+        bool clean=true;
         for(int i=0;i<Plans.Count;i++){
             token.ThrowIfCancellationRequested();
             if(i!=0)await rest(i,RestSeconds,token);
             token.ThrowIfCancellationRequested();
             var report=await run(i,Plans[i]);
             token.ThrowIfCancellationRequested();
-            if(!Passed(Plans[i],report))return false;
+            if(!Passed(Plans[i],report)){
+                if(!Laptop.FinishedWithFindings(Plans[i],report))return false;
+                clean=false;
+            }
         }
-        return true;
+        return clean;
     }
 }

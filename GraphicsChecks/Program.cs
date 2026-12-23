@@ -225,12 +225,12 @@ Sample Cool(double t)=>new Sample(t,"render",55,65,60,Load:20);
 bool Blocked(int mode,Sample sample,bool idle=false){
     try{
         if(idle)RenderControl.CheckStart(mode,sample,80);
-        else new RenderControl(mode).Observe(sample,80);
+        else new LegacyRenderControl(mode).Observe(sample,80);
         return false;
     }catch(Stop e){return e.Protection;}
 }
 foreach(var (mode,cap,maxIter,target) in new[]{(1,.78,96,50),(2,.90,288,76),(3,1d,576,100)}){
-    var regulator=new RenderControl(mode);
+    var regulator=new LegacyRenderControl(mode);
     Check(regulator.Duty==.18&&regulator.Iterations==96,"low start");
     for(int i=0;i<60;i++){
         var before=regulator.Duty;
@@ -245,7 +245,7 @@ foreach(var (mode,cap,maxIter,target) in new[]{(1,.78,96,50),(2,.90,288,76),(3,1
     regulator.PairCompleted(.081);
     Check(regulator.Iterations==96,"slow pair");
     foreach(var hot in new[]{Cool(95) with{Temp=73},Cool(95) with{Hotspot=83},Cool(95) with{MemoryC=81}}){
-        var test=new RenderControl(mode);
+        var test=new LegacyRenderControl(mode);
         for(int i=0;i<50;i++)test.Observe(Cool(i*1.5),80);
         test.Observe(hot,80);
         double reduced=test.Duty;
@@ -266,7 +266,7 @@ foreach(var (mode,cap,maxIter,target) in new[]{(1,.78,96,50),(2,.90,288,76),(3,1
 // Slow mobile DirectX pairs: 172 ms including preview at 1080p,
 // 45% utilization on the standard profile. Never synthesize load readings.
 Sample Mobile(double t)=>new Sample(t,"render",65,Load:45);
-var mobile=new RenderControl(2);
+var mobile=new LegacyRenderControl(2);
 void MobileInterval(double t,int pairs=4,double seconds=.172,double temp=65,double load=45) {
     for(int i=0;i<pairs;i++)mobile.PairCompleted(seconds);
     mobile.Observe(Mobile(t) with {Temp=temp,Load=load},80);
@@ -293,14 +293,14 @@ for(int i=75;i<83;i++)MobileInterval(i,pairs:0);
 Check(mobile.Iterations==96,"no growth without completed pairs");
 MobileInterval(83,temp:68);
 Check(mobile.Cooling&&mobile.Iterations==96&&!mobile.CanCreditSleep,"mobile cooling wins");
-var fast=new RenderControl(2);
+var fast=new LegacyRenderControl(2);
 fast.PairCompleted(.172);
 for(int i=0;i<80;i++){
     fast.PairCompleted(.010);
     fast.Observe(Mobile(i),80);
 }
 Check(fast.Iterations==288,"cold first frame does not permanently cap a fast adapter");
-var quiet=new RenderControl(1);
+var quiet=new LegacyRenderControl(1);
 for(int i=0;i<60;i++){
     quiet.PairCompleted(.172);
     quiet.Observe(Mobile(i) with{Load=20},80);

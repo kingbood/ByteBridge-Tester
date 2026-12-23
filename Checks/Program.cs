@@ -8,6 +8,7 @@ static byte[] Decode(byte[] plain) {
     gzip.CopyTo(decoded);
     return decoded.ToArray();
 }
+try{
 if(args is ["--verify-stable",var envelopePath,var expectedVersion]){
     var manifest=Updates.Verify(File.ReadAllBytes(envelopePath),"http://127.0.0.1:39141/","stable");
     if(manifest.Version!=expectedVersion)throw new InvalidDataException("Unexpected signed release "+manifest.Version);
@@ -95,7 +96,7 @@ foreach(int l in new[]{1,2})foreach(string disk in new[]{"ssd","hdd","both"}){
     Check(Laptop.Passed(expected,raw),"completed board");
     var plans=Laptop.Plans(1,"ssd");
     var cycle=new LaptopProgress(plans,"gpu",null,"machine",1000);
-    Check(cycle.Accept(expected,raw)&&cycle.Next==1&&cycle.CoolingMs>0,"keep board before SSD");
+    Check(cycle.Accept(expected,raw)&&cycle.Next==1&&cycle.CoolingMs==0,"keep board before SSD");
     Check(!cycle.Accept(expected,raw)&&!cycle.Accept(plans[1],raw)&&cycle.Next==1,"cannot skip SSD");
     Check(!cycle.Matches(plans,"other","machine",1100)&&!cycle.Matches(plans,"gpu","changed",1100)&&
         !cycle.Matches(plans,"gpu","machine",86401001)&&!cycle.Matches(Laptop.Plans(1,"both"),"gpu","machine",1100),"reject mismatches");
@@ -117,6 +118,21 @@ foreach(int l in new[]{1,2})foreach(string disk in new[]{"ssd","hdd","both"}){
         Check(cycle.Accept(step,JsonSerializer.SerializeToElement(done,Wire.Opt)),"retry from failed stage");
     }
     Check(cycle.Complete&&cycle.Next==5&&!cycle.Accept(expected,raw),"all stages exactly once");
+    var diagnostic=new LaptopProgress(plans,"gpu",null,"machine",1000);
+    foreach(var p in plans.Take(2)){
+        var normal=new Report(p){Model="fixture",Elapsed=p.Seconds};
+        normal.Finish("completed","");
+        Check(diagnostic.Accept(p,JsonSerializer.SerializeToElement(normal,Wire.Opt)),"clean stage");
+    }
+    var cpuError=new Report(plans[2]){Model="cpu",Elapsed=plans[2].Seconds};
+    cpuError.AssertCorrect(3);
+    cpuError.Finish("completed","");
+    var recorded=JsonSerializer.SerializeToElement(cpuError,Wire.Opt);
+    Check(!diagnostic.Accept(plans[2],recorded)&&diagnostic.KeepFindings(plans[2],recorded)&&
+        diagnostic.DiagnosticOnly&&diagnostic.Current==plans[3],"continue to RAM without accepting CPU fault for sale");
+    var stoppedRam=new Report(plans[3]){Model="ram",Elapsed=plans[3].Seconds};
+    stoppedRam.AssertCorrect(1);stoppedRam.Finish("incomplete","temperature",true);
+    Check(!diagnostic.KeepFindings(plans[3],JsonSerializer.SerializeToElement(stoppedRam,Wire.Opt)),"protection still stops");
     Check(!Wire.Json(PagesJob.LaptopStage(raw)).Contains("do-not-include"),"private laptop fields");
     foreach(var flag in new[]{"thermalFlags","sensorLosses","wheaEvents","displayResets","pending","mediaErrors"}){
         board.Results[flag]=1;
@@ -256,7 +272,8 @@ foreach(double? temp in new double?[]{null,double.NaN,0,80,100,190}) Reject(()=>
 Reject(()=>Guard.Check(new(0,"gpu",72),80,true));
 Reject(()=>Guard.Check(new(0,"gpu",70,92),80));
 Reject(()=>Guard.Check(new(0,"gpu",70,null,88),80));
-Check(Guard.Duty(0,40,80)<Guard.Duty(60,40,80)&&Guard.Duty(60,79,80)<.1,"ramp");
+Check(typeof(RenderControl).IsAbstract&&typeof(RenderControl).IsSealed&&typeof(Guard).GetMethod("Duty")==null&&new[]{"AdaptiveDuty","ContinuousGovernor","FlightGovernor"}.All(
+    name=>typeof(Engine).Assembly.GetType("ByteBridge."+name)==null),"no adaptive controllers in production");
 Check(new Plan("ssd",3600,false,true).Valid()&&new Plan("hdd",3600,false,true).Valid(),"long reads");
 foreach(var p in new[]{new Plan("cpu",3600,false,true),new Plan("ssd",60,false,true),new Plan("ssd",3600,true,true),new Plan("hdd",3600)}) Check(!p.Valid(),"no unsafe extension");
 Reject(()=>Guard.Check(new(1,"stress",51,Hotspot:double.NaN),80));
@@ -279,8 +296,11 @@ Check(ThrottleFlags.IntelPackage(0)==null&&ThrottleFlags.IntelPackage(0x80000002
 monitor.Observe("test",ThrottleFlags.IntelGpu(8));
 Check(dr.Results["gpuThrottleWarnings"]==4&&dr.Results["thermalFlags"]==2&&dr.Results["slowdownFlags"]==1&&
       !dr.Results.ContainsKey("sensorLosses"),"throttle flags and unavailable flags are warnings");
-var packageMonitor=new ThrottleMonitor(new Report(new Plan("cpu",900)));
-Reject(()=>packageMonitor.Observe("test",ThrottleFlags.IntelPackage(0x80000001)));
+var packageReport=new Report(new Plan("cpu",900));
+var packageMonitor=new ThrottleMonitor(packageReport);
+packageMonitor.Observe("test",ThrottleFlags.IntelPackage(0x80000001));
+packageMonitor.Observe("test",null);
+Check(packageReport.Results["thermalFlags"]==1&&packageReport.Results["throttleMissing"]==1,"CPU throttle evidence");
 var folder=Directory.CreateTempSubdirectory("bb-log-test-");
 try {
     for(int i=0;i<21;i++){
@@ -290,6 +310,20 @@ try {
         var lost=log.Recover("timeout",-1);
         Check(lost?.State=="incomplete"&&lost.Elapsed==500&&lost.Results["dxFrames"]==20&&lost.Passes==24&&lost.Reason.Contains("FFFFFFFF"),"worker failure recovery");
         log.Interrupt("timeout");
+    }
+    using(var crashed=new RunJournal(folder.FullName,new("gpu",60){LocalGpu="dx",GpuMode=3,RenderWidth=1920})){
+        crashed.Observe(JsonSerializer.SerializeToElement(new{type="identified",model="test",vendor="test",facts=new{}},Wire.Opt));
+        crashed.Observe(JsonSerializer.SerializeToElement(new{type="sample",sample=new Sample(38,"render",81),counters=new{dxFrames=72,localErrors=3},passes=24},Wire.Opt));
+        var interrupted=crashed.Recover("timeout",-1);
+        Check(interrupted?.Errors==3&&interrupted.State=="fault"&&interrupted.Elapsed==38&&interrupted.Reason.Contains("timeout"),"fault retained after termination");
+        crashed.Interrupt("timeout");
+    }
+    using(var interruptedSale=new RunJournal(folder.FullName,new("gpu",1200){Level=1,GpuMode=2,RenderWidth=1920})){
+        interruptedSale.Observe(JsonSerializer.SerializeToElement(new{type="identified",model="test",vendor="test",facts=new{}},Wire.Opt));
+        interruptedSale.Observe(JsonSerializer.SerializeToElement(new{type="sample",sample=new Sample(900,"render",82),counters=new{dxErrors=3,glErrors=2,vramErrors=2,vramInitialErrors=2},passes=24},Wire.Opt));
+        var salvage=interruptedSale.Recover("timeout",-1);
+        Check(salvage?.Errors==7&&salvage.State=="fault"&&salvage.Elapsed==900,"recover all stages without double-counting VRAM");
+        interruptedSale.Interrupt("timeout");
     }
     var files=folder.GetFiles("*.jsonl");
     Check(files.Length==20,"journal retention");
@@ -302,7 +336,7 @@ for(uint i=0;i<12;i++) {
     data[137]^=1;Check(Patterns.Verify(data,79137,i)==1,"bit flip");
 }
 var r=new Report(new("ram",600)){Model="DDR4"};
-Reject(()=>r.AssertCorrect(1)); r.Finish("completed",""); Check(r.State=="fault"&&r.DeviceId==null,"no false pass");
+r.AssertCorrect(1); r.Finish("completed",""); Check(r.State=="fault"&&r.DeviceId==null,"no false pass");
 Check(Wire.Id("0000000")==null&&Wire.Id("0123-345end")?.Length==64,"ids");
 Console.WriteLine($"{count} checks passed");
 if(args.Contains("--opencl")) {
@@ -485,6 +519,10 @@ using (var http=new HttpClient(new ManifestStub())){
 }
 Console.WriteLine($"{count} checks passed");
 if(args is ["--updates",var feedDir,var appDir])UpdateTests.Run(feedDir,appDir).GetAwaiter().GetResult();
+}catch(Exception failure){
+    Console.Error.WriteLine(failure);
+    Environment.ExitCode=1;
+}
 sealed class ManifestStub:HttpMessageHandler {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage message,CancellationToken cancel){
         string path=message.RequestUri!.PathAndQuery;

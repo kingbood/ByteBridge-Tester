@@ -21,6 +21,7 @@ internal static class SensorAccess {
         _=>"unknown"
     };
     internal static string Check(bool? installed){
+        if(HardwareBridge.Active)return "open";
         try{
             // Match LibreHardwareMonitor 0.9.6 LoadModuleFromResource access and sharing.
             // Only open and close the handle. No IOCTL, module loading or register writes.

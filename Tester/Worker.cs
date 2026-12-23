@@ -20,7 +20,7 @@ internal sealed partial class Worker(Report r) {
     }
     void Identify()=>Send(new{type="identified",r.Model,r.Vendor,r.Facts});
     void Phase(string phase)=>Send(new{type="phase",phase});
-    Engine Engine(GpuThermals? gpuLimits=null)=>new(r,s=>Send(new{type="sample",sample=s,counters=r.Results,r.Passes}),()=>{
+    Engine Engine(GpuThermals? gpuLimits=null,Action<Sample>? live=null)=>new(r,live??(s=>Send(new{type="sample",sample=s,counters=r.Results,r.Passes})),()=>{
         Power();
         if(r.Plan.Kind=="gpu") {
             var memory=SystemMemory.Read();
@@ -159,7 +159,7 @@ internal sealed partial class Worker(Report r) {
         var set=items.Where(x=>x.SensorType==type&&x.Name.Contains(name,StringComparison.OrdinalIgnoreCase)&&x.Value is float v&&float.IsFinite(v));
         return set.Select(x=>(double?)x.Value).Max();
     }
-    static void WarmSensors(Computer c) {
+    internal static void WarmSensors(Computer c) {
         for(int i=0;i<5;i++) {
             foreach(var h in c.Hardware) {
                 if(h.HardwareType==HardwareType.Cpu)
@@ -194,10 +194,19 @@ internal sealed partial class Worker(Report r) {
         try {
             c.Open();WarmSensors(c);
             using var processor=new ProcessorMonitor(r,c);
-            if(processor.Read().Temp is null) throw new Stop("Не видна температура CPU. Нагрузка заблокирована. "+
-                (processor.SensorState=="legacyAmd"?LegacyAmdReference.Help():
-                pawn==false?"Не найден драйвер для чтения температуры (PawnIO).":"Закройте другие программы мониторинга и повторите проверку. Если это не помогло, перезагрузите компьютер.")+
-                " Не отключайте защиту Windows.");
+            if(processor.Read().Temp is null){
+                var access=SensorAccess.Check(pawn);
+                r.Field("Доступ к PawnIO",access);
+                string help=processor.SensorState=="legacyAmd"?LegacyAmdReference.Help():access switch{
+                    "denied"=>"Windows не разрешила чтение PawnIO. Подключите службу ByteBridge Hardware на вкладке CPU или откройте тестер с правами администратора.",
+                    "missing"=>"Установите драйвер PawnIO через проверку датчиков ноутбука.",
+                    "inactive"=>"Драйвер PawnIO установлен, но не запущен. Перезагрузите компьютер и проверьте состояние драйвера.",
+                    "restricted"=>"Windows ограничила доступ к PawnIO даже с правами администратора. Проверьте драйвер и политику доступа.",
+                    "occupied"=>"Датчик занят другой программой мониторинга. Закройте её и повторите проверку.",
+                    _=>"Проверьте поддержку датчика процессора и доступность драйвера PawnIO."
+                };
+                throw new Stop("Не видна температура CPU. Нагрузка заблокирована. "+help+" Не отключайте защиту Windows.");
+            }
             bool margin=processor.HasMargin;
             if(!margin)r.Miss("Расстояние до TjMax");
             double cap=margin||r.Model.Contains("Ryzen",StringComparison.OrdinalIgnoreCase)?Guard.Limit("cpu",processor.CoolingTarget):60;
@@ -232,11 +241,14 @@ internal sealed partial class Worker(Report r) {
             c.Open(); WarmSensors(c);
             var memory=c.Hardware.Where(h=>h.HardwareType==HardwareType.Memory).ToArray();
             var spd=memory.Where(h=>h.Sensors.Any(s=>s.SensorType==SensorType.Timing)).ToArray();
-            if(spd.Length!=rows.Count) r.Miss("SPD и тайминги всех модулей");
+            using var processor=new ProcessorMonitor(r,c);
+            var serviceSpd=processor.Spd();
+            if(Math.Max(serviceSpd?.Length??0,spd.Length)!=rows.Count)r.Miss("SPD и тайминги всех модулей");
+            if(serviceSpd!=null)for(int i=0;i<serviceSpd.Length;i++)
+                foreach(var field in serviceSpd[i])r.Field($"SPD {i+1} · {field.Name}, нс",field.Value);
             for(int i=0;i<spd.Length;i++)
                 foreach(var s in spd[i].Sensors.Where(x=>x.SensorType==SensorType.Timing&&x.Value>0))
                     r.Field($"SPD {i+1} · {s.Name.Split(' ')[0]}, нс",s.Value);
-            using var processor=new ProcessorMonitor(r,c);
             var dimms=new ThermalWatch(r);
             Sample Read() {
                 dimms.Begin();
@@ -250,7 +262,10 @@ internal sealed partial class Worker(Report r) {
                     if(temperatures.Length<rows.Count)r.Miss("Термодатчики части модулей DIMM");
                 }
                 if(dimm>=65)throw new Stop("Температура модуля ОЗУ достигла 65 °C.");
-                return processor.Read() with {MemoryC=dimm};
+                var sample=processor.Read();
+                dimm=ThermalWatch.Maximum(dimm,sample.MemoryC);
+                if(dimm>=65)throw new Stop("Температура модуля ОЗУ достигла 65 °C.");
+                return sample with {MemoryC=dimm};
             }
             long priorFree=Available().Item1;
             var first=Read();
@@ -260,7 +275,10 @@ internal sealed partial class Worker(Report r) {
             if(gentle) r.Miss("Температура CPU · щадящая выборка");
             Attach(Wire.Json(r.Facts));
             RamEcc.Describe(r,arrays.Select(a=>(a.Num("Use"),a.Num("MemoryErrorCorrection"))));
-            try { Engine().Ram(Read,Available,gentle,priorFree); }
+            // Temp is the CPU package/core channel. A real DIMM reading is
+            // independently checked at 65 C, including when delivered by the service.
+            double? cpuLimit=!gentle&&processor.HasMargin?Guard.Limit("cpu",processor.CoolingTarget):null;
+            try { Engine().Ram(Read,Available,gentle,priorFree,cpuLimit); }
             catch(Stop) {
                 // Preserve the actual stop reason and any measured mismatch.
                 SystemIncidents.Review(r,observeOnly:true);
@@ -320,7 +338,7 @@ internal sealed partial class Worker(Report r) {
             (manual??new BoardPorts(0,new())).Apply(r);
         offset=r.Elapsed;
         observation=r.Plan.Level==0&&r.Plan.LocalTask!="observe"?null:new BoardObservation(r);
-        BoardSensorReport.Collect(r,()=>Read(()=>BoardSensors.Snapshot()));
+        BoardSensorReport.Collect(r,()=>Read(HardwareBridge.Board));
         r.Miss("Матрица поддерживаемых процессоров и версий BIOS");
         r.Miss(r.Results.GetValueOrDefault("mbPortCount")>0?
             "Электрические параметры и работа неотмеченных разъёмов":"Физическая исправность каждого слота, разъёма и порта");

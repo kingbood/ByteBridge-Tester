@@ -13,6 +13,7 @@ public sealed unsafe partial class Dx12Diagnostic {
     [StructLayout(LayoutKind.Explicit,Size=32)]
     struct RootParameter {
         [FieldOffset(0)] public uint Type;
+        [FieldOffset(8)] public uint Register;
         [FieldOffset(16)] public uint Constants;
     }
     [StructLayout(LayoutKind.Explicit,Size=40)]
@@ -44,6 +45,7 @@ public sealed unsafe partial class Dx12Diagnostic {
     struct TextureLocation {
         [FieldOffset(0)] public nint Resource;
         [FieldOffset(8)] public uint Type;
+        [FieldOffset(16)] public ulong Offset;
         [FieldOffset(24)] public uint Format;
         [FieldOffset(28)] public uint Width;
         [FieldOffset(32)] public uint Height;
@@ -79,11 +81,14 @@ public sealed unsafe partial class Dx12Diagnostic {
         [FieldOffset(452)] public uint Fill;
         [FieldOffset(456)] public uint Cull;
         [FieldOffset(476)] public uint DepthClip;
+        [FieldOffset(496)] public uint DepthEnabled;
+        [FieldOffset(500)] public uint DepthWrite;
         [FieldOffset(504)] public uint DepthFunc;
         [FieldOffset(516)] public fixed uint Stencil[8];
         [FieldOffset(572)] public uint Topology;
         [FieldOffset(576)] public uint Targets;
         [FieldOffset(580)] public uint Format;
+        [FieldOffset(612)] public uint DepthFormat;
         [FieldOffset(616)] public uint Samples;
     }
 
@@ -93,11 +98,16 @@ public sealed unsafe partial class Dx12Diagnostic {
             (device,desc,&iid,&value);
         return Keep(hr,value,name);
     }
-    nint Signature(){
+    nint Signature(bool ring=false){
         RootParameter* p=stackalloc RootParameter[3]{
             new(){Type=1,Constants=1},new(){Type=3},new(){Type=4}
         }; // b0: one uint. Additionally t0: TLAS and u0: raw buffer for DXR.
         RootDesc desc=new(){Count=rays?3u:1u,Parameters=p};
+        if(ring){
+            desc.Count=2;
+            p[0].Constants=4;
+            p[1]=new(){Type=2,Register=1};
+        }
         nint blob=0,errors=0;
         try{
             int hr=D3D12SerializeRootSignature(&desc,1,&blob,&errors);
@@ -130,10 +140,10 @@ public sealed unsafe partial class Dx12Diagnostic {
             return CreateFromDesc(10,&desc,iid,"CreateGraphicsPipelineState");
         }
     }
-    nint Resource(ulong bytes,uint heapType,uint initial,uint flags=0,bool texture=false){
+    nint Resource(ulong bytes,uint heapType,uint initial,uint flags=0,bool texture=false,uint width=Side,uint height=Side,uint format=R32UInt){
         uint* heap=stackalloc uint[5]{heapType,0,0,1,1};
-        ResourceDesc desc=new(){Dimension=texture?3u:1u,Width=texture?Side:bytes,Height=texture?(uint)Side:1u,
-            Depth=1,Mips=1,Format=texture?(uint)R32UInt:0u,Samples=1,Layout=texture?0u:1u,Flags=flags};
+        ResourceDesc desc=new(){Dimension=texture?3u:1u,Width=texture?width:bytes,Height=texture?height:1u,
+            Depth=1,Mips=1,Format=texture?format:0u,Samples=1,Layout=texture?0u:1u,Flags=flags};
         Guid iid=new("696442be-a72e-4059-bc79-5b5c98040fad");
         nint value=0;
         int hr=((delegate* unmanaged[Stdcall]<nint,uint*,uint,ResourceDesc*,uint,void*,Guid*,nint*,int>)Method(device,27))

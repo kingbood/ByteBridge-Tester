@@ -59,6 +59,9 @@ const labels={
  ataThresholdCount:'Порогов SMART производителя',ataThresholdRestores:'Опросов с восстановлением порогов по ID',storageElevationNeeded:'Нужно повышение прав',
  cpuBufferSweeps:'Полных сверок буфера',cpuBufferCheckedMiB:'Проверенный буфер, МиБ',cpuFocusedErrors:'Ошибки сверки',cacheKiBPerWorker:'Размер на поток, КиБ',readBlockKiB:'Размер блока, КиБ',ramPatternStart:'Первый шаблон пары',
  activeSec:'Активная работа, с',vramStepMiB:'Шаг выделения VRAM, МиБ',vramTargetReached:'Достигнута цель с учётом шага (1 — да)',vramBudgetCoveragePct:'Проверено от доступного бюджета, %',vramAlignedRequestMiB:'Цель проверки, МиБ',ramRequestedMiB:'Запрошено ОЗУ, МиБ',
+ computeDispatches:'Запуски ядра FP32',gpuLoadZeroDrops:'Падения загрузки GPU до 0%',gpuFirstZeroSec:'Первое падение до 0%, с',gpuFirstClockDropSec:'Первое падение частоты, с',
+ dxSensorWaitSec:'Ожидание свежей температуры, с',dxSensorWaits:'Пауз до обновления температуры',dxTimedPairs:'Сверено пар за время замера',dxWarmupPairs:'Сверено пар при прогреве',
+ dxLoadSamples:'Замеры загрузки за время теста',dxLoadFullSamples:'Замеры при 100%',localErrors:'Всего расхождений',firstErrorSec:'Первое расхождение, с',firstTemperatureRiseSec:'Первый резкий рост температуры, с',
  gpuLoadMissing:'Пропуски замеров загрузки GPU',gpuClockMissing:'Пропуски замеров частоты GPU',
  gpuSensorDisagreement:'Расхождения показаний датчиков',gpuPerformanceDrops:'Падения частоты под нагрузкой',
  gpuTemperatureRise:'Быстрый рост температуры GPU',gpuTemperatureRetries:'Попытки восстановить контроль температуры',
@@ -81,11 +84,11 @@ const labels={
  dxCalPairs:'Сверено пар на прогреве вне зачёта',dxCalBatch:'Отрисовок в пакете при подборе',dxCalLatencyMs:'Задержка при подборе, мс',dxCalIterations:'Итераций при подборе',
  vramPlannedMiB:'Планируемый буфер, МиБ',vramRequiredMiB:'Минимум для оценки VRAM, МиБ',vramProbeMiB:'Пробное выделение без зачёта, МиБ',
  dxWarmupDraws:'Отрисовки при прогреве вне зачёта',dxWarmupReady:'Цель достигнута при прогреве (1 — да)',dxContinuous:'Непрерывный 3D-режим (1 — да)',gpuShared:'Общая память с ОЗУ (1 — да)',
- dxDutyAvg:'Средний бюджет регулятора без импульсов, доля от 1',dxDutySamples:'Замеры регулятора',dxRiseCuts:'Снижений при быстром или устойчивом нагреве',dxHeatHolds:'Замеры с удержанием ограничения',dxReserveSamples:'Замеры с запасом не более 10 °C',dxSensorGapSamples:'Задержки датчиков',dxLimitedSamples:'Замеры с ограничениями драйвера',
+ dxDutyAvg:'Средняя доля подачи команд',dxDutySamples:'Замеры подачи команд',dxRiseCuts:'Снижений при быстром или устойчивом нагреве',dxHeatHolds:'Замеры с удержанием ограничения',dxReserveSamples:'Замеры с запасом не более 10 °C',dxSensorGapSamples:'Задержки датчиков',dxLimitedSamples:'Замеры с ограничениями драйвера',
  dxLoadPeak:'Максимальная измеренная загрузка 3D, %',dxPendingSec:'Время с командами в очереди, с',dxPauseEvents:'Пауз из-за ограничения нагрузки',
- dxWatchSamples:'Замеры под наблюдением из-за роста температуры',dxMaxDuty:'Предел регулятора, доля от 1',dxPacingSec:'Дополнительные паузы между пакетами, с',
+ dxWatchSamples:'Замеры под наблюдением из-за роста температуры',dxMaxDuty:'Максимальная доля подачи команд',dxPacingSec:'Дополнительные паузы между пакетами, с',
  dxFirstOverlapSec:'Начало параллельной обработки, с',dxQueueStarts:'Запусков очереди',dxPairLatencySec:'Время последней пары, с',renderWallSec:'Прошло с начала стресс-теста 3D, с',
- dxWarmupSec:'Прогрев 3D вне зачётного времени, с',dxParallelBatches:'Пакеты, отправленные во время сверки на CPU',dxSleepSec:'Паузы регулятора 3D, с',dxMapWaitSec:'Ожидание чтения кадров, с',dxCpuCheckSec:'Сверка на CPU, с',dxStressDraws:'Дополнительные отрисовки без сверки',dx70Sec:'GPU от 70%, с',dx70LongestSec:'GPU от 70% подряд, с',dxObservedSec:'Загрузка GPU измерена, с',dxHighSec:'Загрузка GPU от 90%, с',dxTargetSec:'В целевом диапазоне, с',dxLongestHighSec:'От 90% непрерывно, с',dxCoolingSec:'Время с ограничением регулятора, с',
+ dxWarmupSec:'Прогрев 3D вне зачётного времени, с',dxParallelBatches:'Пакеты, отправленные во время сверки на CPU',dxSleepSec:'Паузы подачи команд 3D, с',dxMapWaitSec:'Ожидание чтения кадров, с',dxCpuCheckSec:'Сверка на CPU, с',dxStressDraws:'Дополнительные отрисовки без сверки',dx70Sec:'GPU от 70%, с',dx70LongestSec:'GPU от 70% подряд, с',dxObservedSec:'Загрузка GPU измерена, с',dxHighSec:'Загрузка GPU от 90%, с',dxTargetSec:'В целевом диапазоне, с',dxLongestHighSec:'От 90% непрерывно, с',dxCoolingSec:'Время ограничения подачи команд, с',
   hotspotStopC:'Остановка по Hotspot, °C',vramStopC:'Остановка по видеопамяти, °C',
   cpuEngine:'Версия теста CPU',benchBytes:'Обработано в бенчмарке, байт',benchWorkSec:'Активное время бенчмарка, с',
  cpuCacheL1KiB:'Буфер для L1, КиБ',cpuCacheL2KiB:'Буфер для L2, КиБ',cpuCacheL3KiB:'Буфер для L3, КиБ',
@@ -174,11 +177,12 @@ const graphicsExtra=glWindowSeconds+gpuRestSeconds
 const restTime=v=>Math.max(0,Math.ceil((v?.gpuRestPlanSec||0)-(v?.gpuRestSec||0)))
 const gpuWallSec=(s,v)=>s.sec+(s.phase==='gpuRest'?0:v?.gpuRestSec||0)+(v?.glExtensionSec||0)
 let singleTest=null
+const ringTest=id=>['dx','dx12','auto','gl'].includes(id)
 const localGpuTests={
  auto:['DirectX · автоматически','Проверяем DirectX 12 на выбранной карте. Если он недоступен, запускаем DirectX 11. Ошибка в ходе теста сохраняется в отчёте.'],
  vram:['Видеопамять (VRAM)','Запись и сверка 12 шаблонов без 3D-нагрузки. Процент рассчитывается от доступной памяти.'],
  compute:['Точность вычислений GPU','Видеокарта решает задачи с целыми и дробными числами через OpenCL. Тестер сверяет ответы с эталоном.'],
- dx12:['Отрисовка · DirectX 12','Видеокарта строит кадры 256 × 256 с меняющимся рисунком. Ответ каждого пикселя сверяется с расчётом на CPU.'],
+ dx12:['3D-нагрузка (DirectX 12)','Рендерим кольцо ByteBridge Flow и сверяем пары кадров. Дополнительно проверяем контрольный рисунок 256 × 256 по эталону CPU.'],
  vulkan:['Вычисления · Vulkan','Видеокарта выполняет целочисленные и дробные вычисления. Каждый ответ сравнивается с эталоном.'],
  rt:['Трассировка лучей','Строим сцену и проверяем, куда попал каждый луч, включая промахи. Используется аппаратная трассировка DXR 1.1.'],
  dx:['3D-нагрузка (DirectX 11)','Нагрузка на графическое ядро и сверка пар кадров в DirectX 11.'],
@@ -312,7 +316,7 @@ const ramByVolume=()=>partTest==='ram'&&(state==='done'?result?.plan?.ramAutoTim
 const soloDuration=()=>ramByVolume()?' · По объёму':seconds?' · '+(disk()?'до ':'')+lengthText(seconds):''
 const soloName=()=>singleTest?localGpuTests[singleTest][0]:partTest?componentTests[kind][partTest][0]:''
 async function configurePart(id){
- if(!desktopHome()||kind==='gpu'||currentChoice()!==id)return
+ if(!desktopHome()||kind==='gpu'||currentChoice()!==id||cpuPermission())return
  const boardReview=id==='ports'?await BoardView.open(null,false):null
  if(id==='ports'&&(!boardReview||!desktopHome()||currentChoice()!==id))return
  if(id==='windows')return $('memoryDiagnostic').click()
@@ -506,7 +510,7 @@ function desktopView(){
    gpu:'VRAM до и после прогрева, VBIOS, вычисления, DirectX 11, OpenGL и бенчмарк. Дополнительные тесты выбираются по возможностям карты.'
  }
  const [title,description]=selected!=='full'?componentTests[kind][selected]:['Полная проверка'+(gpu?' GPU':''),descriptions[kind]]
- const graphics=isolated&&['dx','gl'].includes(desktopTest)
+ const graphics=isolated&&ringTest(desktopTest)
  box.innerHTML='<div class="deskKicker">'+esc(profiles[kind][0])+'</div><h1 id="testName">'+esc(title)+'</h1><p>'+esc(description)+'</p>'+
    (isolated?'<fieldset><legend>Длительность, мин</legend>'+[60,300,600].map(n=>'<button data-sec="'+n+'" aria-pressed="'+(n===desktopSeconds)+'">'+n/60+'</button>').join('')+
     '<input aria-label="Время в минутах от 1 до 60" title="От 1 до 60 минут" type="number" id="deskMinutes" min="1" max="60" required value="'+desktopSeconds/60+'"></fieldset>'+
@@ -552,20 +556,26 @@ function desktopView(){
  $('options').hidden=!full
  if(!full)$('resumeInfo').hidden=true
  if(!full&&!gpu)partSettings(box,selected)
- if((disk()||kind==='ram'&&selected!=='windows')&&conf.elevated===false){
+ if((disk()||kind==='cpu'||kind==='ram'&&selected!=='windows')&&conf.elevated===false&&!conf.hardwareService){
    const note=document.createElement('small')
    note.id='storageNote'
-   note.textContent=kind==='ram'?'Если нет температуры CPU, откройте вкладку с правами администратора.':'Для SMART и чтения может потребоваться доступ администратора.'
+   note.textContent=kind==='cpu'?'Для чтения температуры CPU может потребоваться доступ к PawnIO.':kind==='ram'?'Если нет температуры CPU, откройте вкладку с правами администратора.':'Для SMART и чтения может потребоваться доступ администратора.'
    const open=document.createElement('button')
    open.id='storageAdmin'
-   if(kind==='ram'){open.title=note.textContent;note.hidden=true;open.dataset.ramAdmin=''}
+   if(kind==='ram'||kind==='cpu'){open.title=note.textContent;note.hidden=true;open.dataset.ramAdmin=''}
    open.textContent=kind==='ram'?'Открыть ОЗУ от имени администратора':'Открыть '+kind.toUpperCase()+' от имени администратора'
    open.onclick=()=>{
-     if(!desktopHome()||(!disk()&&kind!=='ram')||conf.elevated!==false)return
+     if(!desktopHome()||(!disk()&&kind!=='ram'&&kind!=='cpu')||conf.elevated!==false)return
      open.disabled=true
      send('openStorageAdmin',{kind})
    }
    box.append(note,open)
+   if(conf.hardwareSetup){
+     open.textContent='Подключить датчики и SMART'
+     open.title='Один запрос Windows для установки локальной службы. Тестер останется без прав администратора.'
+     open.onclick=()=>hardwareSetup()
+     note.textContent='Для всех запусков достаточно одной установки службы ByteBridge Hardware.'
+   }
  }
  const action=$('action')
  action.innerHTML=icon('play',17)+(full?'Начать полную проверку':selected==='ports'?'Выбрать разъём':selected==='windows'?'Открыть диагностику Windows':selected==='bios'?'Показать BIOS':'Начать тест')
@@ -608,7 +618,7 @@ function optionsView(){
 }
 function levelSettings(){
  if(conf.buyer)return '<section class="notice fixedLevel">'+icon('lock',16)+'<div><b>Параметры продавца зафиксированы</b><p>'+
-    (level?levelNames[level]+' · ':'')+duration()+(kind==='gpu'?' · '+modeLabels[gpuMode]+' · '+(gpuMode>1&&renderWidth>=1920?'DirectX 11 + OpenGL':modeTargets[gpuMode])+' · '+renderWidth+' × '+renderWidth*9/16:'')+
+    (level?levelNames[level]+' · ':'')+duration()+(kind==='gpu'?' · '+modeLabels[gpuMode]+' · '+(gpuMode>1&&renderWidth>=1920?'DirectX 11 + OpenGL':'полная нагрузка')+' · '+renderWidth+' × '+renderWidth*9/16:'')+
     '</p>Если условия не позволяют безопасно повторить проверку, тест остановится.</div></section>'
  if(!level)return ''
  return '<fieldset class="levelPicker"><legend>Уровень проверки</legend><div>'+
@@ -673,7 +683,7 @@ function driveClock(sec){
  const shown=pct<.01?'< 0,01':pct<100?display(Math.min(99.99,pct)):'100'
  return 'Прочитано '+shown+'%'+(sec>=15&&estimate>0&&estimate<seconds-sec?' · осталось ≈ '+time(Math.ceil(estimate)):'')
 }
-const clockStatus=sec=>wholeDrive()?driveClock(sec):ramByVolume()?ramVolumeClock(sec):kind==='gpu'&&samples.at(-1)?.phase==='gpuRest'?'До DirectX 11 · '+time(restTime(gpuStats)):isWarmup()?'Прогрев 3D · до 1 мин':(disk()?'До лимита ':'Осталось ')+time(Math.max(0,seconds+gpuExtra()-sec))
+const clockStatus=sec=>wholeDrive()?driveClock(sec):ramByVolume()?ramVolumeClock(sec):kind==='gpu'&&samples.at(-1)?.phase==='gpuRest'?'До DirectX 11 · '+time(restTime(gpuStats)):isWarmup()?(ringTest(singleTest)?'Прогрев 3D · '+time(Math.max(0,gpuExtra()-sec)):'Прогрев 3D · до 1 мин'):(disk()?'До лимита ':'Осталось ')+time(Math.max(0,seconds+gpuExtra()-sec))
 const componentClock=displayClock(sec=>{
  if(state!=='running'||demo||probing){componentClock.stop();return}
  clockSec=Math.min(seconds+gpuExtra()||Infinity,sec)
@@ -761,7 +771,7 @@ function visuals(device=null,example=null){
  catch(error){console.warn(error);scene.select(kind)}
  finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{if(ticket===visualTicket)loader.hidden=true}))}
 }
-const modeLabels=['','Слабый','Стандартный','Интенсивный']
+const modeLabels=['','Базовая сверка','Стандартная сверка','Сверка с Hotspot и VRAM']
 const modeRanges=[null,[40,60],[70,85],[90,100]]
 const modeTargets=modeRanges.map(range=>range?range.join('–')+'%':'')
 let renderWidth=1920,gpuMode=1,probing=false,level=0,flow99Selected=false
@@ -769,7 +779,7 @@ const flow99Available=()=>conf.flow99===true&&kind==='gpu'&&local()&&!conf.buyer
 const flow99Plan=()=>flow99Available()&&level===1&&seconds===1200
 // The native worker owns mode selection. A requested profile is not a measured result.
 const isFlow99Run=()=>kind==='gpu'&&!dualCycle()&&!probing&&(flow99Selected||gpuStats.dxFlow99===1||result?.results?.dxFlow99===1)
-const gpuTargetLabel=()=>dualCycle()?'до 100%':isFlow99Run()?'99–100%':modeTargets[gpuMode]
+const gpuTargetLabel=()=>'100%'
 const flow99Finished=r=>r?.state==='diagnostic'&&r.results?.dxFlow99===1
 function setup(k,preferred=null,keepSeries=false) {
  FlowHUD.reset($('dxLive'))
@@ -809,6 +819,11 @@ let gpuStats={}
 const panel=window.componentPanel()
 const partChart=window.componentChart($('componentChart'))
 
+function renderApi(){
+ if(singleTest==='gl'||gpuStats.glRunning)return 'OpenGL'
+ if(singleTest==='dx12'||singleTest==='auto'&&(gpuStats.dx12Available===1||gpuStats.dx12Checks>0||result?.graphicsApi==='DirectX 12'))return 'DirectX 12'
+ return 'DirectX 11'
+}
 function updateHud(live,s){
  const hud=$('gpuHud')
  hud.hidden=kind!=='gpu'||!live||!s
@@ -823,8 +838,8 @@ function updateHud(live,s){
  const id=device.facts?.['PCI ID']?.match(/VEN_([0-9a-f]{4})&DEV_([0-9a-f]{4})/i)
  const used=v.gpuUsedMiB,total=v.gpuTotalMiB
  $('gpuTime').textContent=(demo?'ДЕМО · ':'')+'GPU  /  '+time(Math.max(clockSec,s.sec))
- $('gpuReadings').innerHTML='<div class="hudId">D3D11 · '+renderWidth+' × '+(renderWidth*9/16)+''+(id?' · '+id[1]+'-'+id[2]:'')+'</div>'+
- (isWarmup()?'<div>Прогрев 3D · вне зачёта</div>':dx&&!demo?'<div>'+(isFlow99Run()?'Цель':gpuMode===3||v.dxPulseCount!=null?'Авто':'Ограничение')+' · '+(v.dxCooling?'Снижаем нагрузку':gpuTargetLabel())+'</div>':'')+
+ $('gpuReadings').innerHTML='<div class="hudId">'+renderApi()+' · '+renderWidth+' × '+(renderWidth*9/16)+''+(id?' · '+id[1]+'-'+id[2]:'')+'</div>'+
+ (isWarmup()?'<div>Прогрев 3D · вне зачёта</div>':dx&&!demo?'<div>'+'Цель · '+gpuTargetLabel()+'</div>':'')+
  (v.gfxVersion===1&&s.phase==='bench'?'<div class="hudFps">Бенчмарк DX11 · '+unit(v.gfxFps,' FPS')+'</div>':dx?'<div class="hudFps"><strong>'+unit(v.sceneFps)+'</strong> FPS · '+unit(v.sceneMs,' мс')+'</div><div>Мин '+unit(v.sceneMin)+' · Макс '+unit(v.sceneMax)+' · Сред '+unit(v.sceneAvg)+'</div><div>'+unit(v.sceneFrames,' кадров')+' · '+unit(v.dxFrames,' пар')+' · '+time(v.sceneElapsed||0)+'</div>':
  '<div>'+(v.sceneFrames?unit(v.sceneAvg,' FPS в среднем')+' · '+unit(v.sceneFrames,' кадров'):'FPS появится на этапе 3D')+'</div>')+
  row('GPU',s.temp,v.stopC||100,' °C','#ffab60',n(v.stopC)?' / '+v.stopC:'')+row('Hotspot',s.hotspot,v.hotspotStopC||100,' °C','#ff8262',n(v.hotspotStopC)&&n(s.hotspot)?' / '+v.hotspotStopC:'')+row('Нагрузка',s.load,100,'%','#65baff')+
@@ -858,7 +873,7 @@ function render(){
  $('safety').innerHTML=icon('shield',17)+(kind==='mb'?'Наблюдение без нагрузки. Настройки BIOS не меняются.':disk()&&level?(level===3?'Без записи. Полное чтение может занять до 24 часов.':'Без записи. Тест охватывает выборку участков диска.'):extended()?'Без записи. За час может быть прочитана только часть диска.':kind==='hdd'?'Без записи на диск. Тест охватывает только выборку секторов.':kind==='ssd'?'Пробная запись включается только с вашего согласия.':kind==='ram'?'Тест охватывает только выделенную память.':'Контроль температуры и автоматическая остановка нагрузки.')
  if(disk()&&(partTest||desktopHome()&&currentChoice()!=='full'))$('safety').innerHTML=icon('shield',17)+((partTest||currentChoice())==='file'?'Запись только во временный файл 64 МиБ.':'Только чтение. Данные на диске не изменяются.')
  if(kind==='gpu'&&(singleTest||desktopHome()&&desktopTest!=='full')){
-   $('safety').innerHTML=icon('time',17)+'Температура записывается. При перегреве остановите тест вручную.'
+   $('safety').innerHTML=icon('time',17)+'Термозащита включена. При сбоях остановите тест вручную.'
  }else if(kind==='gpu'&&!demo&&(run||end)){
    const v=end?result.results||{}:gpuStats
    if(Number.isFinite(v.hotspotStopC)&&Number.isFinite(v.vramStopC)&&Number.isFinite(v.stopC)){
@@ -911,7 +926,7 @@ function render(){
    const phaseStart=active&&last?(gpuStats.glRunning&&Number.isFinite(gpuStats.apiSec)?last.sec-gpuStats.apiSec+(isWarmup()?0:gpuStats.dxWarmupSec||0):samples.find(sample=>sample.phase===last.phase)?.sec):0
    return `<div class="step ${done?'ok':active?'live':''}${failed?' failed':''}"><span>${done?icon('check',15):failed?'!':i+1}</span>${s}${active&&seconds?'<small title="Время этапа" data-start="'+(phaseStart??secs)+'">'+time(Math.max(0,secs-(phaseStart??secs)))+'</small>':''}</div>`
  }).join('')
- setText('sceneStatus',end?(pass?'Завершено':'Остановлено'):run?(last?.phase==='gpuRest'?'Отдых · '+time(restTime(gpuStats)):isWarmup()?'Прогрев · вне зачёта':last?.phase==='render'?(singleTest==='gl'||gpuStats.glRunning?'OpenGL':'DirectX 11')+' · сверка кадров':last?'Измерение показателей':'Инициализация'):'Ожидание запуска')
+ setText('sceneStatus',end?(pass?'Завершено':'Остановлено'):run?(last?.phase==='gpuRest'?'Отдых · '+time(restTime(gpuStats)):isWarmup()?'Прогрев · вне зачёта':last?.phase==='render'?renderApi()+' · сверка кадров':last?'Измерение показателей':'Инициализация'):'Ожидание запуска')
  $('sceneInfo').innerHTML=icon('time',15)+' '+(volume?time(secs):seconds?(run||end?time(secs)+' / ':'')+time(seconds+gpuExtra()):duration())
  let button=$('action')
  button.disabled=false; button.classList.toggle('danger',run)
@@ -949,7 +964,7 @@ function render(){
  if((in3d||calibrating)&&!probing)FlowHUD.refresh()
  if(end&&series?.finish){
    button.textContent='Итоги сценария';button.onclick=scenarioSummary
-   setText('status',series.finish.state==='completed'?'Сценарий завершён':'Сценарий остановлен')
+   setText('status',series.finish.state==='completed'?'Сценарий завершён':series.finish.state==='fault'?'Завершено с замечаниями':'Сценарий остановлен')
  }
 }
 function metrics() {
@@ -962,7 +977,7 @@ function metrics() {
  const drawing=kind==='gpu'&&last?.phase==='render'
  const fields=kind==='gpu'||kind==='cpu'?['temp','load','mhz',drawing?'rate':'watts']:kind==='ram'?['temp','memoryC','rate','sec']:['temp','rate','errors','sec']
  $('metrics').innerHTML=fields.map(k=>{
-    const [label,unit,tone,pic]=drawing&&k==='rate'?['DirectX 11','пар/с','var(--blue)','gpu']:keys[k]
+    const [label,unit,tone,pic]=drawing&&k==='rate'?[renderApi(),'пар/с','var(--blue)','gpu']:keys[k]
     let value=k==='errors'?result?.results?.readErrors:last?.[k]
     let nums=samples.slice(-80).filter(s=>!drawing||k!=='rate'||s.phase==='render').map(s=>s[k]).filter(Number.isFinite)
     const mx=Math.max(1,...nums),mn=Math.min(0,...nums)
@@ -1019,7 +1034,7 @@ function chooseGpuTest(){
 }
 function configureGpuTest(id,fromHome=false){
  if(!canChooseGpu()||!Object.hasOwn(localGpuTests,id)||!hasTest(id))return
- const graphics=id==='dx'||id==='gl',card=chosenCard()
+ const graphics=ringTest(id),card=chosenCard()
  const [title,description]=localGpuTests[id]
  const memory=id==='vram'?(memoryUnit==='%'?{vramPercent:memoryValues['%']}:{vramMiB:memoryValues['МиБ']}):{}
  const summary=id==='vram'?'<p><b>Запрошено '+memoryValues[memoryUnit]+' '+memoryUnit+'</b>. Для дискретной карты цель ограничена 80% доступного бюджета. Объём зависит от ОЗУ и драйвера. Минимум 32 МиБ. Для дискретной карты с известным бюджетом процент округляется вверх до целого МиБ.</p>':''
@@ -1027,13 +1042,13 @@ function configureGpuTest(id,fromHome=false){
  <label>Длительность<select id="localTime">${Array.from({length:60},(_,i)=>'<option value="'+(i+1)*60+'">'+(i+1)+' мин</option>').join('')}</select></label>
  ${graphics?'<label>Разрешение<select id="localSize">'+gpuSizeOptions(1920)+'</select></label>':''}</div>
  <p>${card?'Проверяем '+esc(card.name):'Если видеокарт несколько, выберите нужную перед началом нагрузки.'}</p></section>
- <p><b>Температура только записывается.</b> В этом тесте ByteBridge не снизит нагрузку и не остановит её при нагреве. Следите за показаниями и остановите тест вручную при перегреве.</p>
+ <p><b>Термозащита включена.</b> Тестер подаёт нагрузку без регулирования. ${graphics?'Прогрев на полной мощности занимает 10 с сверх выбранного времени. В среднюю загрузку входят все замеры после прогрева.':''} Порог ядра GPU — 100 °C или ниже по ограничениям устройства. У Hotspot и VRAM свои пределы. Без свежей температуры через 0,2 с подача команд приостанавливается, через 2 с тест останавливается.</p>
  <p>Сохраните работу, закройте игры и проверьте охлаждение. Возможны зависание и потеря данных. Оставайтесь рядом. При сбоях изображения остановите тест.</p>
  <label><input id="allowLocal" type="checkbox">Согласен на нагрузку и сбор локальных показаний без отправки на сайт</label>`,
  [['Назад',()=>{if(fromHome)return true;chooseGpuTest();return false},'secondary'],['Запустить',()=>{
    if(!canChooseGpu()||!$('allowLocal').checked)return false
-   singleTest=id;seconds=Number($('localTime').value);level=0;gpuMode=1
-   renderWidth=graphics?Number($('localSize').value):id==='auto'?1920:0
+   singleTest=id;seconds=Number($('localTime').value);level=0;gpuMode=graphics?3:1
+   renderWidth=graphics?Number($('localSize').value):0
    desktopTest=id;desktopSeconds=seconds;if(graphics)desktopWidth=renderWidth;savePreset()
    componentClock.stop();clockSec=0;gpuStats={};readingCache.clear();lastPointAt=0;state='running';samples=[];result=null;idx=0;render()
    send('start',{plan:{kind:'gpu',seconds,localGpu:id,renderWidth,gpuMode,...memory},...(card?{graphicsKey:card.key}:{}),consent:true,localConsent:true,share:false})
@@ -1055,7 +1070,20 @@ function chooseScope(){
   ['Весь ноутбук',()=>{dialog.close();$('notebook').click();return false},'secondary']
  ])
 }
+function hardwareSetup(){
+ modal('Подключить датчики и SMART','<p>Windows запросит права администратора один раз. Локальная служба ByteBridge Hardware будет запускаться вместе с Windows. Она читает датчики CPU, ОЗУ и SMART, а также проверяет чтение диска. Содержимое блоков не передаётся тестеру. Запись временного файла выполняет сам тестер с правами пользователя.</p><p>Удалить службу можно через ByteBridgeHardwareSetup.exe.</p>',
+   [['Отмена',null,'secondary'],['Установить службу',()=>send('installHardware')]])
+}
+function cpuPermission(){
+ if(kind!=='cpu'||!desktopHome()||conf.hardwareService||conf.elevated!==false||cpuAccess!=='denied'||
+    hardware.some(d=>d.cpu&&Number.isFinite(d.temp)&&performance.now()-d.at<5500))return false
+ if(conf.hardwareSetup&&!conf.hardwareService){hardwareSetup();return true}
+ modal('Нужен доступ к температуре CPU','<p>Windows ограничила доступ к драйверу PawnIO. Откройте вкладку CPU от имени администратора и подтвердите запрос Windows. В новом окне выберите тест и параметры. Нагрузка сама не запустится.</p>',
+    [['Отмена',null,'secondary'],['Открыть CPU от имени администратора',()=>send('openStorageAdmin',{kind:'cpu'})]])
+ return true
+}
 function consent(){
+ if(cpuPermission())return
  if(demo){start();return}
  let boardReview=null
  const boardResume=kind==='mb'&&(conf.resumeKind==='mb'||conf.progress?.some(x=>x.plan?.kind==='mb'))
@@ -1064,7 +1092,7 @@ function consent(){
    mb:'Проверим сведения о BIOS и контроллерах. Отметки о разъёмах попадут в паспорт отдельно от автоматических измерений.',
    gpu:'Сверим 12 шаблонов в выделенном буфере VRAM до и после прогрева. Сравним результаты FP32 и целочисленных вычислений OpenCL, затем пары кадров DirectX 11 и OpenGL при поддержке обоих движков. При длительной полной нагрузке верхний предел ядра может достигать 100 °C. У устройства возможен более низкий предел. Прогрев перед 3D займёт дополнительно до минуты. Он не входит в замеры стресс-теста. При перегреве или отсутствии достоверной температуры 2 секунды тест прекратится. Ошибки сверки сохранятся в отчёте. При них тест может продолжиться без положительной оценки.',
    ram:'Цель — до 80% свободной ОЗУ. Проверим 12 шаблонов, нагрузим контроллер памяти и повторно сверим данные после паузы. Пауза входит во время теста. Без температуры CPU доступна только малая выборка с неполным итогом.',
-   cpu:'Постепенно увеличим нагрузку до 100%, если позволит охлаждение. При нагреве снизим её и плавно восстановим после остывания. Сверим FP32, FP64, целые числа и SHA-256. Проверим кэш, работу с ОЗУ и доступные ядра. При достаточном запасе по температуре добавим FPU и доступные инструкции SSE2, AVX, AVX2 и AVX-512F. При перегреве или отсутствии достоверной температуры 2 секунды тест прекратится. Ошибки сверки сохранятся в отчёте. При них тест может продолжиться без положительной оценки.'
+   cpu:'Сразу запустим полную нагрузку выбранного профиля. Изменения частоты и троттлинг запишем в отчёт. Сверим FP32, FP64, целые числа и SHA-256. Проверим кэш, работу с ОЗУ и доступные ядра. Проверим FPU и доступные инструкции SSE2, AVX, AVX2 и AVX-512F. При перегреве или отсутствии достоверной температуры 2 секунды тест прекратится. Ошибки сверки сохранятся в отчёте. При них тест может продолжиться без положительной оценки.'
  }[kind]||(level?'Сначала прочитаем SMART. Если диск уже сбоит, откажитесь от нагрузки.':extended()?'Последовательное чтение без записи. По истечении часа остановимся, даже если прочитана только часть диска. Доля покрытия будет в отчёте.':'Сначала прочитаем SMART, затем проверим скорость чтения выборки секторов.')
  if(conf.buyer&&(kind==='gpu'&&!conf.sellerPlan||conf.sellerPlan?.kind&&conf.sellerPlan.kind!==kind||!Number.isFinite(seconds)||level&&levelTimes()?.[level-1]!==seconds))
    return modal('Нет параметров продавца','<p>Обновите страницу заказа и запустите сверку заново. Исходные параметры не удалось подтвердить.</p>',[['Закрыть',null]])
@@ -1154,6 +1182,12 @@ function start(boardReview=null) {
  },350)
 }
 function metricLabel(k){
+ if(kind==='gpu'&&ringTest(singleTest)){
+   if(k==='renderSec')return 'Этап '+renderApi()+', с'
+   if(k==='dxFullQueue')return 'Постоянная подача команд GPU'
+   if(k==='dxIndependentMonitor')return 'Независимый опрос датчиков'
+   if(labels[k])return labels[k].replaceAll('DirectX 11',renderApi())
+ }
  if(k.startsWith('mb')&&BoardView.label(k))return BoardView.label(k)
  if(k.endsWith('Delta'))return 'Изменение за тест · '+(labels[k.slice(0,-5)]||k.slice(0,-5))
  const area=/^area(\d+)(Ops|MaxMs)$/.exec(k)
@@ -1193,7 +1227,7 @@ function readings(){
    out[(kind==='ram'&&k==='temp'?'Температура CPU':label)+', '+unit]=nums.length?Math.max(...nums):null
  }
  if(kind==='gpu'){
-   for(const [name,phases] of [['OpenCL, GFLOP/s',['stress','bench']],['DirectX 11, пар/с',['render']]]){
+   for(const [name,phases] of [['OpenCL, GFLOP/s',['stress','bench']],[renderApi()+', пар/с',['render']]]){
      const rates=samples.filter(s=>phases.includes(s.phase)).map(s=>s.rate).filter(Number.isFinite)
      out[name]=rates.length?Math.max(...rates):null
    }
@@ -1439,7 +1473,7 @@ function flow99Evidence(x,d){
    'Нет достоверных данных о времени при 99–100%.'
  return '<p><b>DirectX 11 · цель 99–100%</b><br>Средняя загрузка '+load(x.dxLoad)+' · максимум '+load(x.dxLoadPeak)+'<br>'+duration+'</p>'+
    (Number.isFinite(x.dxRestC)?'<p>К концу 3D порог паузы — '+display(x.dxRestC)+' °C, возврат при '+display(x.dxRestC-6)+' °C. Пауз за тест — '+display(x.dxRestEvents||0)+'.</p>':'')+
-   (x.dxCoolingSamples>0?'<p>Во время замеров регулятор ограничивал нагрузку.</p>':'')+
+   (x.dxCoolingSamples>0?'<p>В записи есть паузы подачи команд.</p>':'')+
    disclosure('Как измерена нагрузка','<p>Учитываем время между двумя замерами от 99%. Показания ниже цели и пропуски дольше двух секунд прерывают серию. Прогрев и время запроса полной нагрузки в результат не входят.</p>'+
     rows(Object.fromEntries(['dxWarmupSec','dxObservedSec','dx99Sec','dx99LongestSec','dx99RequestedSec','dxCoolingSec','gpuEmergencyC','dxRestC','dxTrackedSamples','dxRisingSamples','dxRestEvents','dxSpikeChecks','dxSpikeRecoveries','dxClockDropSamples','gpuCoreSpreadC'].filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]]))))
 }
@@ -1464,7 +1498,7 @@ function gpuEvidence(r){
     '<p>GPU ≥ '+(x.dxMode===2?70:40)+'% · суммарно '+time(x.dxProfileSec)+' из '+time(d)+' · непрерывно до '+time(x.dxProfileLongestSec)+'</p>':''
  return profile+adaptive+(success?'':full)+
     disclosure('Как измерена нагрузка',(adaptive?rule:'')+rows(Object.fromEntries(['dxWarmupSec','dxObservedSec','dxHighSec','dxLongestHighSec','dx99Sec','dx99LongestSec','dxTargetSec','dxCoolingSec'].filter(k=>Number.isFinite(x[k])).map(k=>[k,x[k]])))+
-    (success?'':'<p>Для подтверждения длительной нагрузки от 90% требуется завершить тест, получить показания за 90% времени DirectX и удерживать загрузку от 90% минимум 80% этапа, включая минуту подряд. Пропуски свыше двух секунд не учитываются. Режим «Слабый» не рассчитан на такую нагрузку.</p>'))
+    (success?'':'<p>Для подтверждения длительной нагрузки от 90% требуется завершить тест, получить показания за 90% времени DirectX и удерживать загрузку от 90% минимум 80% этапа, включая минуту подряд. Пропуски свыше двух секунд не учитываются.</p>'))
 }
 function directXLoadSummary(r){
  if(r.results?.dxFlow99===1)return ''
@@ -1480,6 +1514,7 @@ function directXLoadSummary(r){
      metric('OpenGL',v.glLoad,v.glHighSec,v.glPeakC,v.glErrors)
  }
  if(!Number.isInteger(dxMode)||!modeRanges[dxMode]||!Number.isFinite(dxLoad)||dxLoad<0||dxLoad>100)return ''
+ if(r.results.dxFixedQueue===1)return '<p><b>Средняя загрузка GPU на этапе DirectX 11</b><br>'+display(dxLoad)+'%. Цель — 100%. Загрузка измерена по датчику.</p>'
  const legacy=dxMode===3&&r.results.dxAdaptive!==1
  const [low,high]=legacy?[90,95]:modeRanges[dxMode]
  const status=dxLoad<low?' · ниже цели':dxLoad>high?' · выше цели':''
@@ -1590,6 +1625,8 @@ function report(){
  const r=result
  const actions=[]
  if(!demo)actions.push(['Сохранить JSON',()=>send('save'),'secondary'])
+ if(local()&&!series&&kind==='cpu'&&conf.elevated===false&&r.facts?.['Доступ к PawnIO']==='denied')
+    actions.push(conf.hardwareSetup?['Подключить датчики и SMART',()=>{setup('cpu');hardwareSetup()}]:['Открыть CPU от имени администратора',()=>{setup('cpu');send('openStorageAdmin',{kind:'cpu'})}])
  if(transfer==='archiveRetry')actions.push(['Повторить сохранение',()=>{send('retryHistory');return false}])
  if(conf.online&&transfer==='retry')actions.push(['Отправить ещё раз',()=>send('send')])
  if(conf.online&&!demo)actions.push(['Вернуться на ByteBridge',()=>{send('returnToSite');return false}])
@@ -1620,14 +1657,18 @@ function report(){
    PassportView.scopeOnly(r)?'<p>'+(r.plan.level===3?'Прочитаны все доступные логические адреса.':'Проверена выборка. Для чтения всего диска выберите Pro.')+' Проверка записи в этот профиль не входит.</p>':
    r.severity==='review'?'<p>Сверка с моделью требует разбора. Оценка не выставлена. Сохраните отчёт и доступные снимки.</p>':
    r.severity==='warning'&&!gpu?.messages.length?'<p>Проверка завершена с замечаниями. '+(r.results?.rateChangePct<=-5?'Скорость снизилась на '+esc(Math.abs(r.results.rateChangePct))+'%. ':'')+(r.missing?.length?'Список недоступных показателей есть в подробностях.':'')+'</p>':''
+ const incident=partTest&&r.facts?.['Первое расхождение']?'<p><b>Первое расхождение</b><br>'+esc(r.facts['Первое расхождение'])+'</p>':''
  const warningNote=gpu?.messages.length?'<p><b>Предупреждения GPU</b><br>'+gpu.messages.map(esc).join(' · ')+'</p>':''
  const limits=r.results||{}
  const protection=singleTest&&limits.gpuMonitorOnly?'<p>Температура GPU · только мониторинг.'+(Number.isFinite(limits.gpuPeakC)?' Пик '+display(limits.gpuPeakC)+' °C.':'')+'</p>':kind==='gpu'&&Number.isFinite(limits.hotspotStopC)&&Number.isFinite(limits.vramStopC)?
     '<p><b>'+esc(limits.dxFlow99===1?'Термозащита GPU':r.facts?.['Термозащита GPU']||'Термозащита GPU')+'</b><br>Пороги остановки · GPU '+esc(limits.stopC)+' °C · Hotspot '+limits.hotspotStopC+' °C · VRAM '+limits.vramStopC+' °C</p>':''
- const verified=limits.dx12Checks?'DirectX 12 · сверено пикселей '+display(limits.dx12Checks):limits.rtChecks?'DXR · проверено лучей '+display(limits.rtChecks):limits.vkChecks?'Vulkan · сверено значений '+display(limits.vkChecks):null
- const measured=singleTest?protection+'<p>Расхождений: '+esc(r.errors??0)+' · '+(verified|| (singleTest==='vram'?'Полных проходов: '+esc(r.results?.vramRounds??0):singleTest==='compute'?'Проходов: '+esc(r.passes??0):'Пар кадров: '+esc(r.results?.dxFrames??0)))+'</p>':kind==='gpu'?protection+directXLoadSummary(r)+gpuEvidence(r):''
+ const verified=limits.dx12Checks?'DirectX 12 · контрольных пикселей '+display(limits.dx12Checks)+(limits.dxFrames?' · пар кадров '+display(limits.dxFrames):''):limits.rtChecks?'DXR · проверено лучей '+display(limits.rtChecks):limits.vkChecks?'Vulkan · сверено значений '+display(limits.vkChecks):null
+ const localLoad=singleTest&&ringTest(singleTest)&&Number.isFinite(limits.dxLoad)?'<p>Средняя загрузка GPU '+display(limits.dxLoad)+'%'+(Number.isFinite(limits.dxLoadPeak)?' · пик '+display(limits.dxLoadPeak)+'%':'')+
+    (limits.dxLoadSamples?'<br>Замеров при 100% — '+display(limits.dxLoadFullSamples)+' из '+display(limits.dxLoadSamples)+'. Прогрев '+display(limits.dxWarmupSec)+' с учтён отдельно.':'')+
+    (limits.dxSensorWaitSec>0?'<br>Ожидание свежей температуры — '+display(limits.dxSensorWaitSec)+' с':'')+'</p>':''
+ const measured=singleTest?protection+localLoad+'<p>Расхождений: '+esc(r.errors??0)+' · '+(verified|| (singleTest==='vram'?'Полных проходов: '+esc(r.results?.vramRounds??0):singleTest==='compute'?'Проходов: '+esc(r.passes??0):'Пар кадров: '+esc(r.results?.dxFrames??0)))+'</p>':kind==='gpu'?protection+directXLoadSummary(r)+gpuEvidence(r):''
  const componentInfo=kind==='gpu'?gpuMemorySummary(limits):kind==='ram'?ramMemorySummary(r):kind==='cpu'?cpuDetails(r,r.results||{}):disk()?diskOverview(r):kind==='mb'?BoardView.summary(r):''
- modal(title,passportPanel(r,!incomplete&&!stopped)+(incomplete?summary+cardHtml():cardHtml()+summary)+warningNote+planInfo+measured+componentInfo+severityNote+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
+ modal(title,passportPanel(r,!incomplete&&!stopped)+(incomplete?summary+cardHtml():cardHtml()+summary)+warningNote+incident+planInfo+measured+componentInfo+severityNote+followup+dxEvidence(r)+transport+tools+(demo?readings():evidence(r))+
    '<p>Результат относится к этой проверке и не гарантирует дальнейшую исправность.</p>',actions)
  dialog.classList.add('report')
  mountPassport(r)
@@ -1664,9 +1705,9 @@ $('memoryDiagnostic').onclick=()=>{
    ['Отмена',null,'secondary'],['Открыть диалог Windows',()=>{if(local()&&kind==='ram'&&state==='idle')send('memoryDiagnostic')}]
  ])
 }
-$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия 1.0 · сборка '+esc(conf.build||'1.6.49')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите комплектующее сверху и тест слева. Используйте «Свой сценарий», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. Во время графического теста DirectX 11 рендерит и сверяет кадры отдельно, а на панели видна скорость сверки пар.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Датчики CPU и SPD могут потребовать установленный PawnIO. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&state==='idle'&&!document.querySelector('#nb.testing')?[['Свой сценарий',()=>{dialog.close();Builder.open();return false},'secondary'],...(!conf.portable?[['Обновления',()=>{updateSettings();return false}]]:[])]:[])
+$('help').onclick=()=>modal(brandTitle(true),'<p><b>Версия 1.0 · сборка '+esc(conf.build||'1.6.52')+' · Windows 10 и 11 x64</b></p><p>Откройте «Мой компьютер», чтобы посмотреть характеристики и датчики без стресс-теста. Во время проверки и после неё доступны «Графики».</p><p>Для объявления выберите уровень проверки. Basic занимает меньше времени, Standard выбран по умолчанию. Pro длится дольше, для дисков он требует чтения всех доступных адресов. Уровень появится в отчёте после завершения без ошибок. При сверке заказа параметры продавца зафиксированы.</p><p>В локальном режиме выберите комплектующее сверху и тест слева. Используйте «Свой сценарий», чтобы запустить несколько этапов с паузами для охлаждения. Для объявления или заказа она уже задана. Перед нагрузкой сохраните работу и проверьте питание.</p><p>Модель в 3D условная. Потяните её мышью для поворота, дважды нажмите для сброса ракурса. Анимация реагирует на нагрузку. В отдельных тестах DirectX 11, DirectX 12 и OpenGL отображается проверенный кадр кольца. FPS учитывает только сверенные пары. Во всех тестах GPU команды подаются без регулирования нагрузки.</p><p>Для GPU нужны OpenCL, DirectX 11 и доступ к температуре выбранного адаптера. Для датчиков CPU и SPD может потребоваться PawnIO. Если Windows ограничила доступ, откройте нужную вкладку от имени администратора. Программа не устанавливает драйвер и не меняет частоты или напряжение.</p><p>Esc останавливает проверку, когда нет открытого окна. Сохранить отчёт можно по её окончании. В локальном режиме доступны последовательное чтение накопителя и отдельная диагностика ОЗУ средствами Windows.</p>'+ (demo?'<p class="notice">Браузер показывает ускоренный пример с вымышленными показателями. Реальная проверка доступна только в установленном клиенте Windows.</p>':''),local()&&state==='idle'&&!document.querySelector('#nb.testing')?[['Свой сценарий',()=>{dialog.close();Builder.open();return false},'secondary'],...(!conf.portable?[['Обновления',()=>{updateSettings();return false}]]:[])]:[])
 function updateSettings(){
- modal('Обновления',`<div class="notice"><b>ByteBridge Tester 1.0 · сборка ${esc(conf.build||'1.6.49')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
+ modal('Обновления',`<div class="notice"><b>ByteBridge Tester 1.0 · сборка ${esc(conf.build||'1.6.52')}</b><p>${esc(conf.updateStatus||'Проверяем при каждом запуске.')}</p></div>
  <label><input type="checkbox" id="automatic" ${conf.automatic?'checked':''}> Устанавливать автоматически при запуске</label>
  <p>Тестер проверяет обновления при запуске с сайта и с ярлыка. Во время теста обновления отключены.</p>`,
  [['Отмена',null,'secondary'],['Сохранить и проверить',()=>{
@@ -1711,7 +1752,7 @@ function enter(){
  if(conf.lowMemory)scene.lowMemory()
  const preview=location.hash.slice(1)
  const sample=demo?models.find(x=>preview==='model/'+x.id):null
- const storage=local()&&conf.elevated&&!conf.resumeKind&&['ssd','hdd','ram'].includes(conf.storageTab)?conf.storageTab:null
+ const storage=local()&&conf.elevated&&!conf.resumeKind&&['ssd','hdd','ram','cpu'].includes(conf.storageTab)?conf.storageTab:null
  setup(conf.kind||storage||(conf.resumeKind!=='laptop'&&conf.resumeKind)||sample?.kind||conf.progress?.[0]?.plan.kind||(demo&&Object.hasOwn(profiles,preview)?preview:'gpu'),sample)
  if(!demo&&(locked||conf.resumeKind&&conf.resumeKind!=='laptop'))consent()
 }
@@ -1775,7 +1816,7 @@ function scenarioSummary(){
      p.gpuMode?modeLabels[p.gpuMode]+' · '+p.renderWidth+' × '+p.renderWidth*9/16:'',entry?.report.model].filter(Boolean).join(' · ')
    return '<button class="scenarioRow" data-stage="'+i+'" '+(entry?'':'disabled')+'><span>'+ (i+1)+'. '+esc(stageName(p))+'<small>'+esc(detail)+'</small></span><b class="'+(entry?.passed?'ok':entry?'failed':'')+'">'+label+(entry?' ›':'')+'</b></button>'
  }).join('')
- modal(finish.state==='completed'?'Сценарий завершён':'Сценарий остановлен',
+ modal(finish.state==='completed'?'Сценарий завершён':finish.state==='fault'?'Завершено с замечаниями':'Сценарий остановлен',
    '<p>'+esc(finish.reason)+'</p>'+rows+'<p>Выберите завершённый этап для просмотра отчёта. Результаты остаются на компьютере.</p>',
    [['Сохранить JSON',()=>{send('saveScenario');return false},'secondary'],['Новая проверка',()=>setup(kind)]])
  $('content').querySelectorAll('[data-stage]:enabled').forEach(button=>button.onclick=()=>{
@@ -1994,7 +2035,7 @@ function receive(m){
    return
  }
  if(m.type==='headerDevices'){
-   cpuAccess=m.data?.access||''
+   cpuAccess=m.data?.access||cpuAccess
    hardwareAt=performance.now()
    const fresh=(m.data?.devices||[]).map(d=>({...d,at:hardwareAt}))
    const keep=hardware.filter(d=>!fresh.some(v=>v.id===d.id)&&
@@ -2030,6 +2071,7 @@ function receive(m){
   case 'previewFrame':
    if(state==='running'&&(document.body.classList.contains('dxScene')||isWarmup())){
      scene?.warning?.clear()
+     $('dxLive').setAttribute('aria-label','Проверенный кадр '+renderApi())
      drawPreview($('dxLive'),m.bitmap)
      $('dxLive').hidden=false
      document.body.classList.add('dxScene')
@@ -2056,7 +2098,7 @@ function receive(m){
   case 'init':
    if(m.build)setText('buildVersion','v1.0 · '+m.build)
    $('bootWait').hidden=true
-   conf=m;locked=!!m.kind
+   conf=m;locked=!!m.kind;cpuAccess=m.cpuAccess||""
    if(desktopHome())restorePreset()
    try{if(desktopHome()&&localStorage.getItem('bb.bootram.scan')==='yes')send('importBootRam',{scan:true})}catch{}
    setText('mode',demo?'Демо · без нагрузки':conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')
@@ -2076,6 +2118,10 @@ function receive(m){
     enter()
     if(m.laptopId||m.resumeKind==='laptop')window.restoreNotebook?.(m)
    }
+   break
+  case 'hardwareSetup':
+   if(m.ok){conf.hardwareService=true;cpuAccess='open';if($('storageAdmin'))$('storageAdmin').hidden=true;if($('storageNote'))$('storageNote').hidden=true}
+   modal(m.ok?'Служба подключена':'Служба не подключена',m.ok?'<p>Права администратора для окна тестера больше не требуются. Можно запускать проверку.</p>':'<p>Установка отменена или служба не ответила. Для повторной установки откройте ByteBridgeHardwareSetup.exe из папки тестера.</p>',[['Закрыть',null]])
    break
   case 'storageAdmin':
    if($('storageAdmin')){

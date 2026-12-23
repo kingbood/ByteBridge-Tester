@@ -103,9 +103,11 @@ static class RamBudgetTests {
             for(int i=0;i<64*stage;i++)test.Step(920,920,i);
             int index=location==0?pages[0].Length-1:0;
             pages[location][index]^=0x80000000;
-            Reject(()=>{for(int i=0;i<64;i++)test.Step(920,920,i);},"corruption");
-            Require(r.Errors==1&&r.Passes==0&&r.Results["ramFaultOffset"]==16*1048576+(location==0?-1:3)&&
-                r.Results["ramCheckedMiB"]==0,"offset around page boundary");
+            for(int i=0;i<64*(4-stage);i++)test.Step(920,920,i);
+            Require(r.Errors==1&&r.Passes==2&&r.Results["ramFaultOffset"]==16*1048576+(location==0?-1:3)&&
+                r.Results["ramCheckedMiB"]==64&&r.Results["ramErrors"]==1,"complete inversion after corruption");
+            r.Finish("diagnostic","end");
+            Require(r.State=="fault"&&r.Severity=="critical","a completed faulty run cannot pass");
         }
         // Isolated choices cannot alter a fixed sale plan.
         var amount=local with { RamMiB=64,RamThreads=3,RamAutoTime=true,Seconds=3600,RamPattern=4 };
@@ -138,9 +140,13 @@ static class RamBudgetTests {
             if(fault!=0){
                 int index=pages[3].Length-31;
                 pages[3][index]^=0x10000;
-                Reject(()=>Move(64),"mixed or retained data changed");
+                Move(64);
+                if(fault==3){
+                    Require(session.PollHold(3,700,700)&&!session.PollHold(8,700,700),"retain after mismatch");
+                    Move(64);
+                }
                 Require(r.Errors==1&&results["ramFaultOffset"]==64*1048576-31*4+2&&
-                    results["ramStage"]==fault&&results["ramRetentionDone"]==0&&!session.AutoDone,"exact failing byte in mixed phase");
+                    results["ramStage"]==6&&results["ramRetentionDone"]==1&&session.AutoDone,"exact failing byte retained to end");
             }else{
                 Move(64);
                 Require(session.AutoDone&&results["ramRetentionMiB"]==64&&results["ramEtaSec"]==0&&

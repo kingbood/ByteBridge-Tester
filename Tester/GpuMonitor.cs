@@ -44,7 +44,7 @@ internal sealed class GpuMonitor(Report report,GenericGpu? gpu,Nvml ml,long? lui
         double? nvC=watch.Track("NVML · GPU",nvReading);
         var sensors=gpu?.Sensors??[];
         var windows=session.Read();
-        bool streaming=Limits?.FullQueueActive==true;
+        bool streaming=Limits?.FullQueueActive==true||report.Plan.LocalGpu is "dx" or "gl" or "auto" or "dx12";
         if(streaming){
             PeakMs("dxWindowsQueryMaxMs",sampled);
             PeakMs("dxCorePollMaxMs",start);

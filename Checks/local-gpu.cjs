@@ -359,7 +359,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    if(id==='vram')await p.screenshot({path:'../select.png'})
    await p.click('#action')
    assert.equal(await p.inputValue('#localTime'),'60')
-   assert.match(await p.innerText('#content'),/Температура только записывается/)
+   assert.match(await p.innerText('#content'),/Термозащита включена/)
    assert(await p.isDisabled('#dialogActions .primary'))
    await p.check('#allowLocal')
    await p.click('#dialogActions .primary')

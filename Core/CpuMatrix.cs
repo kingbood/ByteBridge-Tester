@@ -71,8 +71,8 @@ internal sealed class CpuMatrix {
 // scheduler may migrate threads, and a mismatch alone cannot identify a core.
 internal sealed record CpuFault(int Worker,int Element,string Test) {
     internal string Describe(Report report) {
-        report.Results["cpuFaultWorker"]=Worker+1;
-        report.Results["cpuFaultElement"]=Element+1;
+        report.Results.TryAdd("cpuFaultWorker",Worker+1);
+        report.Results.TryAdd("cpuFaultElement",Element+1);
         return $"CPU · {Test}, задание №{Worker+1}, элемент №{Element+1}. ";
     }
 }

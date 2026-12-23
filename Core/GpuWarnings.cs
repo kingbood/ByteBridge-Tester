@@ -6,7 +6,7 @@ public static class GpuWarnings {
     public static readonly string[] Keys=[
         "gpuLoadMissing","gpuClockMissing","gpuSensorDisagreement","gpuPerformanceDrops",
         "gpuThrottleWarnings","gpuTemperatureRetries","gpuTemperatureRecoveries","gpuPowerLost",
-        "gpuTemperatureRise","gpuIncompleteStages"];
+        "gpuTemperatureRise","gpuIncompleteStages","gpuLoadZeroDrops"];
     internal static readonly string[] Totals=[..Keys,"thermalFlags","sensorLosses","powerFlags","slowdownFlags","throttleReads"];
     static readonly string[] PriorStages=["gpuPreflightErrors","computeErrors","integerErrors","vramErrors","vramInitialErrors"];
     public static void CopyPrevious(Report parent,Dictionary<string,double> target,bool gl){

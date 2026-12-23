@@ -82,10 +82,13 @@ internal sealed class CpuTopology:IDisposable {
             Publish();
             string origin=result.State=="error"?$"группа {cpu.Group}, логический процессор {cpu.Number}":"место выполнения не подтверждено";
             report.AssertCorrect(1,$"CPU · {origin}, {result.Mismatch}. ");
+            // Keep visiting this logical CPU. An arithmetic fault is neither
+            // an affinity failure nor grounds for skipping subsequent tests.
+            return true;
         }
         if(result.State!="tested"){
             // A disappearing CPU must not leave the coverage marked complete.
-            if(!first){
+            if(cpu.Batches>0){
                 tested--;
                 if(siblingsLeft[cpu.Physical]++==0)physicalTested--;
             }
@@ -94,7 +97,7 @@ internal sealed class CpuTopology:IDisposable {
             Publish();
             return false;
         }
-        if(first){
+        if(cpu.Batches==0){
             tested++;
             if(--siblingsLeft[cpu.Physical]==0)physicalTested++;
         }

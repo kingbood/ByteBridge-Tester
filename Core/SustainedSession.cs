@@ -181,17 +181,16 @@ public sealed partial class Engine {
         var monitor=Task.Factory.StartNew(MonitorLoop,CancellationToken.None,
             TaskCreationOptions.LongRunning,TaskScheduler.Default);
         frames.SingleDraw=false;
-        var calibration=new RenderControl(report.Plan.SelectedMode);
+        int iterations=report.Plan.Width<=1920?192:96;
         double origin=0;
         bool empty=false;
         void Tick(Permit? p){
             bool drain=p==null;
             double before=render.GetValueOrDefault("dxFrames");
-            var tick=pump(p?.Duty??0,p?.Overlap??false,calibration.Iterations,drain,p?.Extra??false);
+            var tick=pump(p?.Duty??0,p?.Overlap??false,iterations,drain,p?.Extra??false);
             if(render.GetValueOrDefault("dxFrames")!=before+(tick.Verified?1:0))
                 throw new Stop("Счётчик сверенных кадров не совпал.");
             if(tick.Verified){
-                calibration.PairCompleted(tick.PairSeconds);
                 GpuLoadEvidence.RecordPair(frames,Active-origin,report.Plan.Seconds);
             }
             empty=tick.Empty;

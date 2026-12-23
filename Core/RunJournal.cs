@@ -50,6 +50,15 @@ public sealed class RunJournal : IDisposable {
                 if(packet.TryGetProperty("counters",out var counters)){
                     foreach(var field in counters.EnumerateObject())recovery.Results[field.Name]=field.Value.GetDouble();
                     recovery.Passes=packet.GetProperty("passes").GetInt64();
+                    if(recovery.Results.TryGetValue("localErrors",out var total))
+                        recovery.Errors=Math.Max(recovery.Errors,(long)total);
+                    if(recovery.Plan.Kind=="gpu"){
+                        // Initial/warm VRAM subtotals are already in vramErrors.
+                        long mismatches=0;
+                        foreach(var key in new[]{"gpuPreflightErrors","vramErrors","computeErrors","integerErrors","dxErrors","glErrors","gfxErrors"})
+                            mismatches+=(long)recovery.Results.GetValueOrDefault(key);
+                        recovery.Errors=Math.Max(recovery.Errors,mismatches);
+                    }
                 }
                 if(last.Phase!=phase||last.Sec>=next) {
                     phase=last.Phase;
@@ -57,7 +66,10 @@ public sealed class RunJournal : IDisposable {
                     if(recovery.Plan.Kind is "ssd" or "hdd"){
                         Write("readProgress",new{sec=last.Sec,passes=recovery.Passes,counters=recovery.Results});
                         next=last.Sec+5;
-                    }else next=last.Sec+15;
+                    }else{
+                        Write("progress",new{sec=last.Sec,passes=recovery.Passes,errors=recovery.Errors,counters=recovery.Results});
+                        next=last.Sec+5;
+                    }
                 }
                 break;
             case "phase":

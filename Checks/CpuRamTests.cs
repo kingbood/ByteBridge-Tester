@@ -58,15 +58,11 @@ static class CpuRamTests {
             data[at]^=0x80010000;
             // In the descending pass we must report the higher word first.
             if(traversal==2)data[0]^=1;
-            try {
-                for(int i=0;i<3;i++)cycle.Step(data,fault);
-                throw new InvalidOperationException("undetected RAM error");
-            }catch(Stop e)when(e.Fault){
-                fault.Finish("fault",e.Message);
-                Require(fault.Severity=="critical"&&fault.Errors==1&&fault.Passes==0&&
-                    fault.Results["ramFaultOffset"]==at*4+2&&fault.Results["ramFaultBits"]==2&&
-                    fault.Results["ramFaultPattern"]==(traversal==2?2:1),"RAM first bad byte, bit count and pattern");
-            }
+            for(int i=0;i<3;i++)cycle.Step(data,fault);
+            fault.Finish("completed","");
+            Require(fault.Severity=="critical"&&fault.Errors==(traversal==2?2:1)&&fault.State=="fault"&&
+                fault.Results["ramFaultOffset"]==at*4+2&&fault.Results["ramFaultBits"]==2&&
+                fault.Results["ramFaultPattern"]==(traversal==2?2:1),"RAM first bad byte, bit count and pattern");
         }
         Corrupt(1,0);Corrupt(2,36);Corrupt(3,13);Corrupt(1,35,true);
         var small=new RamSweep(true,13);

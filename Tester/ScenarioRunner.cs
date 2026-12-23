@@ -33,6 +33,10 @@ sealed partial class MainForm {
                 await Task.Delay(TimeSpan.FromSeconds(seconds),token);
             },cancel.Token);
             if(done) {state="completed";reason="Все этапы завершены. Подробности и ограничения указаны в отчётах.";}
+            else if(scenarioReports.Count==scenario.Plans.Count&&scenarioReports.Select((s,i)=>
+                TestScenario.Passed(scenario.Plans[i],s)||Laptop.FinishedWithFindings(scenario.Plans[i],s)).All(x=>x)){
+                state="fault";reason="Все этапы выполнены. Есть ошибки или предупреждения. Сохраните JSON с результатами.";
+            }
             else if(saved is JsonElement last) {
                 if(last.GetProperty("state").GetString() is "completed" or "diagnostic")
                     reason="Обнаружено предупреждение оборудования. Следующие этапы заблокированы.";

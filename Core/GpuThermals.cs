@@ -17,6 +17,7 @@ public sealed partial class GpuThermals {
     readonly bool flight;
     public bool ShortFlight {get;}
     public bool Standalone {get;}
+    public bool Direct {get;}
     public bool MonitoredCycle {get;}
     bool sustained;
     readonly Report? fullQueueReport;
@@ -65,7 +66,7 @@ public sealed partial class GpuThermals {
     // lower board-specific limit to this absolute ceiling.
     public const int EmergencyC=100;
     public const int BetaStopC=100, BetaEmergencyC=105;
-    public static int SupervisorLimit(Plan? plan)=>plan is {FixedFlow:true,FlowTenMinutes:true,Seconds:>=600}
+    public static int SupervisorLimit(Plan? plan)=>plan is {LocalGpu:not null} or {FixedFlow:true,FlowTenMinutes:true,Seconds:>=600}
         ?BetaEmergencyC:EmergencyC;
     public static void CheckSupervisor(double core,Plan? plan=null,bool dualCycle=false) {
         int cutoff=dualCycle?BetaEmergencyC:SupervisorLimit(plan);
@@ -84,17 +85,11 @@ public sealed partial class GpuThermals {
     public static int? DeciC(uint raw)=>raw is >=400 and <=1450?(int)(raw/10):null;
 
     public GpuThermals(Report r,GpuPlatform platform,int? warning=null,int? damage=null,
-        uint? nvCore=null,uint? nvMemory=null,bool localSaturation=false,bool dualCycle=false) {
+        uint? nvCore=null,uint? nvMemory=null,bool localSaturation=false,bool dualCycle=false,bool direct=false) {
+        Direct=direct;
         if(dualCycle&&(localSaturation||!DualEvidence.Eligible(r)))throw new ArgumentException("Expected a dual GPU profile");
         Standalone=r.Plan.LocalGpu!=null&&r.Plan.Valid()&&!dualCycle&&!localSaturation;
-        if(Standalone){
-            Platform=platform;
-            Source="Только мониторинг";
-            CoreReadings=new GpuCoreReadings(r);
-            r.Field("Температура GPU","Только мониторинг. Без регулирования и остановки по температуре.");
-            r.Results["gpuMonitorOnly"]=1;
-            return;
-        }
+        if(Standalone||Direct)CoreReadings=new GpuCoreReadings(r);
         MonitoredCycle=dualCycle;
         if(dualCycle)CoreReadings=new GpuCoreReadings(r);
         if(localSaturation&&(r.Plan is not {Kind:"gpu",Level:1,Seconds:1200 or 600 or 120 or 900 or 1350 or 2700,Combined:false,Scenario:false,DxProbe:false}
@@ -125,21 +120,24 @@ public sealed partial class GpuThermals {
             r.Field("Предел VRAM NVML, °C",nvMemory);
             memory=Math.Min(memory,(int)nvMemory-(compact?10:7));
         }
+        // Standalone passes submit at full load. Apply the full-queue
+        // secondary sensor reserve once, including in the reported limits.
+        if(Standalone||Direct){Hotspot-=Reserve;memory-=Reserve;}
         Memory=memory;
         // The cold-start margin still applies before the first workload.
         bool fallback=!bounds.Any(x=>x.source!="Предельная температура WDDM");
         startLimit=Math.Min(cap,fallback?(compact?73:76):cap);
         // Preserve the six-degree guard below each device-specific bound.
         // The global stop and the supervisor cutoff are independent.
-        bool beta=dualCycle||ShortFlight&&SupervisorLimit(r.Plan)==BetaEmergencyC;
+        bool beta=Direct||Standalone||dualCycle||ShortFlight&&SupervisorLimit(r.Plan)==BetaEmergencyC;
         int deviceGuard=bounds.Count==0?int.MaxValue:bounds.Min(x=>x.stop)-6;
-        if(localSaturation||dualCycle){
+        if(Direct||Standalone||localSaturation||dualCycle){
             cap=beta?BetaStopC:EmergencyC;
             bounds.Add((cap,beta?"Защитная остановка ядра":"Аварийный предел ядра"));
         }else if(fallback)bounds.Add((compact?73:76,"Резервный порог"));
         var lowest=bounds.MinBy(x=>x.stop);
         Core=Math.Min(cap,lowest.stop);
-        if(dualCycle)Core=Math.Min(Core,deviceGuard);
+        if(Direct||Standalone||dualCycle)Core=Math.Min(Core,deviceGuard);
         TrackedStopC=beta?Math.Min(Core,deviceGuard):Math.Min(Core-6,EmergencyC-10);
         if(beta){
             r.Results["gpuTrackedStopC"]=TrackedStopC;
@@ -346,26 +344,23 @@ public sealed partial class GpuThermals {
 
     public bool HasStartMargin(Sample s)=>Margin(s)>8&&s.Temp<startLimit-8;
     public void Check(Sample s,bool idle=false) {
-        if(Standalone){
-            if(s.Temp is not (>=5 and <=145))throw new Stop(GpuSensorWindow.TimeoutMessage,protection:true);
-            return;
-        }
+        if(Standalone&&s.Temp is not (>=5 and <=145))throw new Stop(GpuSensorWindow.TimeoutMessage,protection:true);
         void Verify(string name,double? value,int limit) {
             if(value>=limit)
                 throw new Stop($"Достигнут температурный предел {name} · {value:0.#} °C при пороге {limit} °C.",protection:true);
         }
-        if((fullQueueReport!=null||MonitoredCycle)&&s.Temp is double core)
-            CheckSupervisor(core,fullQueueReport?.Plan,MonitoredCycle);
+        if((fullQueueReport!=null||MonitoredCycle||Standalone)&&s.Temp is double core)
+            CheckSupervisor(core,fullQueueReport?.Plan,MonitoredCycle||Standalone);
         Verify("GPU",s.Temp,Core);
         Verify("Hotspot",s.Hotspot,Hotspot);
         Verify("VRAM",s.MemoryC,Memory);
-        Guard.Check(s,Core,idle);
+        Guard.Check(s,Core,idle&&!Standalone);
         if(MonitoredCycle){
             RequireTemperature();
             if(s.Hotspot>=Hotspot-Reserve||s.MemoryC>=Memory-Reserve)
                 throw new Stop("Достигнут температурный предел полной подачи Hotspot или VRAM. Нагрузка снята.",protection:true);
         }
-        if(idle&&!HasStartMargin(s))throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
+        if(!Standalone&&idle&&!HasStartMargin(s))throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }
 
     // Hard stops and preflight margins apply independently. Only a stable
@@ -408,7 +403,7 @@ public sealed partial class GpuThermals {
     public void CheckRise(Sample before,Sample now) {
         // Every live OpenCL poll has passed the absolute, device and
         // channel checks. A rise alone is not a new temperature limit.
-        if(MonitoredCycle||Standalone)return;
+        if(MonitoredCycle||Standalone||Direct)return;
         if(fixedSession||Continuing){
             Check(now);
             if(now.Temp-before.Temp>=12||now.Hotspot-before.Hotspot>=12||now.MemoryC-before.MemoryC>=12){

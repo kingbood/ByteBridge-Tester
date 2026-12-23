@@ -40,8 +40,6 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
                 TestProgress.GpuFault(values)))return null;
             cycle.stages.Add(s.Clone());
         }
-        // Never skip the cooling interval when the wall clock changes.
-        if(cycle.Next>0)cycle.cooledAt=Environment.TickCount64+120000;
         return cycle;
     }
     // Distinct from standalone tests and from every other stage, notebook and ticket.
@@ -53,8 +51,7 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
         cp.Fresh(now)&&cp.WithinWindow();
     public int Next=>stages.Count;
     public bool Complete=>Next==plans.Length;
-    long cooledAt;
-    public int CoolingMs=>(int)Math.Clamp(cooledAt-Environment.TickCount64,0,120000);
+    public int CoolingMs=>0;
     public bool Matches(Plan[] current,string? key,string machine,long now)=>
         now>=Started && now-Started<86400000 && gpu==key && identity==machine && current.Length==plans.Length &&
         plans.SkipLast(1).SequenceEqual(current.SkipLast(1)) &&
@@ -62,10 +59,16 @@ public sealed class LaptopProgress(Plan[] plans,string gpu,PagesJob? target,stri
     public void SelectMode(int mode){
         if(!Complete&&mode is >=1 and <=3)plans[^1]=plans[^1] with {GpuMode=mode};
     }
+    public bool DiagnosticOnly {get;private set;}
+    public bool KeepFindings(Plan plan,JsonElement report){
+        if(Complete||plan!=plans[Next]||!Laptop.FinishedWithFindings(plan,report))return false;
+        stages.Add(PagesJob.LaptopStage(report));
+        DiagnosticOnly=true;
+        return true;
+    }
     public bool Accept(Plan plan,JsonElement report){
         if(Complete||plan!=plans[Next]||!Laptop.Passed(plan,report))return false;
         stages.Add(PagesJob.LaptopStage(report));
-        cooledAt=Environment.TickCount64+120000;
         return true;
     }
 }

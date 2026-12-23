@@ -39,10 +39,10 @@ internal sealed class CpuLoad {
         return limit-s.Temp!.Value;
     }
     public double? Step(double t){
-        double headroom=Margin(report,t);
+        Margin(report,t);
         bool low=mode=="variable"&&Low(t),benchmark=mode=="benchmark";
         int n=low?Math.Max(1,count/4):count;
-        CpuStage? vector=benchmark||low?null:CpuVectors.Select(t,double.MaxValue,headroom);
+        CpuStage? vector=benchmark||low?null:CpuVectors.Select(t,double.MaxValue);
         CpuFault? first=null;
         long batch=report.Passes;
         long start=Stopwatch.GetTimestamp();
@@ -71,7 +71,8 @@ internal sealed class CpuLoad {
         double elapsed=Math.Max(.000001,Stopwatch.GetElapsedTime(start).TotalSeconds);
         var x=report.Results;
         concurrency.Publish(x);
-        x[benchmark?"shaErrors":"cpuFocusedErrors"]=first==null?0:1;
+        string errorKey=benchmark?"shaErrors":"cpuFocusedErrors";
+        x[errorKey]=x.GetValueOrDefault(errorKey)+(first==null?0:1);
         if(first!=null)report.AssertCorrect(1,first.Describe(report));
         report.Passes++;
         if(benchmark){
