@@ -146,13 +146,15 @@ sealed partial class MainForm {
         if(restoredDraft||assignment!=null)ShowJob();
         if(!restoredDraft&&(launch.Pages??(notebookDetected?launch.Notebook:null)) is {Buyer:false} draft)connection=ConnectTab(draft);
         else if(launch.Pages is {Buyer:true} order)connection=ConnectTab(order);
-        Send(new{type="init",elevated=SensorAccess.Elevated(),hardwareService=HardwareBridge.Active,hardwareSetup=File.Exists(Path.Combine(AppContext.BaseDirectory,"ByteBridgeHardwareSetup.exe")),cpuAccess=SensorAccess.Check(HasPawn()),storageTab=StorageTab,resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,flow99=Slots.Flow99,updateStatus,build=Slots.Current,automatic=Slots.Auto,
+        InitAccount();
+        Send(new{type="init",account=AccountView(),elevated=SensorAccess.Elevated(),hardwareService=HardwareBridge.Active,hardwareSetup=File.Exists(Path.Combine(AppContext.BaseDirectory,"ByteBridgeHardwareSetup.exe")),cpuAccess=SensorAccess.Check(HasPawn()),storageTab=StorageTab,resumeKind,restartManual,progress=AvailableProgress(),notebookDetected,laptopId=launch.Notebook?.Id,laptopCheck=launch.Notebook?.Buyer==true,history=LocalOnly&&!Slots.Portable,sellerPlan=SellerPlan,portable=Slots.Portable,flow99=Slots.Flow99,updateStatus,build=Slots.Current,automatic=Slots.Auto,
             kind=assignment?.Kind??launch.Local,seconds=assignment?.Seconds??launch.Pages?.Seconds,
             buyer=launch.Pages?.Buyer==true||assignment?.Purpose=="recheck",live=assignment?.Live==true,pages=launch.Pages!=null,online=assignment!=null||launch.Pages!=null,
             origin=launch.Pages!=null?PagesJob.Site:assignment!=null?bridge.Origin:null,
             listing=launch.Pages?.Id[..8]??assignment?.Listing,options=Plan.Options,levels=Plan.Levels,renderWidths=Plan.SelectableRenderWidths,
             maxCpuThreads=CpuProfiles.MaxThreads,cpuProfiles=TestScenario.AvailableProfiles(),
             lowMemory=SystemMemory.Read() is var memory&&(memory.TotalMiB<=4608||memory.AvailableMiB<1536)});
+        _=MonitorAccount();
         // A slow WMI service should not permanently hide the notebook tab.
         if(!notebookDetected&&LocalOnly&&launch.Notebook==null&&resumeKind!="laptop"){
             try{

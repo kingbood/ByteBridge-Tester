@@ -3,7 +3,7 @@ using System.Net.Http;
 namespace ByteBridge;
 
 // Not webview state. This record never crosses the native boundary.
-internal sealed record SavedAccount(string Token,DeviceProof? Proof,AccountDevice[] Devices,long LastSeen);
+internal sealed record SavedAccount(string Token,string Actor,DeviceProof? Proof,AccountDevice[] Devices,long LastSeen);
 internal interface IAccountVault {
     SavedAccount? Read();
     bool Replace(SavedAccount? expected,SavedAccount? value);
@@ -19,6 +19,7 @@ internal sealed class AccountSession(SubscriptionApi api,IAccountVault vault,str
         try{
             if(now<saved.LastSeen-60_000)throw new InvalidDataException();
             var grant=DeviceGrant.Verify(saved.Proof,publicKey,deviceId,now);
+            if(grant.Actor!=saved.Actor)throw new InvalidDataException();
             if(now-saved.LastSeen>=60_000&&!vault.Replace(saved,saved with{LastSeen=now}))return null;
             return grant;
         }catch(Exception){
@@ -35,13 +36,14 @@ internal sealed class AccountSession(SubscriptionApi api,IAccountVault vault,str
     void Accept(SavedAccount? old,string token,AccountReply reply){
         long now=clock();
         var grant=DeviceGrant.Verify(reply.Proof??throw new InvalidDataException(),publicKey,deviceId,now);
+        if(old!=null&&old.Actor!=grant.Actor)throw new InvalidDataException();
         if(old?.Proof!=null){
             DeviceGrant? previous=null;
             try{previous=DeviceGrant.Verify(old.Proof,publicKey,deviceId,now);}catch(InvalidDataException){}
-            if(previous!=null&&(previous.Actor!=grant.Actor||previous.IssuedAt>grant.IssuedAt||previous.Revision>grant.Revision))
+            if(previous!=null&&(previous.IssuedAt>grant.IssuedAt||previous.Revision>grant.Revision))
                 throw new InvalidDataException();
         }
-        if(!vault.Replace(old,new SavedAccount(token,reply.Proof,reply.DeviceList(),now)))
+        if(!vault.Replace(old,new SavedAccount(token,grant.Actor,reply.Proof,reply.DeviceList(),now)))
             throw new IOException("Сессия изменена в другом окне или недоступна запись.");
     }
     internal async Task Sync(bool activate,CancellationToken cancel){
@@ -62,7 +64,12 @@ internal sealed class AccountSession(SubscriptionApi api,IAccountVault vault,str
             throw new InvalidOperationException();
         try{
             var reply=await api.Deactivate(deviceId,old.Token,targetId,cancel);
-            if(!vault.Replace(old,old with{Proof=targetId==deviceId?null:old.Proof,Devices=reply.DeviceList()}))
+            // Deactivating this installation revokes its bearer session too.
+            if(targetId==deviceId){
+                if(!vault.Replace(old,null))throw new IOException();
+                return;
+            }
+            if(!vault.Replace(old,old with{Devices=reply.DeviceList()}))
                 throw new IOException();
         }catch(AccountRejected e) when(e.InvalidSession){
             vault.Replace(old,null);throw;

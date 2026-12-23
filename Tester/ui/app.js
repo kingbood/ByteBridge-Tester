@@ -500,7 +500,8 @@ function desktopView(){
  item(kind==='ram'?'Модули памяти':'Характеристики','file',null,()=>InspectorUI.open(deviceGroup[kind]))
  if(kind==='ram')item('Тест до Windows','ram',null,()=>openBootRam()).id='bootRam'
  item('Датчики','time',null,()=>InspectorUI.sensors())
- item('Свой сценарий','play',null,()=>Builder.open()).id='deskScenario'
+ item('Свой сценарий','play',null,()=>TesterAccount.mayBuild()?Builder.open():TesterAccount.open(true)).id='deskScenario'
+ TesterAccount.decorate()
  const descriptions={
    cpu:'Вычисления, кэш, работа с ОЗУ, проверка ядер и замер скорости SHA-256.',
    ram:'Запись и сверка 12 шаблонов. Цель — до 80% свободной ОЗУ с запасом для Windows.',
@@ -739,7 +740,7 @@ if(!demo){
 }
 $('systemInfo').innerHTML=icon('computer',20)
 $('profile').innerHTML=icon('profile',21)
-$('profile').onclick=()=>demo?window.open('https://kingbood.github.io/ByteBridge/#profile','_blank','noopener,noreferrer'):send('openProfile')
+$('profile').onclick=()=>demo?window.open('https://kingbood.github.io/ByteBridge/#profile','_blank','noopener,noreferrer'):TesterAccount.open()||send('openProfile')
 $('help').innerHTML=icon('help',21)
 $('close').innerHTML=icon('close')
 $('reset').innerHTML=icon('reset',17);$('reset').onclick=()=>scene?.reset()
@@ -1788,6 +1789,7 @@ function selectStage(index,plan,entry=null){
 }
 function startScenario(plans,restSeconds){
  if(!local()||state==='running')return
+ if(!TesterAccount.mayBuild()){TesterAccount.open(true);return}
  series={plans,entries:[],index:0,finish:null}
  comparisonCard=null
  selectStage(0,plans[0])
@@ -2017,6 +2019,11 @@ function openBootRam(badFile=false){
  draw()
 }
 function receive(m){
+ if(m.type==='accountState'){TesterAccount.update(m.account);return}
+ if(m.type==='scenarioDenied'){
+   if(series&&!series.finish){setup(kind);TesterAccount.open(true)}
+   return
+ }
  if(m.type==='notebookDetected'){
   if(local()){conf.notebookDetected=true;$('notebook').hidden=$('systemInfo').hidden}
   return
@@ -2099,6 +2106,7 @@ function receive(m){
    if(m.build)setText('buildVersion','v1.0 · '+m.build)
    $('bootWait').hidden=true
    conf=m;locked=!!m.kind;cpuAccess=m.cpuAccess||""
+    TesterAccount.update(m.account)
    if(desktopHome())restorePreset()
    try{if(desktopHome()&&localStorage.getItem('bb.bootram.scan')==='yes')send('importBootRam',{scan:true})}catch{}
    setText('mode',demo?'Демо · без нагрузки':conf.buyer?'Проверка заказа':conf.pages?'Возврат на ByteBridge':conf.online?'Объявление подключено':'Локальный режим')

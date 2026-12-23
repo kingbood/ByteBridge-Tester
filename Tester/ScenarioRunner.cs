@@ -6,6 +6,11 @@ sealed partial class MainForm {
     JsonElement? scenarioFile;
     readonly List<JsonElement> scenarioReports=[];
     async Task StartScenario(JsonElement request) {
+        if(!CanUseScenario()){
+            AccountChanged();
+            Send(new{type="scenarioDenied"});
+            return;
+        }
         var scenario=TestScenario.Parse(request,LocalOnly&&assignment==null);
         if(scenario==null){
             Send(new{type="problem",reason="Проверьте этапы сценария, доступные инструкции CPU и длительность до 60 минут."});

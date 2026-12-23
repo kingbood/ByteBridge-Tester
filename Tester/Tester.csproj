@@ -25,6 +25,7 @@
     <Content Include="app.ico" Link="BB-085.ico" CopyToOutputDirectory="Always" />
     <ProjectReference Include="../Core/Core.csproj" />
     <AssemblyMetadata Include="BridgeOrigin" Value="$(BridgeOrigin)" />
+    <AssemblyMetadata Include="SubscriptionPublicKey" Value="$(SubscriptionPublicKey)" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3650.58" />
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="System.Management" Version="10.0.16" />

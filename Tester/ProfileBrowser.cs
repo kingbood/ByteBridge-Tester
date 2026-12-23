@@ -74,10 +74,9 @@ sealed partial class MainForm {
     static string PairingPage(){
         if(TesterSite==PagesJob.Site)return PagesJob.Site+"#profile";
         Directory.CreateDirectory(Root);
-        var file=Path.Combine(Root,"installation-id.txt");
-        if(!File.Exists(file))File.WriteAllText(file,Guid.NewGuid().ToString("N"));
-        if(!Guid.TryParseExact(File.ReadAllText(file),"N",out var id))return TesterSite+"#profile";
-        return TesterSite+"#tester-profile/"+id.ToString("N");
+        try{return TesterSite+"#tester-profile/"+WindowsAccountVault.InstallationId(Root);}
+        catch(IOException){return TesterSite+"#profile";}
+        catch(InvalidDataException){return TesterSite+"#profile";}
     }
     void OpenMarket(System.Text.Json.JsonElement m){
         string? route=m.GetProperty("route").GetString();

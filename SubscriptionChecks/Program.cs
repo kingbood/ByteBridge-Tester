@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
+try{
 long now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 if(args is ["--verify",string keyPath,string replyPath,string installation]){
     var envelope=JsonSerializer.Deserialize<AccountReply>(File.ReadAllBytes(replyPath),JsonSerializerOptions.Web)!;
@@ -75,19 +76,31 @@ Check(session.Allows("scenario"),"network outage inside grace");
 now+=3600001;
 Check(!session.Allows("scenario")&&session.Saved!=null,"grace ends without losing account");
 var renewed=pro with{IssuedAt=now,ExpiresAt=now+3600000,Revision=2,Tier="BUSINESS",State="ACTIVE"};
+handler.Handler=(_,_,_)=>Fake.Json(Reply(renewed with{Actor="other"}));
+try{await session.Sync(false,default);}catch(InvalidDataException){}
+Check(!session.Allows("scenario"),"actor stays bound after offline expiry");
 handler.Handler=(_,_,_)=>Fake.Json(Reply(renewed));
 await session.Sync(false,default);
 Check(session.Current()?.Tier=="BUSINESS","renewal");
 handler.Handler=(operation,body,bearer)=>{
-    Check(bearer==token,"device token");
+    Check(bearer==token,"token after remote device removal");
     if(operation=="deactivate"){
-        Check(body.GetProperty("targetId").GetString()==id,"deactivate target");
-        return Fake.Json(new AccountReply(Devices:[]));
+        Check(body.GetProperty("targetId").GetString()==another,"remote target");
+        return Fake.Json(new AccountReply(Devices:[devices[0]]));
     }
-    return Fake.Json(Reply(renewed with{Features=[],Activated=false}) with{Devices=[]});
+    return Fake.Json(Reply(renewed) with{Devices=[devices[0]]});
+};
+await session.Deactivate(another,default);
+Check(session.Allows("scenario")&&session.Saved!.Devices.Length==1,"remote removal preserves this device");
+handler.Handler=(operation,body,bearer)=>{
+    Check(operation=="deactivate"&&bearer==token,"deactivation token");
+    Check(body.GetProperty("targetId").GetString()==id,"deactivate target");
+    return Fake.Json(new AccountReply(Devices:[]));
 };
 await session.Deactivate(id,default);
-Check(!session.Allows("scenario"),"deactivation");
+Check(!session.Allows("scenario")&&session.Saved==null,"self deactivation revoked session");
+session.AcceptPair(Reply(renewed with{Features=[],Activated=false}) with{Token=token,Devices=[]});
+Check(!session.Allows("scenario"),"no entitlements while device quota exhausted");
 handler.Handler=(operation,body,bearer)=>{
     Check(body.GetProperty("activate").GetBoolean()&&body.TryGetProperty("label",out _),"explicit activation");
     return Fake.Json(Reply(renewed));
@@ -107,7 +120,31 @@ session.AcceptPair(Reply(renewed) with{Token=token});
 handler.Handler=(_,_,_)=>throw new HttpRequestException();
 try{await session.Logout(default);}catch(HttpRequestException){}
 Check(session.Saved==null,"offline logout");
+#if WINDOWS
+var folder=Directory.CreateTempSubdirectory("bb-subscription-test-");
+try{
+    const string site="https://beta.example.org/";
+    var vault=new WindowsAccountVault(folder.FullName,site,key);
+    var other=new WindowsAccountVault(folder.FullName,site,key);
+    Check(vault.DeviceId==other.DeviceId&&DeviceGrant.ValidDevice(vault.DeviceId),"stable installation");
+    var login=new SavedAccount(token,renewed.Actor,Sign(renewed with{DeviceId=vault.DeviceId}),devices,now);
+    Check(vault.Replace(null,login),"DPAPI saved");
+    var file=folder.GetFiles("Account-*.dat").Single();
+    Check(!Encoding.UTF8.GetString(File.ReadAllBytes(file.FullName)).Contains(token),"token absent from plaintext");
+    Check(other.Read()?.Token==token&&other.Read()?.Proof==login.Proof,"DPAPI recovered");
+    Check(new WindowsAccountVault(folder.FullName,"https://other.example.org/",key).Read()==null,"origin isolation");
+    Check(vault.Replace(login,null)&&!other.Replace(login,login),"concurrent logout wins");
+    Check(!File.Exists(file.FullName),"local credentials removed");
+}finally{
+    foreach(var item in folder.EnumerateFiles())item.Delete();
+    folder.Delete();
+}
+#endif
 Console.WriteLine($"{count} subscription checks passed");
+}catch(Exception error){
+    Console.Error.WriteLine(error);
+    Environment.ExitCode=1;
+}
 
 sealed class Store:IAccountVault {
     SavedAccount? current;

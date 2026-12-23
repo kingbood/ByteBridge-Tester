@@ -32,7 +32,7 @@ const url=process.env.TEST_UI||'http://127.0.0.1:3100/index.html'
    const result=async index=>emit({type:'scenarioResult',index,passed:true,report:{plan:plans[index],elapsed:plans[index].seconds,
      model:'Test '+index,reason:'Проверено',state:'completed',severity:'ok',results:{},samples:[],facts:{'Датчики платы':'ACPI 35 °C'},missing:[]}})
    await step(0)
-   assert(await p.isHidden('#builder'))
+   assert(await p.isHidden('#scenarioBuilder'))
    await result(0)
    await emit({type:'scenarioRest',index:1,seconds:60})
    assert.match(await p.innerText('#status'),/охлаждения/)

@@ -16,7 +16,7 @@ internal sealed record DeviceGrant(
     internal const long MaxAge=72*60*60*1000L;
     static readonly HashSet<string> Keys=[
         "multiTest","multiGpu","scenario","queue","loops","compare","cloudHistory",
-        "remote","pdf","corporate","testerOffers"
+        "remote","pdf","corporate","testerOffers","badges"
     ];
     internal bool ActiveAt(long now)=>now>=IssuedAt-60_000&&now<ExpiresAt&&
         (Tier=="FREE"||EndsAt==null||now<EndsAt);

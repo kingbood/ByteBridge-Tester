@@ -224,7 +224,7 @@ sealed partial class MainForm : Form {
             StopWorker();
             currentLog?.Interrupt("window_closed");
         };
-        FormClosed+=(_,_)=>bridge.Dispose();
+        FormClosed+=(_,_)=>{subscriptionApi?.Dispose();bridge.Dispose();};
     }
     async void Setup(object? sender,EventArgs args) {
         try {
@@ -266,6 +266,11 @@ sealed partial class MainForm : Form {
             using var doc=JsonDocument.Parse(e.WebMessageAsJson);
             var m=doc.RootElement;
             switch(m.GetProperty("action").GetString()) {
+                case "account" when initialized&&AccountMode&&!booting&&!busy&&!checking&&!submitted:
+                    if(m.TryGetProperty("command",out var action)&&action.ValueKind==JsonValueKind.String)
+                        await AccountCommand(action.GetString()!,m.TryGetProperty("target",out var target)&&
+                            target.ValueKind==JsonValueKind.String?target.GetString():null);
+                    break;
                 case "previewRead":previewPending=false;break;
                 case "boardProbe" when initialized&&!busy&&!submitted&&!checking&&!booting:
                     if(m.TryGetProperty("request",out var rq)&&rq.TryGetInt32(out int requestId)&&requestId>0)

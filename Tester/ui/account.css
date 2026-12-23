@@ -1,0 +1,51 @@
+#accountPanel {
+  width:min(94vw,540px);
+  padding:0;
+  overflow:auto;
+  border:1px solid var(--line);
+  background:var(--paper);
+  color:var(--ink);
+  text-align:left;
+  font:550 14px/1.5 Manrope,"Segoe UI",sans-serif;
+  max-height:90vh;
+}
+#accountPanel .accountHead,#accountPanel .accountFoot,#accountPanel .accountDevice,#accountPanel .accountMember {
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+#accountPanel .accountHead {padding:20px 20px 16px 24px;border-bottom:1px solid var(--line)}
+#accountPanel .accountHead>div {flex:1;min-width:0}
+#accountTitle {font-size:21px;overflow-wrap:anywhere;letter-spacing:-.03em;line-height:1.28}
+#accountPanel .accountHead p,#accountPanel .accountFine,#accountPanel small {color:var(--muted);font-size:13px;margin:3px 0 0}
+#accountPanel .planName {display:inline-flex;font-weight:800;font-size:13px;letter-spacing:.04em;border-radius:7px;background:var(--soft);color:var(--blue);padding:4px 10px}
+#accountPanel .accountBody {padding:18px 24px}
+#accountPanel .accountBody p:not(:first-child) {margin-top:12px}
+#accountPanel .accountMember {padding:14px;background:var(--soft);border:1px solid var(--line);border-radius:13px}
+#accountPanel .accountMember b {font-weight:800;letter-spacing:-.02em}
+#accountPanel small {display:block}
+#accountPanel .accountMember svg {width:40px;height:44px}
+#profile .bbFounder {width:23px;height:26px}
+@media (prefers-reduced-motion:no-preference) {
+ .bbFounder {transition:transform .22s}
+ #profile:hover .bbFounder,.accountMember:hover .bbFounder {transform:translateY(-2px) rotate(5deg)}
+}
+#accountPanel h3 {font-size:15px;margin:15px 0 6px}
+#accountPanel .accountList {display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:7px}
+#accountPanel .accountList span {display:flex;align-items:center;gap:6px;font-size:13px}
+#accountPanel .accountList svg {color:var(--green)}
+#accountPanel .accountList em {font-size:10px;font-style:normal;color:var(--blue);letter-spacing:.08em;font-weight:800}
+#accountPanel .accountCode {display:block;text-align:center;padding:11px 6px;background:var(--soft);color:var(--blue);font:700 29px/1.25 Consolas,monospace;letter-spacing:.14em;margin-top:12px;border-radius:12px}
+#accountPanel .accountDevice {padding:9px 0;justify-content:space-between;border-top:1px solid var(--line)}
+#accountPanel .accountDevice span {overflow-wrap:anywhere}
+#accountPanel .accountDevice .link {color:var(--blue);font-size:13px}
+#accountPanel .accountStatus {font-size:13px;color:var(--muted)}
+#accountPanel .accountStatus:empty {display:none}
+#accountPanel .accountFoot {justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--line);padding:15px 22px;gap:8px}
+#accountPanel button:not(.icon,.link) {padding:9px 14px;font-size:14px}
+#accountPanel .accountBody button.secondary {margin-top:9px}
+#deskScenario[data-locked="true"] svg {color:var(--muted)}
+@media(max-height:650px){
+ #accountPanel .accountBody,#accountPanel .accountHead,#accountPanel .accountFoot {padding:12px 18px}
+ #accountPanel h3 {margin-top:10px}
+}
