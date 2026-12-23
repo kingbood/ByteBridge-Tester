@@ -66,6 +66,7 @@ static class Program {
         if(args is ["--hardware-service"]){HardwareBridge.Host();return;}
         if(args is ["--inspect"]) {Inspector.Run();return;}
         if(args is ["--worker"]) {Worker.MainLoop();return;}
+        Environment.SetEnvironmentVariable(GpuSelection.EnvironmentKey,null);
         if(SharedSystemDpi()){
             Application.SetHighDpiMode(HighDpiMode.SystemAware);
             Application.EnableVisualStyles();
@@ -213,7 +214,7 @@ sealed partial class MainForm : Form {
         FormClosing+=(_,closing)=>{
             if(activating){closing.Cancel=true;return;}
             if(closing.CloseReason==CloseReason.UserClosing&&Visible&&busy&&
-               (worker!=null||scenarioCancel!=null||inspectorDrain!=null)){
+               (worker!=null||scenarioCancel!=null||proCancel!=null||inspectorDrain!=null)){
                 using var prompt=ExitPrompt();
                 if(prompt.ShowDialog(this)!=DialogResult.OK){closing.Cancel=true;return;}
             }
@@ -270,6 +271,15 @@ sealed partial class MainForm : Form {
                     if(m.TryGetProperty("command",out var action)&&action.ValueKind==JsonValueKind.String)
                         await AccountCommand(action.GetString()!,m.TryGetProperty("target",out var target)&&
                             target.ValueKind==JsonValueKind.String?target.GetString():null);
+                    break;
+                case "proStop" when proCancel!=null:
+                    if(m.TryGetProperty("id",out var taskId)&&taskId.ValueKind==JsonValueKind.String&&taskId.GetString() is {Length:>0} one)
+                        proRunner?.Stop(one);
+                    else proCancel.Cancel();
+                    break;
+                case "proStart" or "proHistory" or "proSave" or "proCompare" or "proImport" or "proExport"
+                    when initialized&&AccountMode&&!busy&&!booting&&!checking&&!submitted:
+                    await ProfessionalCommand(m);
                     break;
                 case "previewRead":previewPending=false;break;
                 case "boardProbe" when initialized&&!busy&&!submitted&&!checking&&!booting:
@@ -389,7 +399,8 @@ sealed partial class MainForm : Form {
                         m.TryGetProperty("archive",out var archive)&&archive.ValueKind==JsonValueKind.True;
                     busy=true;saved=null;returnLink=null;resultDelivered=false;
                     try {
-                        string? key=plan.LocalGpu!=null&&m.TryGetProperty("graphicsKey",out var selected)?selected.GetString():null;
+                        string? key=plan.Kind=="gpu"&&LocalOnly&&launch.Notebook==null&&assignment==null&&
+                            m.TryGetProperty("graphicsKey",out var selected)?selected.GetString():null;
                         if(key!=null&&(key.Length!=64||!key.All(Uri.IsHexDigit)))throw new Stop("Выберите видеокарту ещё раз.");
                         if(await DrainInspector())await Run(plan,graphicsKey:key,boardReview:boardReview); else Send(new{type="cancelled"});
                     } finally {busy=false;}
@@ -398,7 +409,7 @@ sealed partial class MainForm : Form {
                     waiting=false;
                     worker.StandardInput.WriteLine(m.GetProperty("index").GetInt32());
                     break;
-                case "cancel": scenarioCancel?.Cancel();inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
+                case "cancel": proCancel?.Cancel();scenarioCancel?.Cancel();inspectorDrain?.Cancel();StopWorker();currentLog?.Interrupt("cancelled"); break;
                 case "retryNotebookHistory" when LocalOnly&&!busy&&notebookArchive!=null&&laptopFile.HasValue&&historySend==null:
                     _=SaveToHistory(laptopFile.Value,notebookArchive);
                     break;
@@ -447,7 +458,11 @@ sealed partial class MainForm : Form {
                     var export=m.GetProperty("action").GetString() switch {"saveBasic"=>basicPacket,"saveLaptop"=>laptopFile,"saveScenario"=>scenarioFile,_=>saved};
                     using(var dialog=new SaveFileDialog{FileName=$"ByteBridge-{DateTime.Now:yyyyMMdd-HHmmss}.json",Filter="JSON|*.json",OverwritePrompt=true}) {
                         if(dialog.ShowDialog(this)==DialogResult.OK)
-                            try { await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(export!.Value,new JsonSerializerOptions{WriteIndented=true})); }
+                            try {
+                                if(LocalOnly&&m.GetProperty("action").GetString()=="save")
+                                    await ComparisonData.ExportLocal(dialog.FileName,export!.Value,Slots.Current);
+                                else await File.WriteAllTextAsync(dialog.FileName,JsonSerializer.Serialize(export!.Value,new JsonSerializerOptions{WriteIndented=true}));
+                            }
                             catch(Exception error) when (error is IOException or UnauthorizedAccessException) {
                                 throw new Stop("Не удалось сохранить файл отчёта. "+error.GetType().Name);
                             }
@@ -525,6 +540,9 @@ sealed partial class MainForm : Form {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
             StandardInputEncoding=new UTF8Encoding(false),StandardOutputEncoding=Encoding.UTF8
         };
+        psi.Environment.Remove(GpuSelection.EnvironmentKey);
+        if(plan.Kind=="gpu"&&!laptop&&LocalOnly&&graphicsKey!=null)
+            psi.Environment[GpuSelection.EnvironmentKey]=graphicsKey;
         using var p=new Process{StartInfo=psi};
         using var job=new Job();
         previewPending=false;

@@ -101,5 +101,5 @@ const TesterAccount=(()=>{
    }
    command(action==='confirm'?'deactivate':action,b.dataset.target)
  }
- return {open,update,decorate,mayBuild}
+ return {open,update,decorate,mayBuild,has}
 })()

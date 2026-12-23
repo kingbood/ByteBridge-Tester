@@ -191,7 +191,7 @@ const localGpuTests={
 const canChooseGpu=()=>kind==='gpu'&&local()&&!conf.buyer&&!conf.pages&&!conf.laptopId&&!series&&state==='idle'
 let graphicsCards=null,graphicsPending=false,graphicsChoice=0
 const chosenCard=()=>graphicsCards?.[graphicsChoice]
-const hasTest=id=>id==='rt'?!!(chosenCard()?.dx12&&chosenCard()?.ray):id==='dx12'?!!chosenCard()?.dx12:id==='vulkan'?!!chosenCard()?.vulkan:true
+const hasTest=id=>id==='full'||(chosenCard()?ProUI.supported(chosenCard(),id):!['rt','dx12','vulkan'].includes(id))
 let desktopTest='vram',desktopSeconds=300,desktopWidth=1920
 let memoryUnit='%',memoryValues={'%':80,'МиБ':512}
 const presetKey='bb.local.diagnostics.v1'
@@ -474,7 +474,7 @@ function desktopView(){
  if(!home){box.replaceChildren();return}
  const gpu=kind==='gpu'
  if(gpu&&graphicsCards===null&&!graphicsPending){graphicsPending=true;send('graphicsInventory')}
- if(gpu&&!hasTest(desktopTest)&&graphicsCards!==null)desktopTest='auto'
+ if(gpu&&!hasTest(desktopTest)&&graphicsCards!==null)desktopTest=Object.keys(localGpuTests).find(hasTest)||'full'
  const selected=currentChoice(),isolated=gpu&&selected!=='full'
  const item=(text,mark,id,handler)=>{
    const el=document.createElement('button')
@@ -500,6 +500,7 @@ function desktopView(){
  item(kind==='ram'?'Модули памяти':'Характеристики','file',null,()=>InspectorUI.open(deviceGroup[kind]))
  if(kind==='ram')item('Тест до Windows','ram',null,()=>openBootRam()).id='bootRam'
  item('Датчики','time',null,()=>InspectorUI.sensors())
+ item('Диагностика PRO','play',null,()=>ProUI.open()).id='deskPro'
  item('Свой сценарий','play',null,()=>TesterAccount.mayBuild()?Builder.open():TesterAccount.open(true)).id='deskScenario'
  TesterAccount.decorate()
  const descriptions={
@@ -516,10 +517,10 @@ function desktopView(){
    (isolated?'<fieldset><legend>Длительность, мин</legend>'+[60,300,600].map(n=>'<button data-sec="'+n+'" aria-pressed="'+(n===desktopSeconds)+'">'+n/60+'</button>').join('')+
     '<input aria-label="Время в минутах от 1 до 60" title="От 1 до 60 минут" type="number" id="deskMinutes" min="1" max="60" required value="'+desktopSeconds/60+'"></fieldset>'+
     (desktopTest==='vram'?'<fieldset><legend>Объём видеопамяти</legend><input id="deskAmount" aria-label="Объём видеопамяти" type="number" required>'+['%','МиБ'].map(u=>'<button data-unit="'+u+'">'+u+'</button>').join('')+'</fieldset><small id="memoryHint"></small>':'')+
-    (graphics?'<label>Разрешение<select id="deskSize">'+gpuSizeOptions(desktopWidth)+'</select></label>':'')+
-    (chosenCard()?'<label>Видеокарта<select id="gpuDevice">'+graphicsCards.map((c,i)=>'<option value="'+i+'" '+(graphicsChoice===i?'selected':'')+'>'+esc(c.name)+' · '+esc(c.mb)+' МиБ</option>').join('')+'</select></label>':
-     '<small>'+(graphicsPending?'Проверяем поддержку графических API…':'Выбор видеокарты перед началом нагрузки.')+'</small>'):'')
- if($('gpuDevice'))$('gpuDevice').onchange=e=>{graphicsChoice=Number(e.target.value);setup(kind)}
+    (graphics?'<label>Разрешение<select id="deskSize">'+gpuSizeOptions(desktopWidth)+'</select></label>':''):'')+
+    (gpu?ProUI.selector():'')
+ if($('gpuDevice'))$('gpuDevice').onchange=e=>{graphicsChoice=Number(e.target.value);ProUI.remember(chosenCard());setup(kind)}
+ if($('gpuDetails'))$('gpuDetails').onclick=ProUI.details
  function validate(){
    const valid=Array.from(box.querySelectorAll('input')).every(x=>x.validity.valid)
    $('action').disabled=!valid
@@ -1034,6 +1035,7 @@ function chooseGpuTest(){
  for(const b of $('content').querySelectorAll('[data-test]'))b.onclick=()=>configureGpuTest(b.dataset.test)
 }
 function configureGpuTest(id,fromHome=false){
+ if(!ProUI.ready())return ProUI.details()
  if(!canChooseGpu()||!Object.hasOwn(localGpuTests,id)||!hasTest(id))return
  const graphics=ringTest(id),card=chosenCard()
  const [title,description]=localGpuTests[id]
@@ -1085,6 +1087,7 @@ function cpuPermission(){
  return true
 }
 function consent(){
+ if(canChooseGpu()&&!ProUI.ready())return ProUI.details()
  if(cpuPermission())return
  if(demo){start();return}
  let boardReview=null
@@ -1150,6 +1153,8 @@ function consent(){
  refresh()
 }
 function start(boardReview=null) {
+ const graphicsKey=canChooseGpu()?chosenCard()?.key:null
+ if(canChooseGpu()&&!ProUI.ready())return ProUI.details()
  readingCache.clear();lastPointAt=0
  if(kind==='gpu'&&!demo)FlowHUD.begin($('dxLive'),seconds,plansOpenGL()?graphicsExtra:0)
  const archive=conf.history&&level&&$('saveHistory')?.checked
@@ -1159,7 +1164,7 @@ function start(boardReview=null) {
    const plan=level?{kind,seconds,level}:{kind,seconds,write}
    if(kind==='gpu'){plan.renderWidth=renderWidth;plan.gpuMode=gpuMode}
    if(extended())plan.extended=true
-   send('start',{plan,consent:true,share:!!conf.online,...(kind==='mb'&&boardReview?{boardReview}:{}),...(archive?{archive:true}:{}),...(sequential()?{extendedConsent:true}:{})})
+   send('start',{plan,consent:true,share:!!conf.online,...(graphicsKey?{graphicsKey}:{}),...(kind==='mb'&&boardReview?{boardReview}:{}),...(archive?{archive:true}:{}),...(sequential()?{extendedConsent:true}:{})})
    return
  }
  const names={gpu:'NVIDIA GeForce RTX 4070',cpu:'AMD Ryzen 7 7700',ram:'ОЗУ · 32 ГиБ',ssd:'NVMe SSD · 1 ТБ',hdd:'HDD · 2 ТБ',mb:'Системная плата B650'}
@@ -1582,9 +1587,11 @@ function gpuMemorySummary(x){
  const step=x.vramStepMiB||16, target=x.vramAlignedRequestMiB??Math.floor(x.vramRequestedMiB/step)*step
  const fraction=x.gpuShared===0&&x.videoBudgetMiB>0&&x.vramCheckedMiB>0?' Это '+display(x.vramBudgetCoveragePct??Math.floor(10000*x.vramCheckedMiB/x.videoBudgetMiB)/100)+'% доступного бюджета.':''
  const verdict=target>0?'<p><b>'+(x.vramCheckedMiB>=target?'Цель достигнута':'Цель не достигнута')+'</b> · '+display(x.vramCheckedMiB||0)+' из '+display(target)+' МиБ.'+fraction+'</p>':''
- if(singleTest==='vram')return verdict+'<p><b>Буфер VRAM</b> · '+(x.vramRequestedMiB?'Запрошено '+(x.vramRequestedPercent?display(x.vramRequestedPercent)+'% ≈ ':'')+display(x.vramRequestedMiB)+' МиБ. Выделено ':'')+display(x.vramBufferMiB)+' МиБ. '+tested+
+ if(singleTest==='vram')return verdict+'<p><b>'+(x.gpuShared===1?'Буфер GPU в общей ОЗУ':'Буфер VRAM')+'</b> · '+(x.vramRequestedMiB?'Запрошено '+(x.vramRequestedPercent?display(x.vramRequestedPercent)+'% ≈ ':'')+display(x.vramRequestedMiB)+' МиБ. ':'')+'Выделено '+display(x.vramBufferMiB)+' МиБ. '+
+  (Number.isFinite(x.vramWrittenMiB)?'Записано '+display(x.vramWrittenMiB)+' МиБ. ':'')+
+  (Number.isFinite(x.vramComparedMiB)?'Сверено '+display(x.vramComparedMiB)+' МиБ. ':'')+tested+
   (Number.isFinite(x.videoBudgetMiB)?' Доступный бюджет '+display(x.videoBudgetMiB)+' МиБ.':'')+
-  ' Ограничение · '+source+'. Процент в скобках рассчитан от всей VRAM. Физические адреса неизвестны.</p>'+
+  ' Ограничение · '+source+'. '+(coverage?'Процент в скобках рассчитан от всей VRAM. ':'')+'Физические адреса неизвестны.</p>'+
   (x.vramLimit===1&&x.vramGoalRamMiB>x.ramAfterDxMiB?'<p>Для цели '+display(x.vramGoalMiB)+' МиБ нужно от '+display(x.vramGoalRamMiB)+' МиБ свободной ОЗУ. При запуске было '+display(x.ramAfterDxMiB)+' МиБ. Освободите ещё хотя бы '+display(x.vramGoalRamMiB-x.ramAfterDxMiB)+' МиБ и дайте компьютеру остыть. При следующем запуске бюджет будет рассчитан заново.</p>':'')+
   (Number.isFinite(x.workerCpuPeakPct)?'<p>Пик загрузки CPU процессом теста · '+display(x.workerCpuPeakPct)+'%.'+(Number.isFinite(x.workerCpuMeanPct)?' Средняя за измеренный интервал · '+display(x.workerCpuMeanPct)+'%.':'')+' В шапке показана загрузка всей системы.</p>':'')
  const required=x.vramRequiredMiB>0?' Для оценки нужно '+display(x.vramRequiredMiB)+' МиБ.':''
@@ -2020,7 +2027,9 @@ function openBootRam(badFile=false){
  draw()
 }
 function receive(m){
- if(m.type==='accountState'){TesterAccount.update(m.account);return}
+ if(m.type==='proCompare'){window.ProCompare?.receive(m);return}
+ if(m.type?.startsWith('pro')&&ProUI.receive(m))return
+ if(m.type==='accountState'){TesterAccount.update(m.account);ProUI.permissions();return}
  if(m.type==='scenarioDenied'){
    if(series&&!series.finish){setup(kind);TesterAccount.open(true)}
    return
@@ -2038,7 +2047,7 @@ function receive(m){
    return
  }
  if(m.type==='graphicsInventory'){
-   graphicsCards=m.devices||[];graphicsPending=false;graphicsChoice=0
+   graphicsCards=m.devices||[];graphicsPending=false;graphicsChoice=ProUI.preferred();ProUI.inventory()
    if(canChooseGpu()&&desktopHome()&&!dialog.open)desktopView()
    return
  }
