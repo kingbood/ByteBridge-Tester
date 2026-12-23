@@ -166,7 +166,7 @@ internal sealed partial class Worker {
                 if(shared) return null;
                 // DXGI reports the remaining process budget, not physical free
                 // VRAM. Use the tighter limit from the available sources.
-                double? driver=ml.Free??Peak(gpu?.Sensors??[],SensorType.SmallData,"GPU Memory Free");
+                double? driver=monitor.FreeMiB??ml.Free??Peak(gpu?.Sensors??[],SensorType.SmallData,"GPU Memory Free");
                 double? budget=dx.FreeMiB;
                 return driver is double value&&budget is double room?Math.Min(value,room):driver??budget;
             }

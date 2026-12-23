@@ -30,12 +30,13 @@ internal sealed class ThermalWatch(Report report) {
     }
     public static double? Maximum(double? a,double? b)=>a is double left && b is double right ? Math.Max(left,right) : a??b;
 
-    public static double? Metric(IEnumerable<ISensor> sensors,SensorType type,Func<string,bool> match,double max) {
+    public static double? Metric(IEnumerable<ISensor> sensors,SensorType type,Func<string,bool> match,double max,double maxAge=5) {
         double? result=null;
         foreach(var s in sensors) {
             if(s.SensorType!=type||!match(s.Name)||s.Value is not float value||!float.IsFinite(value)||value<0||value>max)continue;
             if(value==0 && type is SensorType.Clock or SensorType.Power)continue;
-            if((DateTime.UtcNow-s.Values.LastOrDefault().Time).TotalSeconds is < -1 or > 5)continue;
+            double age=(DateTime.UtcNow-s.Values.LastOrDefault().Time).TotalSeconds;
+            if(age< -1||age>maxAge)continue;
             result=Maximum(result,value);
         }
         return result;
