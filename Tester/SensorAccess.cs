@@ -21,7 +21,10 @@ internal static class SensorAccess {
         _=>"unknown"
     };
     internal static string Check(bool? installed){
+#if BYTEBRIDGE_HARDWARE_SERVICE
+        // The standalone PawnChecks project probes the driver directly, without the service.
         if(HardwareBridge.Active)return "open";
+#endif
         try{
             // Match LibreHardwareMonitor 0.9.6 LoadModuleFromResource access and sharing.
             // Only open and close the handle. No IOCTL, module loading or register writes.

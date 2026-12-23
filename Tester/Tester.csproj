@@ -10,6 +10,7 @@
     <AssemblyName>ByteBridge</AssemblyName>
     <AssemblyTitle>ByteBridge Hardware Tester</AssemblyTitle>
     <Version>1.6.52</Version>
+    <DefineConstants>$(DefineConstants);BYTEBRIDGE_HARDWARE_SERVICE</DefineConstants>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
