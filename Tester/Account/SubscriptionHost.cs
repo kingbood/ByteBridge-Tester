@@ -48,6 +48,7 @@ sealed partial class MainForm {
             var saved=account?.Saved;
             return new{
                 available=account!=null, busy=accountBusy, offline=accountOffline,
+                legacyScenario=SubscriptionKey()==null,
                 signedIn=saved!=null, notice=accountNotice,
                 pairing=pairing==null?null:new{code=pairing.UserCode,expiresAt=pairing.ExpiresAt},
                 tier=grant?.Tier??"FREE",state=grant?.State??"FREE",endsAt=grant?.EndsAt,
@@ -65,7 +66,9 @@ sealed partial class MainForm {
             Send(new{type="accountState",account=AccountView()});
     }
     bool CanUseScenario(){
-        try{return AccountMode&&account?.Allows("scenario")==true;}
+        // The public distribution has no pilot key. Keep the 1.6.54 sequential
+        // runner available there. ProfessionalHost still requires signed rights.
+        try{return AccountMode&&(SubscriptionKey()==null||account?.Allows("scenario")==true);}
         catch(Exception){return false;}
     }
     async Task MonitorAccount(){

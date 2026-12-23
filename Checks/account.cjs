@@ -26,6 +26,10 @@ const {pathToFileURL}=require('node:url')
   const guest={available:true,tier:'FREE',signedIn:false}
   await emit({type:'init',options:{gpu:[1200,1800],cpu:[900,120],ram:[900,300],ssd:[60],hdd:[120],mb:[0]},
    online:false,lowMemory:true,maxCpuThreads:4,cpuProfiles:['auto','fpu','avx'],account:guest})
+  await account({...guest,available:false,legacyScenario:true})
+  assert.equal(await p.evaluate(()=>TesterAccount.mayBuild()),true)
+  assert.equal(await p.evaluate(()=>!!TesterAccount.has('scenario')||!!TesterAccount.has('multiTest')),false)
+  await account(guest)
   await p.click('#deskScenario')
   assert.match(await p.innerText('#accountPanel'),/Сохранённые сценарии/)
   await click('pair')

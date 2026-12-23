@@ -14,7 +14,7 @@ const TesterAccount=(()=>{
  const time=t=>new Date(t).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})
  const active=()=>data?.confirmedUntil>Date.now()&&(!data.endsAt||data.tier==='FREE'||data.endsAt>Date.now())
  const has=id=>active()&&data.features?.includes(id)
- const mayBuild=()=>!data||has('scenario')
+ const mayBuild=()=>!data||data.legacyScenario===true||has('scenario')
  const command=(name,target)=>send('account',{command:name,...(target?{target}:{})})
  const medal='<svg class="bbFounder" width="32" height="36" viewBox="0 0 56 60" aria-hidden="true"><path d="M28 1 52 15v29L28 59 4 44V15z" fill="#0b477e" stroke="#f5c675" stroke-width="1.5"/><path d="m28 6 19 11v24L28 53 9 41V17z" fill="#126cba" stroke="#73bfff"/><path d="M20 17h9a6 6 0 1 1 0 12h-9zm0 12h10a6.5 6.5 0 1 1 0 13H20zm4-9v19" fill="none" stroke="white" stroke-width="3.3" stroke-linejoin="round"/><path d="m42 3 2.4 7.6L52 13l-7.6 2.5L42 23l-2.4-7.5L32 13l7.6-2.4z" fill="#ffdb83" stroke="#133d68"/></svg>'
  function decorate(){
