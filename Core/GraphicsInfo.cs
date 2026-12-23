@@ -122,6 +122,14 @@ public static class GraphicsInfo {
         if(ValidWidth(width))Record("gpuPciePeakWidth","gpuPcieMaxWidth",width!.Value);
     }
 
+    // NVAPI can truncate used and free to whole MiB separately (e.g.
+    // 57 + 1990 on a 2048 MiB board). Never round available memory up.
+    public static double? PhysicalFreeMiB(long? expected,double? total,double? used,double? free){
+        if(expected is not >0||total!=expected||used is not >=0||free is not >=0||
+            used>total||free>total||Math.Abs(total.Value-used.Value-free.Value)>1)return null;
+        return Math.Floor(Math.Min(free.Value,total.Value-used.Value));
+    }
+
     public static void ObserveMemory(Report report,bool dedicated,double? total,double? used) {
         if(!dedicated||total is not (>0 and <=1048576)||used is not >=0||used>total)return;
         var m=report.Results;

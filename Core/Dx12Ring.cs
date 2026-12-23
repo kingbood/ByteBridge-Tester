@@ -105,9 +105,20 @@ public sealed unsafe partial class Dx12Diagnostic {
         return true;
     }
 
-    // Only draw-only lists may run while the owner copies these buffers.
+    // The pair fence has retired. Only draw-only lists may run until the
+    // verifier returns. Keep these two resources alive independently if
+    // cancellation or a driver timeout disposes the queue in the meantime.
     public Dx12Batch CopyRing(uint id,uint[] left,uint[] right){
-        if(closed||left.Length!=width*height||right.Length!=left.Length)throw new InvalidOperationException();
+        lock(gate){
+            if(closed||ringReadback==0||left.Length!=width*height||right.Length!=left.Length)throw new InvalidOperationException();
+            ((delegate* unmanaged[Stdcall]<nint,uint>)Method(readback,1))(readback);
+            ((delegate* unmanaged[Stdcall]<nint,uint>)Method(ringReadback,1))(ringReadback);
+        }
+        try{return CopyCompletedPair(id,left,right);}
+        finally{Release(ringReadback);Release(readback);}
+    }
+
+    Dx12Batch CopyCompletedPair(uint id,uint[] left,uint[] right){
         var reference=ReadResults(id);
         ulong* range=stackalloc ulong[2]{0,2*slice};
         void* data=null;

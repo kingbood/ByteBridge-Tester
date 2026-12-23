@@ -63,6 +63,13 @@ static class GraphicsInfoTests {
         GraphicsInfo.ObserveMemory(absent,false,1024,530);
         GraphicsInfo.ObserveMemory(absent,true,1024,double.NaN);
         GraphicsInfo.ObserveMemory(absent,true,1024,1035);
+        Require(GraphicsInfo.PhysicalFreeMiB(2048,2048,57,1990)==1990,"separate MiB truncation");
+        Require(GraphicsInfo.PhysicalFreeMiB(2048,2048,2017,32)==31,"never overstate available VRAM");
+        Require(GraphicsInfo.PhysicalFreeMiB(2048,2048,2048,0)==0,"zero free VRAM is a reading");
+        Require(GraphicsInfo.PhysicalFreeMiB(2048,1024,500,524)==null,"capacity mismatch");
+        Require(GraphicsInfo.PhysicalFreeMiB(2048,2048,10,2000)==null,"inconsistent VRAM channels");
+        Require(GraphicsInfo.PhysicalFreeMiB(2048,2048,double.NaN,2000)==null,"invalid used VRAM");
+        Require(GraphicsInfo.PhysicalFreeMiB(2048,2048,100,null)==null,"missing free VRAM");
         GraphicsInfo.AmdMemory(absent,new byte[271]);
         Require(absent.Results.Count==0&&absent.Facts.Count==0,"reject malformed memory, link and driver information");
         GraphicsInfo.ObserveLink(r,1,1);
