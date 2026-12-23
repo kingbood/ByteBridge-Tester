@@ -1,0 +1,22 @@
+#proComparison{width:min(1060px,96vw);max-height:92vh;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--paper);color:var(--ink);font:550 14px/1.5 Manrope,"Segoe UI",sans-serif;text-align:left;overflow:auto}
+#proComparison::backdrop{background:#07152680}
+#proComparison .cmpRow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+#proComparison .cmpRow p{flex:1 1 270px}
+#proComparison p{color:var(--muted);max-width:90ch}
+#proComparison h2 small{color:var(--blue);font-size:13px;margin-left:6px}
+#proComparison [data-cmp=close]{font-size:24px;width:34px;height:34px}
+#proComparison select{border:1px solid var(--line);padding:6px 12px;background:var(--bg);margin-left:6px}
+#proComparison .cmpList{margin:12px 0;max-height:150px;overflow:auto;border-block:1px solid var(--line)}
+#proComparison .cmpList label{display:block;cursor:pointer;padding:7px 4px;overflow-wrap:anywhere;font-size:13px}
+#proComparison .cmpList label:hover{background:var(--soft)}
+#proComparison input{accent-color:var(--blue);vertical-align:middle}
+#proComparison .cmpList span{font-weight:850;margin:0 10px 0 4px}
+#proComparison .cmpWarn{padding:9px 14px;background:var(--soft);border-radius:10px;color:var(--ink);margin:10px 0}
+#proComparison .cmpScroll,#cmpGraph{overflow:auto;margin:12px 0}
+#proComparison .cmpChart{width:100%;min-width:540px;max-height:270px;fill:var(--muted);font:13px Manrope,sans-serif}
+#proComparison .cmpChart path{fill:none;stroke:var(--line)}
+#proComparison table{width:100%;border-spacing:0;font-size:13px}
+#proComparison th,#proComparison td{padding:9px;text-align:right;min-width:155px;max-width:230px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#proComparison th:first-child{text-align:left;position:sticky;left:0;background:var(--paper);min-width:132px}
+#proComparison td small{display:block;color:var(--muted);font-size:12px}
+@media(max-width:680px){#proComparison{padding:14px}#proComparison th:first-child{min-width:106px;max-width:125px}}
