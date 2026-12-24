@@ -206,7 +206,7 @@ internal sealed partial class ProRunner {
         }
         if(devices.Any(d=>d.Integrated&&suite.Groups.Any(g=>g.Tasks.Any(t=>t.GraphicsKey==d.Key))))
             limitations.Add("Встроенная графика использует общую ОЗУ и тепловой пакет процессора.");
-        limitations.Add("Активное время измерено между соседними замерами нагрузки без пауз, прогрева и пропусков дольше трёх секунд.");
+        limitations.Add("Подтверждённое время считается между соседними замерами нагрузки. Прогрев GPU, паузы, разрывы телеметрии и интервалы дольше трёх секунд исключены.");
         limitations.Add("Локальная диагностика. Паспорт маркетплейса не создаётся.");
         using var deadline=new CancellationTokenSource(TimeSpan.FromHours(24));
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(cancel,deadline.Token);

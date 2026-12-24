@@ -432,7 +432,7 @@ window.ProUI=(()=>{
  function start(plan){
   tab='running'
   const entries=new Map()
-  run={entries,plan,total:duration(plan),since:performance.now(),elapsed:0,group:0,cycle:1,repeat:1,completed:0,
+  run={entries,plan,total:duration(plan),scale:duration(plan),since:performance.now(),elapsed:0,group:0,cycle:1,repeat:1,completed:0,
    count:plan.cycles*plan.groups.reduce((n,g)=>n+g.repeat,0),restUntil:0,errors:0,started:false}
   panel.innerHTML='<div class="pro-row"><h2 id="pro-title">'+e(plan.name)+' <em>'+(modes[plan.mode]===plan.name?'PRO':modes[plan.mode])+'</em></h2>'+button('stopAll','Остановить всё','class="danger"')+'</div>'+
    '<div class="pro-status"><div id="proStep">Проверяем права, ресурсы и совместимость устройств…</div><strong id="proTime"></strong><progress max="'+run.total+'" value="0"></progress></div>'+
@@ -454,7 +454,7 @@ window.ProUI=(()=>{
   return run.elapsed+(run.started?(performance.now()-run.since)/1000:0)
  }
  function syncTime(n){
-  if(finite(n)){run.elapsed=n;run.since=performance.now()}
+  if(finite(n)&&n>=run.elapsed){run.elapsed=n;run.since=performance.now()}
  }
  function taskEvent(m){
   const x=run.entries.get(m.id)
@@ -463,7 +463,7 @@ window.ProUI=(()=>{
   run.started=true;run.restUntil=0
   if(m.state==='running'){
    Object.assign(run,{cycle:m.cycle,group:m.group,repeat:m.repeat})
-   Object.assign(x,{sample:null,counters:null,activeSeconds:0,startedAt:elapsed()})
+   Object.assign(x,{sample:null,counters:null,activeSeconds:0,startedAt:elapsed(),warming:false,offset:0,stageTime:0})
    x.el.open=true
   }
   x.dirty=true;x.state=m.state;x.reason=m.reason;x.activeSeconds=m.activeSeconds||0
@@ -480,8 +480,29 @@ window.ProUI=(()=>{
   const x=run.entries.get(id)
   if(!x||!s)return
   x.activeSeconds=activeSeconds??s.sec??0;x.sample=s;x.counters=counters||{};x.dirty=true
+  if(s.phase==='gpuWarmup')x.warming=true
+  else if(finite(s.sec)){
+   if(s.phase==='render'&&x.warming){x.offset=s.sec;x.warming=false}
+   x.stageTime=Math.max(x.stageTime||0,s.sec-(x.offset||0))
+  }
+  // Expand the common wall-clock axis when startup or pauses exceed the plan.
+  const sec=elapsed()
+  if(sec>run.scale){
+   const old=run.scale
+   run.scale=Math.ceil(sec/Math.max(10,old*.1))*Math.max(10,old*.1)
+   for(const entry of run.entries.values()){
+    const points=new Map()
+    for(const [index,point] of entry.points){
+     const key=Math.floor(index*old/run.scale),v=points.get(key)||{}
+     for(const k of ['temp','load'])if(finite(point[k]))v[k]=Math.max(v[k]??point[k],point[k])
+     points.set(key,v)
+    }
+    entry.points=points;entry.dirty=true
+    entry.el.querySelector('.pro-scale span:last-child').textContent=digits(run.scale)
+   }
+  }
   // Bound memory independently of sampler frequency, keeping a peak in each time bin.
-  const sec=elapsed(),i=Math.min(839,Math.floor(840*sec/run.total))
+  const i=Math.min(839,Math.floor(840*sec/run.scale))
   const p=x.points.get(i)||{}
   for(const [k,v] of [['temp',x.t.plan.kind==='ram'?s.cpuC:s.temp],['load',s.load]])if(finite(v))p[k]=Math.max(p[k]??v,v)
   x.points.set(i,p)
@@ -494,7 +515,7 @@ window.ProUI=(()=>{
   ctx.beginPath()
   for(let i=0;i<5;i++){ctx.moveTo(i*209.5,0);ctx.lineTo(i*209.5,136);ctx.moveTo(0,i*33.5);ctx.lineTo(840,i*33.5)}
   ctx.stroke()
-  const gap=Math.max(2,Math.ceil(840*3/run.total))
+  const gap=Math.max(2,Math.ceil(840*3/run.scale))
   for(const attr of ['load','temp']){
    let last=-Infinity
    ctx.beginPath()
@@ -510,21 +531,26 @@ window.ProUI=(()=>{
  }
  function tick(){
   if(tab!=='running'||!run?.started||!run.group)return
-  const sec=elapsed(),remaining=run.total-sec,rest=Math.ceil((run.restUntil-performance.now())/1000)
+  const sec=elapsed(),rest=Math.ceil((run.restUntil-performance.now())/1000)
   const activeErrors=[...run.entries.values()].filter(x=>x.state==='running').reduce((n,x)=>n+(errorCount(x.t,x.counters)||0),0)
   node('#proStep').textContent=(rest>0?(run.cooldown?'Охлаждение ':'Пауза ')+digits(rest)+' · ':'')+'Цикл '+run.cycle+' из '+run.plan.cycles+' · Этап '+run.group+' из '+run.plan.groups.length+
    ' · Повтор '+run.repeat+' · Выполнено '+run.completed+' из '+run.count+' · Ошибок зафиксировано '+(run.errors+activeErrors)
-  node('#proTime').textContent=digits(sec)+' · '+(remaining>=0?'осталось ≈ '+digits(remaining):'сверх плана '+digits(-remaining))
-  node('.pro-status progress').value=sec
+  node('#proTime').textContent='Сеанс '+digits(sec)+' · план нагрузки '+digits(run.total)
+  const group=run.plan.groups[run.group-1]
+  const current=[...run.entries.values()].filter(x=>x.g===run.group&&x.state==='running')
+  const left=Math.max(0,...current.map(x=>x.t.plan.seconds-(x.stageTime??0)))
+  const progress=node('.pro-status progress')
+  progress.max=run.count
+  progress.value=Math.min(run.count,run.completed+(current.length?1-left/groupTime(group):0))
   for(const x of run.entries.values()){
    if(!x.dirty&&x.state!=='running')continue
    const root=x.el,limit=x.t.plan.seconds
-   const active=x.state==='running'?Math.max(0,x.activeSeconds):x.activeSeconds
+   const active=Math.max(0,x.activeSeconds),timed=Math.min(limit,x.stageTime??active)
    const s=x.sample||{},load=s.load,temp=x.t.plan.kind==='ram'?s.cpuC:s.temp
-   root.querySelector('small').textContent='Этап '+x.g+' · '+statusName(x.state)+' · '+digits(active)+' / '+digits(limit)+
-    (x.state==='running'?' · осталось ≈ '+digits(limit-active):'')+' · '+value(load,'%')+' · '+value(temp,' °C')
-   root.querySelector('progress').value=active
-   root.querySelector('.pro-cause').textContent=x.reason||s.phase||''
+   root.querySelector('small').textContent='Этап '+x.g+' · '+statusName(x.state)+' · подтверждено '+value(active,' с')+
+    (x.state==='running'?' · осталось ≈ '+digits(Math.ceil(Math.max(0,limit-timed))):'')+' · '+value(load,'%')+' · '+value(temp,' °C')
+   root.querySelector('progress').value=timed
+   root.querySelector('.pro-cause').textContent=x.reason||({gpuWarmup:'Прогрев GPU',render:'Рендеринг',ramp:'Начальная нагрузка CPU',stress:'Нагрузка',bench:'Бенчмарк',verify:'Сверка',fill:'Запись',idle:'Подготовка',vram:'Видеопамять',warmVram:'Повторная сверка VRAM',compute:'Вычисления'})[s.phase]||s.phase||''
    if(x.dirty&&root.open){root.querySelector('.pro-values').innerHTML=readingTable(x.t,s,x.counters||{});graph(x)}
    x.dirty=false
   }
@@ -542,7 +568,7 @@ window.ProUI=(()=>{
    if(x.state==='running')x.el.querySelector('small').textContent='Этап '+x.g+' · Нет итогового состояния задачи'
   }
   panel.innerHTML='<div class="pro-row"><h2 id="pro-title">'+e(statusName(m.state))+'</h2>'+button('close','Закрыть')+'</div>'+
-   '<div class="pro-scroll"><h3>'+e(run.plan.name)+'</h3><p>'+e(m.reason)+'</p><p>План '+digits(run.total)+' · Фактически '+digits(r.elapsedSeconds??elapsed())+
+   '<div class="pro-scroll"><h3>'+e(run.plan.name)+'</h3><p>'+e(m.reason)+'</p><p>План '+digits(run.total)+' · Весь сеанс '+digits(r.elapsedSeconds??elapsed())+
    ' · Проверок в отчёте '+results.length+'</p><div id="proProblem" role="status"></div>'+
    (r.limitations||[]).map(x=>'<p class="pro-warning">'+e(x)+'</p>').join('')+
    '<h3>Результаты по этапам и циклам</h3><div id="proResults"></div>'+button('more','Показать ещё')+
@@ -554,8 +580,10 @@ window.ProUI=(()=>{
   function page(){
    node('#proResults').insertAdjacentHTML('beforeend',results.slice(index,index+50).map(x=>{
     const t=run.entries.get(x.id)?.t||x,sec=overlap.get([x.group,x.cycle,x.repeat].join('/'))
-    return '<details class="pro-result"><summary><b>'+e(taskName(t))+'</b> · '+e(statusName(x.state))+'<small>Цикл '+x.cycle+' · Этап '+x.group+' · Повтор '+x.repeat+' · '+digits(x.activeSeconds)+' / '+digits(t.plan.seconds)+'</small></summary>'+
-     '<p>'+e(x.reason)+'</p>'+(finite(sec)?'<p>Совместная работа · '+value(sec,' с')+'</p>':'')+
+    return '<details class="pro-result"><summary><b>'+e(taskName(t))+'</b> · '+e(statusName(x.state))+'<small>Цикл '+x.cycle+' · Этап '+x.group+' · Повтор '+x.repeat+' · План '+digits(t.plan.seconds)+
+     (finite(x.report?.results?.renderSec)?' · Рендеринг '+value(x.report.results.renderSec,' с'):'')+
+     ' · Подтверждено датчиками '+value(x.activeSeconds,' с')+(finite(sec)?' · Совместно '+value(sec,' с'):'')+'</small></summary>'+
+     '<p>'+e(x.reason)+'</p>'+
      '<div class="pro-values">'+readingTable(t,x.lastSample||{},x.report?.results||x.counters||{})+'</div></details>'
    }).join(''))
    index+=50;node('[data-do=more]').hidden=index>=results.length

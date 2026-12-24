@@ -77,6 +77,13 @@ foreach(var (sec,phase) in new[]{(0,"idle"),(1,"render"),(2,"render"),(3,"gpuRes
     activity.Observe(new Sample(sec,phase),5+sec);
 Require(activity.Total==2&&activity.Intervals.Length==2,"no rest or telemetry gap");
 Require(ProActivity.Common([activity.Intervals,[new(6.5,11.5)]])==1,"interval intersection");
+var lagged=new ProActivity();
+foreach(var (sec,at) in new[]{(0d,7d),(1d,7.5),(2d,8.5),(3d,10d)})
+    lagged.Observe(new Sample(sec,"render"),at);
+Require(lagged.Total==3&&lagged.Intervals is [{Start:6.5,End:9.5}],"IPC jitter does not clip every interval");
+lagged.Observe(new Sample(4,"render"){GpuTelemetryGap=true},10.5);
+lagged.Observe(new Sample(5,"render"),11.5);
+Require(lagged.Total==3,"gaps do not count as verified activity");
 
 var root=Directory.CreateTempSubdirectory("bb-pro-test-").FullName;
 var copies=Directory.CreateTempSubdirectory("bb-pro-copy-").FullName;

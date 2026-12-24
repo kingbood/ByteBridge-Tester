@@ -184,8 +184,11 @@ internal sealed partial class ProRunner {
             if(card.Integrated)ram+=request;
             commit+=request;
         }
-        Check(ram+GpuMemoryBudget.ReserveMiB<=memory.AvailableMiB&&commit+GpuMemoryBudget.ReserveMiB<=memory.CommitMiB,
-            $"Совместные задачи требуют {ram} МиБ ОЗУ и {commit} МиБ запаса выделения без системного резерва. Измените объём или разделите задачи.");
+        const long reserve=GpuMemoryBudget.ReserveMiB;
+        Check(ram+reserve<=memory.AvailableMiB,
+            $"Недостаточно свободной ОЗУ. Доступно {memory.AvailableMiB} МиБ, требуется {ram+reserve} МиБ с учётом системного резерва {reserve} МиБ. Закройте ненужные программы и повторите проверку.");
+        Check(commit+reserve<=memory.CommitMiB,
+            $"Недостаточно запаса выделения памяти Windows. Доступно {memory.CommitMiB} МиБ, требуется {commit+reserve} МиБ с учётом системного резерва {reserve} МиБ. Освободите память или разделите задачи.");
         return new(memory.AvailableMiB,memory.CommitMiB,ram,commit,video);
     }
 }

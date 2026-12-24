@@ -9,17 +9,20 @@ internal sealed class ProActivity {
     double origin;
     bool active;
     public double Total{get;private set;}
-    public ProSpan[] Intervals=>[..spans];
-    // Map the child's monotonic sample clock to the session clock only once.
-    // Count bracketing observations, excluding idle, warmup and sensor gaps.
+    // Keep spans in worker time. The earliest observed delivery offset is
+    // the tightest upper bound on the worker epoch. Move both ends together.
+    public ProSpan[] Intervals=>spans.Select(s=>new ProSpan(
+        Math.Round(origin+s.Start,3),Math.Round(origin+s.End,3))).ToArray();
     public void Observe(Sample point,double at){
-        if(!double.IsFinite(point.Sec)||point.Sec<0)return;
-        if(previous==null)origin=at-point.Sec;
+        if(!double.IsFinite(point.Sec)||point.Sec<0||!double.IsFinite(at)||at<0)return;
+        if(previous is double last&&point.Sec<last)return;
+        double offset=Math.Max(0,at-point.Sec);
+        origin=previous==null?offset:Math.Min(origin,offset);
         bool measured=!point.GpuTelemetryGap&&point.Phase is "stress" or "render" or "vram" or "warmVram" or
             "compute" or "bench" or "fill" or "verify" or "ramp";
         if(active&&measured&&previous is double prev&&point.Sec-prev is >0 and <=3){
-            var start=Math.Round(Math.Max(0,origin+prev),3);
-            var end=Math.Round(Math.Min(at,origin+point.Sec),3);
+            var start=Math.Round(prev,3);
+            var end=Math.Round(point.Sec,3);
             if(end>start){
                 if(spans.Count>0&&spans[^1].End==start)spans[^1]=new(spans[^1].Start,end);
                 else spans.Add(new(start,end));
