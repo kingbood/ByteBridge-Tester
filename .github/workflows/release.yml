@@ -38,6 +38,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Publish failed' }
           dotnet run --project ResumeChecks -c Release
           if ($LASTEXITCODE) { throw 'Checkpoint recovery failed' }
+          dotnet run --project ProChecks -c Release
+          if ($LASTEXITCODE) { throw 'Parallel diagnostics checks failed' }
           node Checks/inspect-windows.cjs out/app/ByteBridge.exe
   release:
     outputs:

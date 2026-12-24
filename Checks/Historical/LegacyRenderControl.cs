@@ -75,6 +75,10 @@ public sealed class LegacyRenderControl {
     public void Observe(Sample s,double limit,GpuThermals? limits=null) {
         limits?.Check(s);
         Guard.Check(s,limit);
+        // Preserve the historical secondary limits used by the margin below.
+        // This reference implementation is linked only by test projects.
+        if(s.Hotspot>=92||s.MemoryC>=88)
+            throw new Stop("Legacy secondary temperature limit",protection:true);
         RenderControl.CheckSensors(mode,s);
         double margin=limits?.Margin(s)??Math.Min(limit-s.Temp!.Value,Math.Min(92-(s.Hotspot??0),88-(s.MemoryC??0)));
         var action=reserve.Observe(s.Sec,margin,previousMargin-margin);

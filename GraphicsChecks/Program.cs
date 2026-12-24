@@ -222,6 +222,14 @@ foreach(int sec in new[]{1200,1800}){
 Check(!new Plan("gpu",1200){GpuMode=4}.Valid()&&!new Plan("gpu",0){DxProbe=true,GpuMode=2}.Valid()&&
       !new Plan("cpu",900){GpuMode=1}.Valid()&&new Plan("gpu",1200).SelectedMode==1,"plan constraints");
 Sample Cool(double t)=>new Sample(t,"render",55,65,60,Load:20);
+// Exercise the shipping guard separately from the legacy controller.
+foreach(var secondary in new[]{Cool(1) with{Hotspot=99.9},Cool(1) with{MemoryC=99.9}}){
+    Guard.Check(secondary,100);
+    var atLimit=secondary.Hotspot>99?secondary with{Hotspot=100}:secondary with{MemoryC=100};
+    bool stopped=false;
+    try{Guard.Check(atLimit,100);}catch(Stop e){stopped=e.Protection;}
+    Check(stopped,"secondary sensor stops at 100 C");
+}
 bool Blocked(int mode,Sample sample,bool idle=false){
     try{
         if(idle)RenderControl.CheckStart(mode,sample,80);
