@@ -479,7 +479,8 @@ window.ProUI=(()=>{
   syncTime(elapsedSeconds)
   const x=run.entries.get(id)
   if(!x||!s)return
-  x.waiting=false;x.activeSeconds=activeSeconds??s.sec??0;x.sample=s;x.counters=counters||{};x.dirty=true
+  if(s.phase!=='idle')x.waiting=false
+  x.activeSeconds=activeSeconds??s.sec??0;x.sample=s;x.counters=counters||{};x.dirty=true
   if(s.phase==='gpuWarmup')x.warming=true
   else if(finite(s.sec)){
    if(s.phase==='render'&&x.warming){x.offset=s.sec;x.warming=false}

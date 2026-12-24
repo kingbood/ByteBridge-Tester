@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace ByteBridge;
 
 // All workloads return to the sensor checks after one bounded unit of work.
-public sealed partial class Engine(Report report, Action<Sample> notify, Action checkPower,GpuThermals? gpuLimits=null,Action<double>? synchronize=null) {
+public sealed partial class Engine(Report report, Action<Sample> notify, Action checkPower,GpuThermals? gpuLimits=null,Action<double,Action?>? synchronize=null) {
     readonly Stopwatch clock = new();
     readonly double offset=report.Resume?.Seconds??0;
     // Only DX occupies the original signed render window. GL owns a separate
@@ -112,7 +112,15 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         bool renderClosed=false;
         bool NeedsFinalRead(string? phase)=>!renderClosed&&phase=="warmVram"&&
             last.Phase=="render"&&report.Results.ContainsKey("dxWarmupSec");
-        synchronize?.Invoke(0);
+        synchronize?.Invoke(0,()=>{
+            // The temperature provider needs regular reads even when an
+            // already prepared worker is waiting for another GPU to warm up.
+            checkPower();
+            var idle=read() with{Phase="idle",Sec=0};
+            CheckDimm(idle);
+            if(!gentle||hasCore||idle.Temp.HasValue)Guard.Check(idle,limit);
+            notify(idle);
+        });
         clock.Restart();
         while(true) {
             double sec=Active;

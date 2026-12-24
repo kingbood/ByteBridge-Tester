@@ -142,6 +142,7 @@ const {pathToFileURL}=require('node:url')
   const dx=tasks.find(t=>t.plan.localGpu==='dx')
   assert.ok(dx)
   await emit({type:'proWaiting',id:dx.id,elapsedSeconds:11})
+  await emit({type:'proSample',id:dx.id,sample:{phase:'idle',sec:0,temp:70,load:35},activeSeconds:0,elapsedSeconds:11.5})
   await p.waitForFunction(id=>document.querySelector('[data-live="'+id+'"] .pro-cause')?.textContent==='Ожидание общего старта',dx.id)
   for(const [phase,sec] of [['gpuWarmup',9],['render',10],['render',11],['render',12]]){
    await emit({type:'proSample',id:dx.id,sample:{phase,sec,temp:70,load:99},activeSeconds:Math.max(0,sec-10),elapsedSeconds:sec+6})

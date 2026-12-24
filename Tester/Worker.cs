@@ -23,14 +23,22 @@ internal sealed partial class Worker(Report r) {
     // A one-shot rendezvous before the local engine starts its monotonic clock.
     // The parent and all workers use the same Windows performance counter.
     bool coordinated;
-    void Synchronize(double warmup){
+    void Synchronize(double warmup,Action? poll){
         Send(new{type="proReady",warmup});
-        var reply=Input.ReadLine()?.Split(' ');
+        var pending=Input.ReadLineAsync();
+        while(!pending.Wait(500))poll?.Invoke();
+        var reply=pending.GetAwaiter().GetResult()?.Split(' ');
         if(reply is not [var a,var b]||!long.TryParse(a,out var epoch)||!long.TryParse(b,out var start)||
            epoch<=0||start<=epoch||Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(),start).TotalSeconds>GpuTiming.MaxWarmupSec+2)
             throw new Stop("Не удалось согласовать время старта группы.");
+        var lastPoll=Stopwatch.GetTimestamp();
         while(true){
             double ms=Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(),start).TotalMilliseconds;
+            if(ms>200&&poll!=null&&Stopwatch.GetElapsedTime(lastPoll).TotalMilliseconds>=500){
+                poll();
+                lastPoll=Stopwatch.GetTimestamp();
+                continue;
+            }
             if(ms<=0)break;
             Thread.Sleep((int)Math.Clamp(ms,1,250));
         }
