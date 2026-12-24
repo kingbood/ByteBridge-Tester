@@ -28,8 +28,8 @@ public sealed partial class Engine {
         var freshness=new GpuSensorWindow();
         v["dxSensorWaitSec"]=v["dxSensorWaits"]=0;
         v["dxFullQueue"]=1;
-        v["dxHotspotGuardC"]=gpuLimits.Hotspot-GpuThermals.Reserve;
-        v["dxMemoryGuardC"]=gpuLimits.Memory-GpuThermals.Reserve;
+        v["dxHotspotGuardC"]=gpuLimits.HotspotStop;
+        v["dxMemoryGuardC"]=gpuLimits.MemoryStop;
         v["dxUnpacedSec"]=v["dxSafetyLimitedSec"]=v["dxSafetyHeldSec"]=0;
         foreach(var key in new[]{"dxNoWorkSleepSec","dxSleepSec","dxFullSleepSec","dxBudgetSleepSec","dxBudgetOvershootSec",
                 "dxProtectSleepSec","dxVerifierSleepSec","dxQueuedPollSec"})render[key]=0;

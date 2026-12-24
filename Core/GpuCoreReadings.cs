@@ -93,7 +93,7 @@ public sealed class GpuCoreReadings(Report report) {
             return;
         }
         var last=report.Samples.LastOrDefault();
-        if(core==null||core>=limits.RestC||hot>=limits.Hotspot-GpuThermals.Reserve||memory>=limits.Memory-GpuThermals.Reserve||
+        if(core==null||core>=limits.RestC||hot>=limits.HotspotStop||memory>=limits.MemoryStop||
            !report.Plan.FixedFlow&&(core-last?.Temp>=12||hot-last?.Hotspot>=12||memory-last?.MemoryC>=12))
             SuspendSubmissions();
     }

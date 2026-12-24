@@ -36,7 +36,7 @@ public sealed partial class GpuThermals {
         if(!FromCompute||FullQueueActive||Resting||fixedSession&&handoffReads<3)
             throw new Stop("Недостаточно свежих замеров перед DirectX 11.",protection:true);
         Check(s);
-        if(s.Temp>=TransitionLimit||s.Hotspot>=Hotspot-Reserve||s.MemoryC>=Memory-Reserve)
+        if(s.Temp>=TransitionLimit||s.Hotspot>=HotspotStop||s.MemoryC>=MemoryStop)
             throw new Stop("Достигнут температурный предел перед DirectX 11. Нагрузка снята.",protection:true);
         RequireHandoffSensors(s,fullQueueReport!.Plan.SelectedMode);
         handoffReads++;
@@ -120,8 +120,8 @@ public sealed partial class GpuThermals {
                 throw new Stop($"Проверка стабильности OpenGL · {name} {value:0.#} °C, предел {limit} °C. Нагрузка снята.",protection:true);
         }
         GuardChannel("GPU",s.Temp,TransitionLimit);
-        GuardChannel("Hotspot",s.Hotspot,Hotspot-Reserve);
-        GuardChannel("VRAM",s.MemoryC,Memory-Reserve);
+        GuardChannel("Hotspot",s.Hotspot,HotspotStop);
+        GuardChannel("VRAM",s.MemoryC,MemoryStop);
     }
 
     internal void CheckMonitorStart(Sample s,int mode){

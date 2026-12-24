@@ -128,23 +128,12 @@ internal sealed partial class Worker {
                 pass.Finish("diagnostic",api+" · замер завершён");
                 if(!gl&&!ByteBridge.Engine.AllowOpenGl(pass))throw new Stop("Не подтверждён переход к OpenGL.");
                 if(gl){
-                    // The following OpenCL phase has its own, often lower,
-                    // temperature limit. Never resume VRAM over that limit.
-                    var cool=Stopwatch.StartNew();
-                    double next=0;
-                    while(true){
-                        Power(pass);
-                        var reading=Read();
-                        guard.CheckFullQueue(reading);
-                        if(outer.Margin(reading)>3)break;
-                        if(cool.Elapsed.TotalSeconds>60)throw new Stop("GPU не остыл для повторной проверки памяти.",protection:true);
-                        if(cool.Elapsed.TotalSeconds>=next){
-                            next=cool.Elapsed.TotalSeconds+.75;
-                            Trace(reading with{Sec=Math.Round(start+timer.Elapsed.TotalSeconds,3),Phase="afterGl",CoreSources=null},
-                                new(){{"dualApi",1},{"glRunning",1},{"profileWarmup",GpuTiming.Warmup(r)}});
-                        }
-                        Thread.Sleep(150);
-                    }
+                    // Verify the actual reading against both stages. A hot
+                    // handoff is never a reason to idle below their limits.
+                    Power(pass);
+                    var reading=Read();
+                    guard.CheckFullQueue(reading);
+                    outer.Check(reading);
                 }
                 return guard;
             }catch(Exception e){

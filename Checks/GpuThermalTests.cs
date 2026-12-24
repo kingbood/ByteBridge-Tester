@@ -24,13 +24,14 @@ static class GpuThermalTests {
             Protected(()=>local.Check(new Sample(1,"render",local.Core)),"local stop");
             Require(local.Standalone&&isolatedReport.Results["stopC"]==local.Core,"local guard");
             Protected(()=>local.Check(new Sample(1,"vram",null)),"lost sensors");
-            Require(local.Core==100&&local.Hotspot==81&&local.Memory==77&&local.RestC==null,"standalone boundaries "+name);
+            Require(local.Core==100&&local.Hotspot==100&&local.Memory==100&&local.RestC==null,"standalone boundaries "+name);
             var desktopLocal=new GpuThermals(new Report(isolatedPlan),GpuPlatform.Desktop);
-            Require(desktopLocal.Core==100&&desktopLocal.Hotspot==87&&desktopLocal.Memory==83,"desktop boundaries");
+            Require(desktopLocal.Core==100&&desktopLocal.Hotspot==100&&desktopLocal.Memory==100,"desktop boundaries");
             var warm=new Sample(10,"render",99.9,80.9,76.9,Mhz:1000,Load:100);
             local.Check(warm,true);
-            Protected(()=>local.Check(warm with{Hotspot=81}),"full hotspot stop");
-            Protected(()=>local.Check(warm with{MemoryC=77}),"full memory stop");
+            local.Check(warm with{Hotspot=99.9,MemoryC=99.9});
+            Protected(()=>local.Check(warm with{Hotspot=100}),"full hotspot stop");
+            Protected(()=>local.Check(warm with{MemoryC=100}),"full memory stop");
             Protected(()=>GpuThermals.CheckSupervisor(105,isolatedPlan),"standalone supervisor");
             GpuThermals.CheckSupervisor(104.9,isolatedPlan);
             var before=warm with{Sec=9,Temp=54};
@@ -75,8 +76,9 @@ static class GpuThermalTests {
                 cycle.ObserveGpuSignals(reading);
             }
             Require(cycle.Results["gpuLoadMissing"]==1&&cycle.Results["gpuClockMissing"]==1,"lost nonthermal metrics");
-            Protected(()=>guard.Check(Reading(69) with{Hotspot=guard.Hotspot-5}),"hotspot reserve");
-            Protected(()=>guard.Check(Reading(69) with{MemoryC=guard.Memory-5}),"memory reserve");
+            guard.Check(Reading(99) with{Hotspot=99,MemoryC=99});
+            Protected(()=>guard.Check(Reading(69) with{Hotspot=100}),"hotspot boundary");
+            Protected(()=>guard.Check(Reading(69) with{MemoryC=100}),"memory boundary");
             guard.CheckRise(Reading(70),Reading(90));
             var board=new GpuThermals(new(plan),GpuPlatform.Mobile,warning:89,dualCycle:true);
             Require(board.Core==73,"respect a lower driver guard even at 73");
@@ -373,29 +375,24 @@ static class GpuThermalTests {
         Require(ivy.CoolingTarget((105u<<16)|(5u<<24),0x80340000,53)==100,"activation offset");
         Require(ivy.CoolingTarget(105u<<16,0x80340000,40)==null &&
             ivy.CoolingTarget(105u<<16,0x00340000,53)==null && ivy.CoolingTarget(0,0x80340000,53)==null,"reject inconsistent limit");
-        Require(NotebookGuard.PairCpu(105)==70 && NotebookGuard.PairCpu(100)==65 && NotebookGuard.PairCpu(95)==60 &&
-            NotebookGuard.PairCpu(null)==60 && NotebookGuard.PairCpu(105,false)==60,"adaptive and fallback");
-        NotebookGuard.Check(probeSample with{Temp=61.99},probeSample,mobile,true,true,target:105);
-        Protected(()=>NotebookGuard.Check(probeSample with{Temp=62},probeSample,mobile,true,true,target:105),"adaptive reserve");
-        Protected(()=>NotebookGuard.Check(probeSample with{Temp=70},probeSample,mobile,true,false,target:105),"adaptive stop");
-        Protected(()=>NotebookGuard.Check(probeSample with{Temp=53},probeSample,mobile,true,true,target:null),"fallback reserve");
+        Require(NotebookGuard.PairCpu(105)==100 && NotebookGuard.PairCpu(100)==100 && NotebookGuard.PairCpu(95)==95 &&
+            NotebookGuard.PairCpu(null)==100 && NotebookGuard.PairCpu(105,false)==100,"junction rating and fallback");
+        NotebookGuard.Check(probeSample with{Temp=82},probeSample,mobile,true,true,target:105);
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=92},probeSample,mobile,true,true,target:105),"startup reserve");
+        NotebookGuard.Check(probeSample with{Temp=99.9},probeSample,mobile,true,false,target:105);
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=100},probeSample,mobile,true,false,target:105),"CPU stop");
         var low=Profile("Mobile",GpuPlatform.Mobile,warning:75);
-        Require(NotebookGuard.PairGpu(low)==59,"mobile driver lower bound");
-        Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=51},low,true,true,target:105),"GPU reserve");
-        Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=59},low,true,false,target:105),"GPU stop");
-        NotebookGuard.Check(probeSample with{Temp=51.99},probeSample,mobile,true,true);
-        NotebookGuard.Check(probeSample with{Temp=52},probeSample,mobile,false,true);
-        Protected(()=>NotebookGuard.Check(probeSample with{Temp=52},probeSample,mobile,true,true),"paired reserve");
-        Protected(()=>NotebookGuard.Check(probeSample with{Temp=52},probeSample,mobile,false,true,hasMargin:false),"no margin reserve");
+        Require(NotebookGuard.PairGpu(low)==low.Core,"mobile driver lower bound");
+        Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=low.Core},low,true,false,target:105),"GPU stop");
         Require(NotebookGuard.StartIssue(probeSample,probeSample with{Hotspot=mobile.Hotspot-8},mobile,true)!.Contains("Горячая точка"),"hotspot identified");
         Require(NotebookGuard.StartIssue(probeSample,probeSample with{MemoryC=mobile.Memory-8},mobile,true)!.Contains("Видеопамять"),"memory identified");
         Require(NotebookGuard.StartIssue(probeSample,probeSample with{Temp=mobile.Core-8},mobile,true)!.Contains("Видеокарта"),"gpu identified");
         Protected(()=>NotebookGuard.Check(probeSample with{Temp=null},probeSample,mobile,false,true),"CPU preflight");
         Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=null},mobile,true,false),"GPU missing");
-        Protected(()=>NotebookGuard.Check(probeSample with{Temp=60},probeSample,mobile,true,false),"paired CPU cap");
-        Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=65},mobile,true,false),"paired GPU cap");
+        Protected(()=>NotebookGuard.Check(probeSample with{Temp=100},probeSample,mobile,true,false),"paired CPU cap");
+        Protected(()=>NotebookGuard.Check(probeSample,probeSample with{Temp=mobile.Core},mobile,true,false),"paired GPU cap");
         Protected(()=>NotebookGuard.Check(probeSample,probeSample,mobile,true,false,probeSample,probeSample with{Hotspot=50}),"lost hotspot");
-        Protected(()=>NotebookGuard.Check(probeSample with{Temp=49},probeSample,mobile,true,false,probeSample,probeSample),"sudden rise");
+        NotebookGuard.Check(probeSample with{Temp=49},probeSample,mobile,true,false,probeSample,probeSample);
         foreach(var name in new[]{"NVIDIA GeForce GT 720M","GTX 980M","RTX 4080 Laptop GPU","RTX 2080 Max-Q","Radeon RX 6800M","Radeon RX 7600S","Intel Arc A770M","GeForce MX350"})
             Require(GpuThermals.Detect(name,1,[3],false)==GpuPlatform.Mobile,name);
         Require(GpuThermals.Detect("RX 7900 XT",1,[0x8a],false)==GpuPlatform.Mobile,"locked chassis");

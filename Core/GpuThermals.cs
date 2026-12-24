@@ -35,7 +35,7 @@ public sealed partial class GpuThermals {
             throw new Stop("Не удалось подтвердить безопасное состояние GPU после прогрева.",protection:true);
         if(sample.Temp>=RestC)
             throw new Stop($"Достигнут температурный предел полной подачи GPU · {sample.Temp:0.#} °C при пороге {RestC} °C. Нагрузка снята.",protection:true);
-        if(sample.Hotspot>=Hotspot-Reserve||sample.MemoryC>=Memory-Reserve)
+        if(sample.Hotspot>=HotspotStop||sample.MemoryC>=MemoryStop)
             throw new Stop("Достигнут температурный предел полной подачи Hotspot или VRAM. Нагрузка снята.",protection:true);
         RequireTemperature();
     }
@@ -65,7 +65,12 @@ public sealed partial class GpuThermals {
     // Independent last line of defence in the parent. Never promote a
     // lower board-specific limit to this absolute ceiling.
     public const int EmergencyC=100;
-    public const int BetaStopC=100, BetaEmergencyC=105;
+    public const int BetaStopC=Guard.StressStopC, BetaEmergencyC=105;
+    // The full-load policy already returns effective stops. Historical
+    // verification profiles keep their original, separately applied margin.
+    public int HotspotStop=>Hotspot-secondaryReserve;
+    public int MemoryStop=>Memory-secondaryReserve;
+    readonly int secondaryReserve;
     public static int SupervisorLimit(Plan? plan)=>plan is {LocalGpu:not null} or {FixedFlow:true,FlowTenMinutes:true,Seconds:>=600}
         ?BetaEmergencyC:EmergencyC;
     public static void CheckSupervisor(double core,Plan? plan=null,bool dualCycle=false) {
@@ -99,9 +104,11 @@ public sealed partial class GpuThermals {
         ShortFlight=flight&&r.Plan.FixedFlow;
         if(ShortFlight)fullQueueReport=r;
         bool compact=platform!=GpuPlatform.Desktop, dual=r.Plan.Combined;
+        bool beta=Direct||Standalone||dualCycle||ShortFlight&&SupervisorLimit(r.Plan)==BetaEmergencyC;
+        secondaryReserve=beta?0:Reserve;
         int cap=dual?(compact?70:72):(compact?75:80);
-        Hotspot=dual?(compact?82:85):(compact?86:92);
-        int memory=dual?(compact?78:80):(compact?82:88);
+        Hotspot=beta?BetaStopC:dual?(compact?82:85):(compact?86:92);
+        int memory=beta?BetaStopC:dual?(compact?78:80):(compact?82:88);
         var bounds=new List<(int stop,string source)>();
         void Bound(int? value,int desktopGap,int mobileGap,string source) {
             if(value is not (>=40 and <=145))return;
@@ -120,16 +127,12 @@ public sealed partial class GpuThermals {
             r.Field("Предел VRAM NVML, °C",nvMemory);
             memory=Math.Min(memory,(int)nvMemory-(compact?10:7));
         }
-        // Standalone passes submit at full load. Apply the full-queue
-        // secondary sensor reserve once, including in the reported limits.
-        if(Standalone||Direct){Hotspot-=Reserve;memory-=Reserve;}
         Memory=memory;
         // The cold-start margin still applies before the first workload.
         bool fallback=!bounds.Any(x=>x.source!="Предельная температура WDDM");
         startLimit=Math.Min(cap,fallback?(compact?73:76):cap);
         // Preserve the six-degree guard below each device-specific bound.
         // The global stop and the supervisor cutoff are independent.
-        bool beta=Direct||Standalone||dualCycle||ShortFlight&&SupervisorLimit(r.Plan)==BetaEmergencyC;
         int deviceGuard=bounds.Count==0?int.MaxValue:bounds.Min(x=>x.stop)-6;
         if(Direct||Standalone||localSaturation||dualCycle){
             cap=beta?BetaStopC:EmergencyC;
@@ -357,7 +360,7 @@ public sealed partial class GpuThermals {
         Guard.Check(s,Core,idle&&!Standalone);
         if(MonitoredCycle){
             RequireTemperature();
-            if(s.Hotspot>=Hotspot-Reserve||s.MemoryC>=Memory-Reserve)
+            if(s.Hotspot>=HotspotStop||s.MemoryC>=MemoryStop)
                 throw new Stop("Достигнут температурный предел полной подачи Hotspot или VRAM. Нагрузка снята.",protection:true);
         }
         if(!Standalone&&idle&&!HasStartMargin(s))throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);

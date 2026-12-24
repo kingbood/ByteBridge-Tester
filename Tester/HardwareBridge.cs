@@ -64,7 +64,7 @@ internal sealed class HardwareBridge : IDisposable {
         }catch(Stop){throw;}catch{Dispose();throw Lost();}
     }
     record Problem(string Text,bool Fault,bool Protection);
-    internal sealed record Snapshot(Sample Sensor,string? Source,string State,int? Target,double? Margin,ThrottleFlags? Flags,long Stamp);
+    internal sealed record Snapshot(Sample Sensor,string? Source,string State,int? Target,double? Margin,ThrottleFlags? Flags,long Stamp,int? Junction=null);
     internal Snapshot Cpu(){
         // Initial JIT and driver discovery can outlive the first sample.
         // Discard it and re-read only before the workload is allowed to start.
@@ -117,7 +117,7 @@ internal sealed class HardwareBridge : IDisposable {
             dimms.Complete();
             long stamp=Stopwatch.GetTimestamp();
             var sensor=monitor.Read() with{MemoryC=memory};
-            return new(sensor,monitor.Source,monitor.SensorState,monitor.CoolingTarget,monitor.Margin,monitor.Flags,stamp);
+            return new(sensor,monitor.Source,monitor.SensorState,monitor.CoolingTarget,monitor.Margin,monitor.Flags,stamp,monitor.Junction);
         }
         public void Dispose(){monitor.Dispose();pc.Close();}
     }

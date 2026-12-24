@@ -50,9 +50,17 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
     IntelMsr? module;
     readonly CpuThermometry profile=CpuThermometry.Detect();
     bool probed,started;
-    int? directTarget,candidate;
+    int? directTarget,candidate,junctionCandidate;
     int confirmations;
     public int? CoolingTarget {get;private set;}
+    // Intel's offset-adjusted TCC is a throttle notification. Only the
+    // independently validated junction rating can lower the stress ceiling.
+    public int? Junction {get;private set;}
+    public double StressLimit(){
+        if(CoolingTarget is int tcc)report.Results["cpuTccC"]=tcc;
+        if(Junction is int tj)report.Results["cpuJunctionC"]=tj;
+        return Guard.Limit("cpu",Junction);
+    }
     AmdFamily17? amd;
     double? ReadControl() {
         // Share the PCI lock with LHM. Only THM_TCON_CUR_TMP is read.
@@ -78,7 +86,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             var packet=bridge.Cpu();
             if(started&&packet.Sensor.Temp==null)throw ThrottleMonitor.Lost(report,"CPU");
             started=true;
-            SensorState=packet.State;CoolingTarget=packet.Target;
+            SensorState=packet.State;CoolingTarget=packet.Target;Junction=packet.Junction;
             if(packet.Source!=null){
                 Source=packet.Source+" · ByteBridge Hardware";
                 report.Field(report.Plan.Combined?"Датчик температуры CPU":"Датчик температуры",Source);
@@ -162,7 +170,7 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
             probed=true;
             try { module=new IntelMsr(); } catch(Exception e) when(e is IOException or UnauthorizedAccessException or DllNotFoundException) {}
         }
-        int? verified=null;
+        int? verified=null,junction=null;
         if(module!=null) {
             ThrottleFlags? flags=null;
             if(module.ReadMsr(0x1B1,out uint bits,out _) && (bits&0x80000000)!=0) {
@@ -176,7 +184,10 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
                 }
                 if(profile.DirectPackage && packageReading.HasValue &&
                    module.ReadMsr(0x1A2,out uint raw,out _))
+                {
                     verified=profile.CoolingTarget(raw,bits,packageReading,confirmations<3);
+                    if(verified.HasValue)junction=(int)((raw>>16)&255);
+                }
                 flags=ThrottleFlags.IntelPackage(bits);
                 double d=(bits>>16)&127;
                 margin=Math.Min(margin??d,d);
@@ -189,8 +200,9 @@ internal sealed class ProcessorMonitor(Report report,Computer computer) : IDispo
         // target must never cause a more permissive threshold under load.
         if(confirmations<3) {
             candidate=confirmations==0?verified:candidate==verified?candidate:null;
-            if(++confirmations==3)CoolingTarget=candidate;
-        } else if(CoolingTarget.HasValue && verified!=CoolingTarget)
+            junctionCandidate=confirmations==0?junction:junctionCandidate==junction?junctionCandidate:null;
+            if(++confirmations==3){CoolingTarget=candidate;Junction=junctionCandidate;}
+        } else if(CoolingTarget.HasValue && verified!=CoolingTarget||Junction.HasValue && junction!=Junction)
             throw ThrottleMonitor.Lost(report,"Intel TjMax");
         if(Source!=null)report.Field(report.Plan.Combined?"Датчик температуры CPU":"Датчик температуры",Source);
         Margin=margin;

@@ -655,7 +655,7 @@ public sealed partial class Engine(Report report, Action<Sample> notify, Action 
         var before=available();
         ramAvailability=available;
         var session=ramSession=new RamRun(report,before.physical,before.commit,gentle,reserve:reserve);
-        Run(read,Math.Min(cpuLimit??70,Guard.Limit("ram")),_=>session.Phase,t=>{
+        Run(read,Math.Min(cpuLimit??Guard.StressStopC,Guard.Limit("ram")),_=>session.Phase,t=>{
             var now=available();
             var stamp=Stopwatch.GetTimestamp();
             session.Step(now.physical,now.commit,t);

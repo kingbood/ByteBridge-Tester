@@ -60,10 +60,10 @@ static class GpuAgreementTests {
         foreach(var (critical,why) in new[]{
             (partial with{Temp=100,CoreSources=new(100,null,null)},"предел GPU"),
             (partial with{Temp=105,CoreSources=new(105,null,null)},"Аварийная"),
-            (partial with{Temp=null,Hotspot=86},"Hotspot"),
-            (partial with{Temp=null,MemoryC=82},"VRAM"),
-            (partial with{Temp=null,Hotspot=81},"Hotspot"),
-            (partial with{Temp=null,MemoryC=77},"VRAM")
+            (partial with{Temp=null,Hotspot=100},"Hotspot"),
+            (partial with{Temp=null,MemoryC=100},"VRAM"),
+            (partial with{Temp=null,Hotspot=101},"Hotspot"),
+            (partial with{Temp=null,MemoryC=101},"VRAM")
         }){
             var test=Begin(api);
             var window=new GpuTemperatureWindow(test.Report);
@@ -142,7 +142,7 @@ static class GpuAgreementTests {
             }
             foreach(var (first,reason) in new[]{
                 (Poll(100,70) with{Temp=70},"предел GPU"),(Poll(70,105) with{Temp=70},"Аварийная"),
-                (Poll(87,87) with{MemoryC=82},"VRAM"),(Poll(87,87) with{Hotspot=86},"Hotspot")
+                (Poll(87,87) with{MemoryC=100},"VRAM"),(Poll(87,87) with{Hotspot=100},"Hotspot")
             }){
                 var test=Begin(api);
                 Veto(()=>test.Read(first),reason);

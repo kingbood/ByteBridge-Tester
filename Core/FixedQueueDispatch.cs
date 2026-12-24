@@ -59,7 +59,7 @@ internal sealed class FixedQueueDispatch(int mode,bool independent=true) {
             Duty=1;
             return;
         }
-        if(s.Hotspot>=limits.Hotspot-GpuThermals.Reserve||s.MemoryC>=limits.Memory-GpuThermals.Reserve)
+        if(s.Hotspot>=limits.HotspotStop||s.MemoryC>=limits.MemoryStop)
             throw new Stop("Достигнут температурный предел прогрева Hotspot или VRAM.",protection:true);
         if(limits.Continuing){
             if(double.IsNaN(rampStart))rampStart=s.Sec;

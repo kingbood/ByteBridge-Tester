@@ -267,11 +267,13 @@ Reject(()=>Launch.Parse(["bytebridge://test/invalid"]));
 Reject(()=>Launch.Parse(["ByteBridge-cpu.exe","--worker"]));
 Check(Launch.Parse(["ByteBridge-"+new string('a',48)+" (2).exe"]).Ticket?.Length==48,"ticket");
 Check(!new Plan("gpu",601).Valid()&&!new Plan("ssd",-1).Valid()&&!new Plan("hdd",120,true).Valid(),"plan");
-Check(Guard.Limit("gpu",82)==75,"vendor");
+Check(Guard.Limit("gpu",82)==82&&Guard.Limit("cpu",105)==100&&Guard.Limit("ram",95)==95,"device caps");
+Guard.Check(new(0,"stress",99.9),Guard.Limit("cpu"));
+Reject(()=>Guard.Check(new(0,"stress",100),Guard.Limit("cpu")));
 foreach(double? temp in new double?[]{null,double.NaN,0,80,100,190}) Reject(()=>Guard.Check(new(0,"gpu",temp),80));
 Reject(()=>Guard.Check(new(0,"gpu",72),80,true));
-Reject(()=>Guard.Check(new(0,"gpu",70,92),80));
-Reject(()=>Guard.Check(new(0,"gpu",70,null,88),80));
+Reject(()=>Guard.Check(new(0,"gpu",70,100),80));
+Reject(()=>Guard.Check(new(0,"gpu",70,null,100),80));
 Check(typeof(RenderControl).IsAbstract&&typeof(RenderControl).IsSealed&&typeof(Guard).GetMethod("Duty")==null&&new[]{"AdaptiveDuty","ContinuousGovernor","FlightGovernor"}.All(
     name=>typeof(Engine).Assembly.GetType("ByteBridge."+name)==null),"no adaptive controllers in production");
 Check(new Plan("ssd",3600,false,true).Valid()&&new Plan("hdd",3600,false,true).Valid(),"long reads");

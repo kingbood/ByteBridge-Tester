@@ -223,7 +223,7 @@ internal sealed partial class Worker(Report r) {
             }
             bool margin=processor.HasMargin;
             if(!margin)r.Miss("Расстояние до TjMax");
-            double cap=margin||r.Model.Contains("Ryzen",StringComparison.OrdinalIgnoreCase)?Guard.Limit("cpu",processor.CoolingTarget):60;
+            double cap=processor.StressLimit();
             Attach(Wire.Json(r.Facts));
             Engine().Cpu(processor.Read,cap,Available);
         } finally { c.Close(); }
@@ -291,7 +291,7 @@ internal sealed partial class Worker(Report r) {
             RamEcc.Describe(r,arrays.Select(a=>(a.Num("Use"),a.Num("MemoryErrorCorrection"))));
             // Temp is the CPU package/core channel. A real DIMM reading is
             // independently checked at 65 C, including when delivered by the service.
-            double? cpuLimit=!gentle&&processor.HasMargin?Guard.Limit("cpu",processor.CoolingTarget):null;
+            double? cpuLimit=gentle?null:processor.StressLimit();
             try { Engine().Ram(Read,Available,gentle,priorFree,cpuLimit); }
             catch(Stop) {
                 // Preserve the actual stop reason and any measured mismatch.

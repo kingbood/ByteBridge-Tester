@@ -103,9 +103,9 @@ public sealed class GpuTemperatureWindow(Report report) {
             if(Valid(point.Temp)&&point.Temp>=limits.RestC)
                 throw new Stop($"Достигнут температурный предел GPU · {point.Temp:0.#} °C при пороге {limits.RestC} °C.",protection:true);
             if(limits.MonitoredCycle||limits.ShortFlight){
-                if(Valid(point.Hotspot)&&point.Hotspot>=limits.Hotspot-GpuThermals.Reserve)
+                if(Valid(point.Hotspot)&&point.Hotspot>=limits.HotspotStop)
                     throw new Stop("Достигнут температурный предел полной подачи Hotspot.",protection:true);
-                if(Valid(point.MemoryC)&&point.MemoryC>=limits.Memory-GpuThermals.Reserve)
+                if(Valid(point.MemoryC)&&point.MemoryC>=limits.MemoryStop)
                     throw new Stop("Достигнут температурный предел полной подачи VRAM.",protection:true);
             }
             if(now>=until)Expire();

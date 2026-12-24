@@ -379,8 +379,11 @@ public static class Wire {
     }
 }
 public static class Guard {
+    public const int StressStopC=100;
     public static double Limit(string kind,double? vendor=null) {
-        double max=kind switch {"gpu"=>80,"cpu" or "ram"=>82,"ssd"=>60,"hdd"=>48,_=>throw new ArgumentException()};
+        if(kind is "cpu" or "ram" or "gpu")
+            return vendor is >30 and <130?Math.Min(StressStopC,vendor.Value):StressStopC;
+        double max=kind switch {"ssd"=>60,"hdd"=>48,_=>throw new ArgumentException()};
         if(vendor is > 30 and < 130) max=Math.Min(max,vendor.Value-7);
         return max;
     }
@@ -390,7 +393,9 @@ public static class Guard {
         if((s.Hotspot is double h && (!double.IsFinite(h) || h<5)) ||
            (s.MemoryC is double m && (!double.IsFinite(m) || m<5)))
             throw new Stop("Некорректные данные дополнительного датчика. Нагрузка заблокирована.",protection:true);
-        if(s.Temp>=limit || s.Hotspot>=92 || s.MemoryC>=88)
+        if(s.Hotspot>=StressStopC||s.MemoryC>=StressStopC)
+            throw new Stop($"Достигнут температурный предел {(s.Hotspot>=StressStopC?"Hotspot":"памяти")} {StressStopC} °C.",protection:true);
+        if(s.Temp>=limit)
             throw new Stop($"Достигнут температурный предел. Дайте устройству остыть. Порог основного датчика {limit:0.#} °C.",protection:true);
         if(idle && s.Temp>=limit-8) throw new Stop("Недостаточный запас по температуре до старта. Проверьте охлаждение.",protection:true);
     }

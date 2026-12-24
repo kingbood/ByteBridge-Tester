@@ -161,7 +161,7 @@ internal sealed partial class Worker {
             bool saturation=(Slots.Flow99||r.Plan.Flow99)&&automatic&&!restoring&&!online&&!cycle&&
                 r.Plan is {Level:1,Seconds:1200,Scenario:false,Combined:false,DxProbe:false};
             var caps=DirectXStress.WindowsLimits(dx.Luid??card.Luid);
-            var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:false,direct:!probe&&!r.Plan.DxProbe&&r.Plan.LocalGpu==null);
+            var limits=new GpuThermals(r,platform,caps.Warning,caps.Maximum,ml.MaxC,ml.MemoryMaxC,localSaturation:false,direct:r.Plan.LocalGpu==null);
             if(saturation)limits.CoreReadings=new GpuCoreReadings(r);
             Identify();
             using var monitor=new GpuMonitor(r,gpu,ml,dx.Luid??card.Luid){
@@ -253,8 +253,8 @@ internal sealed partial class Worker {
                     if(processor==null)return;
                     var cpu=processor.Read();
                     if(cpu.Temp==null)throw new MissingCpuTemperature(sensor:processor.SensorState);
-                    NotebookGuard.Check(cpu,sample,limits,paired,start,previousCpu,previousGpu,processor.HasMargin,processor.CoolingTarget);
-                    if(!paired && start)pairIssue??=NotebookGuard.StartIssue(cpu,sample,limits,true,processor.HasMargin,processor.CoolingTarget);
+                    NotebookGuard.Check(cpu,sample,limits,paired,start,previousCpu,previousGpu,processor.HasMargin,processor.Junction);
+                    if(!paired && start)pairIssue??=NotebookGuard.StartIssue(cpu,sample,limits,true,processor.HasMargin,processor.Junction);
                     peakCpu=Math.Max(peakCpu,cpu.Temp.Value);
                     peakGpu=Math.Max(peakGpu,sample.Temp!.Value);
                     previousCpu=cpu;previousGpu=sample;
@@ -303,7 +303,7 @@ internal sealed partial class Worker {
                     if(pulses<10)throw new Stop("Недостаточно кадров для совместной пробы.");
                 }
                 Send(new{type="gpuModes",memoryPlan,cpuSource=processor?.Source,pairIssue,
-                    cpuStop=NotebookGuard.PairCpu(processor?.CoolingTarget,processor?.HasMargin==true),
+                    cpuStop=NotebookGuard.PairCpu(processor?.Junction,processor?.HasMargin==true),
                     gpuStop=NotebookGuard.PairGpu(limits),peakCpu,peakGpu,key=GpuSelection.Key(card),name=card.Name,
                     blocks=RenderControl.ModeBlocks(readings,limits.Core,limits)});
                 return;

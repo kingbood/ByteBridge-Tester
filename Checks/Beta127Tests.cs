@@ -95,8 +95,8 @@ static class Beta127Tests {
         }
         Reject(Point(.1,100),"предел GPU");
         Reject(Point(.1,105),"Аварийная остановка");
-        Reject(Point(.1) with{MemoryC=77},"VRAM");
-        Reject(Point(.1) with{Hotspot=81},"Hotspot");
+        Reject(Point(.1) with{MemoryC=100},"VRAM");
+        Reject(Point(.1) with{Hotspot=100},"Hotspot");
         Reject(Point(.1) with{CoreSources=new(86,null,null)},"основной канал");
         Reject(Point(.1) with{CoreSources=new(null,86,null)},"набор датчиков");
         var single=new Continuation();

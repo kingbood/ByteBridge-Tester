@@ -114,7 +114,7 @@ static class Beta126Tests {
         var n=new Next(cold);
         n.Run(Point(86));
         Trip(()=>new Next(cold).Start());
-        foreach(var bad in new[]{Point(100),Point(105),Point(86) with{Hotspot=81},Point(86) with{MemoryC=77},
+        foreach(var bad in new[]{Point(100),Point(105),Point(86) with{Hotspot=100},Point(86) with{MemoryC=100},
                 Point(86) with{CoreSources=new(86,null,null)}}){
             var gl=new Next(Dx());
             gl.Start();
