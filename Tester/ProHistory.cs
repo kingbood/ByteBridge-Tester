@@ -7,6 +7,15 @@ internal sealed class ProActivity {
     readonly List<ProSpan> spans=[];
     double? previous;
     double origin;
+    double? clock,windowStart,windowEnd;
+    public ProSpan[] Windows=>windowStart is double a&&windowEnd is double b&&b>a?[new(a,b)]:[];
+    public void Anchor(double epoch,double warmup,int seconds){
+        if(clock!=null||!double.IsFinite(epoch)||epoch<0||!double.IsFinite(warmup)||warmup<0)return;
+        clock=epoch;
+        windowStart=Math.Round(epoch+warmup,3);
+        plannedEnd=Math.Round(epoch+warmup+seconds,3);
+    }
+    double plannedEnd;
     bool active;
     public double Total{get;private set;}
     // Keep spans in worker time. The earliest observed delivery offset is
@@ -17,7 +26,10 @@ internal sealed class ProActivity {
         if(!double.IsFinite(point.Sec)||point.Sec<0||!double.IsFinite(at)||at<0)return;
         if(previous is double last&&point.Sec<last)return;
         double offset=Math.Max(0,at-point.Sec);
-        origin=previous==null?offset:Math.Min(origin,offset);
+        origin=clock??(previous==null?offset:Math.Min(origin,offset));
+        // A telemetry interruption reduces confirmed time only. Never count
+        // engine time beyond the latest real packet or the timed window.
+        if(clock!=null)windowEnd=Math.Min(plannedEnd,Math.Round(origin+point.Sec,3));
         bool measured=!point.GpuTelemetryGap&&point.Phase is "stress" or "render" or "vram" or "warmVram" or
             "compute" or "bench" or "fill" or "verify" or "ramp";
         if(active&&measured&&previous is double prev&&point.Sec-prev is >0 and <=3){

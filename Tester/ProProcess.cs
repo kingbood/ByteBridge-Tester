@@ -39,7 +39,7 @@ internal sealed class ProProcess : IProRuntime {
         }catch(OperationCanceledException) when(!cancel.IsCancellationRequested){throw new Stop("Истекло время опроса видеокарт.");}
         finally{Kill(child);}
     }
-    public async Task<JsonElement> Run(ProTask task,Action<JsonElement> observe,CancellationToken cancel){
+    public async Task<JsonElement> Run(ProTask task,Action<JsonElement> observe,CancellationToken cancel,ProStart? start){
         var plan=task.Plan;
         var ticket=ProRunGuard.Ticket();
         using var pipe=ProRunGuard.Channel(ticket);
@@ -54,8 +54,8 @@ internal sealed class ProProcess : IProRuntime {
             using var stop=cancel.Register(()=>Kill(child));
             string command=Wire.Json(plan);
             if(plan.Kind=="gpu")command="automatic:pinned:"+task.GraphicsKey+":"+command;
-            child.StandardInput.WriteLine("pro:"+ticket+":"+command);
-            child.StandardInput.Close();
+            child.StandardInput.WriteLine("pro:"+ticket+":"+(start==null?"":"sync:")+command);
+            if(start==null)child.StandardInput.Close();
             await ProRunGuard.Admit(pipe,child,cancel).ConfigureAwait(false);
             while(true){
                 var line=await child.StandardOutput.ReadLineAsync(cancel).AsTask()
@@ -68,6 +68,16 @@ internal sealed class ProProcess : IProRuntime {
                 using var packet=JsonDocument.Parse(line);
                 var msg=packet.RootElement;
                 var type=msg.GetProperty("type").GetString();
+                if(type=="proReady"&&start!=null){
+                    observe(msg);
+                    var when=await start.Ready(task.Id,msg.GetProperty("warmup").GetDouble(),cancel).ConfigureAwait(false);
+                    child.StandardInput.WriteLine(FormattableString.Invariant($"{start.Epoch} {when}"));
+                    child.StandardInput.Close();
+                    // Idle CPU packets may precede the GPU warm-up. The normal
+                    // five-second watchdog resumes with the first timed sample.
+                    loading=false;
+                    continue;
+                }
                 if(type=="preview")continue;
                 if(type=="problem")throw new Stop(msg.GetProperty("reason").GetString()??"Сбой процесса проверки.");
                 if(type is "pick" or "serverAttach")throw new Stop("Не удалось однозначно выбрать локальное устройство.");

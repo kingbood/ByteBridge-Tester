@@ -16,6 +16,7 @@ public sealed partial class Engine {
         double nextPoll=0,nextGraph=0,work=0;
         double? rate=null;
         Sample? previous=null;
+        synchronize?.Invoke(0);
         clock.Restart();
         while(true){
             double now=Active;
@@ -165,6 +166,8 @@ public sealed partial class Engine {
             }
             return tick.Empty;
         }
+        synchronize?.Invoke(warmup);
+        Volatile.Write(ref alive,Stopwatch.GetTimestamp());
         clock.Restart();
         var monitor=Task.Factory.StartNew(MonitorLoop,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
         try{

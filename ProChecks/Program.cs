@@ -18,6 +18,28 @@ void Rejected(Action test,string name){
     throw new Exception("Expected rejection: "+name);
 }
 JsonElement Json(object value)=>JsonSerializer.SerializeToElement(value,Wire.Opt);
+var cpuTime=new ProActivity();
+var gpuTime=new ProActivity();
+cpuTime.Observe(new Sample(0,"idle",37),2);
+cpuTime.Anchor(14,0,60);
+gpuTime.Anchor(4,10,60);
+for(int i=0;i<=60;i++){
+    cpuTime.Observe(new Sample(i,"stress",64),14+i+.07);
+    gpuTime.Observe(new Sample(i+10,"render",77){GpuTelemetryGap=i==10},14+i+.3);
+}
+Require(ProActivity.Common([cpuTime.Windows,gpuTime.Windows])==60,"60 s simultaneous after 10 s warmup");
+Require(ProActivity.Common([cpuTime.Intervals,gpuTime.Intervals])==58,"telemetry gaps separate from clocks");
+var sync=new ProStart(["cpu","dx","gl"],Stopwatch.GetTimestamp());
+var cpuClock=sync.Ready("cpu",0,default);
+var gpuClock=sync.Ready("dx",10,default);
+Require(!cpuClock.IsCompleted&&!gpuClock.IsCompleted,"wait for all prepared workers");
+var glClock=await sync.Ready("gl",10,default);
+Require(await gpuClock==glClock&&await cpuClock==glClock+10*Stopwatch.Frequency,"same measured start after warmup");
+var sync2=new ProStart(["ram","dx"],Stopwatch.GetTimestamp());
+var stopped=sync2.Ready("ram",0,default);
+sync2.Withdraw("dx");
+Require(await stopped>sync2.Epoch,"cancelled peer releases group");
+Rejected(()=>sync2.Ready("ram",0,default).GetAwaiter().GetResult(),"duplicate readiness");
 var ram=new ProTask("memory",new Plan("ram",60){LocalTask="ram",RamMiB=256},null);
 var cpu=new ProTask("processor",new Plan("cpu",60){LocalTask="cpu",CpuProfile="auto"},null);
 var dx=new ProTask("dx",new Plan("gpu",60){LocalGpu="dx",GpuMode=1,RenderWidth=1920},new string('a',64));
@@ -215,7 +237,7 @@ namespace ByteBridge {
         }
         public SystemMemory Memory()=>new(16384,11200,10240);
         public Task<ProAdapter[]> Inventory(CancellationToken token)=>throw new InvalidOperationException();
-        public async Task<JsonElement> Run(ProTask task,Action<JsonElement> observe,CancellationToken cancel){
+        public async Task<JsonElement> Run(ProTask task,Action<JsonElement> observe,CancellationToken cancel,ProStart? start){
             int concurrent=Interlocked.Increment(ref Current);
             Interlocked.Increment(ref Total);
             lock(this)Peak=Math.Max(Peak,concurrent);

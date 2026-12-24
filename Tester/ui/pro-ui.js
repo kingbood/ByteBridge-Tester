@@ -463,7 +463,7 @@ window.ProUI=(()=>{
   run.started=true;run.restUntil=0
   if(m.state==='running'){
    Object.assign(run,{cycle:m.cycle,group:m.group,repeat:m.repeat})
-   Object.assign(x,{sample:null,counters:null,activeSeconds:0,startedAt:elapsed(),warming:false,offset:0,stageTime:0})
+   Object.assign(x,{sample:null,counters:null,activeSeconds:0,waiting:false,startedAt:elapsed(),warming:false,offset:0,stageTime:0})
    x.el.open=true
   }
   x.dirty=true;x.state=m.state;x.reason=m.reason;x.activeSeconds=m.activeSeconds||0
@@ -479,7 +479,7 @@ window.ProUI=(()=>{
   syncTime(elapsedSeconds)
   const x=run.entries.get(id)
   if(!x||!s)return
-  x.activeSeconds=activeSeconds??s.sec??0;x.sample=s;x.counters=counters||{};x.dirty=true
+  x.waiting=false;x.activeSeconds=activeSeconds??s.sec??0;x.sample=s;x.counters=counters||{};x.dirty=true
   if(s.phase==='gpuWarmup')x.warming=true
   else if(finite(s.sec)){
    if(s.phase==='render'&&x.warming){x.offset=s.sec;x.warming=false}
@@ -550,7 +550,7 @@ window.ProUI=(()=>{
    root.querySelector('small').textContent='Этап '+x.g+' · '+statusName(x.state)+' · подтверждено '+value(active,' с')+
     (x.state==='running'?' · осталось ≈ '+digits(Math.ceil(Math.max(0,limit-timed))):'')+' · '+value(load,'%')+' · '+value(temp,' °C')
    root.querySelector('progress').value=timed
-   root.querySelector('.pro-cause').textContent=x.reason||({gpuWarmup:'Прогрев GPU',render:'Рендеринг',ramp:'Начальная нагрузка CPU',stress:'Нагрузка',bench:'Бенчмарк',verify:'Сверка',fill:'Запись',idle:'Подготовка',vram:'Видеопамять',warmVram:'Повторная сверка VRAM',compute:'Вычисления'})[s.phase]||s.phase||''
+   root.querySelector('.pro-cause').textContent=x.reason||(x.waiting&&x.state==='running'?'Ожидание общего старта':'')||({gpuWarmup:'Прогрев GPU',render:'Рендеринг',ramp:'Начальная нагрузка CPU',stress:'Нагрузка',bench:'Бенчмарк',verify:'Сверка',fill:'Запись',idle:'Подготовка',vram:'Видеопамять',warmVram:'Повторная сверка VRAM',compute:'Вычисления'})[s.phase]||s.phase||''
    if(x.dirty&&root.open){root.querySelector('.pro-values').innerHTML=readingTable(x.t,s,x.counters||{});graph(x)}
    x.dirty=false
   }
@@ -559,7 +559,7 @@ window.ProUI=(()=>{
  function done(m){
   clearInterval(run.interval);tick();tab='done'
   const r=m.report||{},results=r.results||[]
-  const overlap=new Map((r.overlaps||[]).map(o=>[[o.group,o.cycle,o.repeat].join('/'),o.seconds]))
+  const overlap=new Map((r.overlaps||[]).map(o=>[[o.group,o.cycle,o.repeat].join('/'),o]))
   const graphs=node('.pro-live')
   graphs.querySelectorAll('button').forEach(b=>b.remove())
   for(const x of run.entries.values()){
@@ -579,10 +579,11 @@ window.ProUI=(()=>{
   let index=0
   function page(){
    node('#proResults').insertAdjacentHTML('beforeend',results.slice(index,index+50).map(x=>{
-    const t=run.entries.get(x.id)?.t||x,sec=overlap.get([x.group,x.cycle,x.repeat].join('/'))
+    const t=run.entries.get(x.id)?.t||x,both=overlap.get([x.group,x.cycle,x.repeat].join('/')),sec=both?.seconds
     return '<details class="pro-result"><summary><b>'+e(taskName(t))+'</b> · '+e(statusName(x.state))+'<small>Цикл '+x.cycle+' · Этап '+x.group+' · Повтор '+x.repeat+' · План '+digits(t.plan.seconds)+
      (finite(x.report?.results?.renderSec)?' · Рендеринг '+value(x.report.results.renderSec,' с'):'')+
-     ' · Подтверждено датчиками '+value(x.activeSeconds,' с')+(finite(sec)?' · Совместно '+value(sec,' с'):'')+'</small></summary>'+
+     ' · Подтверждено датчиками '+value(x.activeSeconds,' с')+(finite(both?.windowSeconds)?' · Общее время по таймерам '+value(both.windowSeconds,' с'):'')+
+     (finite(sec)?' · Совместно по датчикам '+value(sec,' с'):'')+'</small></summary>'+
      '<p>'+e(x.reason)+'</p>'+
      '<div class="pro-values">'+readingTable(t,x.lastSample||{},x.report?.results||x.counters||{})+'</div></details>'
    }).join(''))
@@ -617,6 +618,10 @@ window.ProUI=(()=>{
     }
     break
    }
+   case 'proWaiting':if(run){
+    const x=run.entries.get(m.id)
+    if(x){x.waiting=true;x.dirty=true;syncTime(m.elapsedSeconds);tick()}
+   }break
    case 'proTask':if(run)taskEvent(m);break
    case 'proSample':if(run)sampleEvent(m);break
    case 'proRest':if(run){run.cooldown=m.cooldown;run.restUntil=performance.now()+m.seconds*1000;syncTime(m.elapsedSeconds);tick()}break

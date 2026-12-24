@@ -20,13 +20,33 @@ internal sealed partial class Worker(Report r) {
     }
     void Identify()=>Send(new{type="identified",r.Model,r.Vendor,r.Facts});
     void Phase(string phase)=>Send(new{type="phase",phase});
+    // A one-shot rendezvous before the local engine starts its monotonic clock.
+    // The parent and all workers use the same Windows performance counter.
+    bool coordinated;
+    void Synchronize(double warmup){
+        Send(new{type="proReady",warmup});
+        var reply=Input.ReadLine()?.Split(' ');
+        if(reply is not [var a,var b]||!long.TryParse(a,out var epoch)||!long.TryParse(b,out var start)||
+           epoch<=0||start<=epoch||Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(),start).TotalSeconds>GpuTiming.MaxWarmupSec+2)
+            throw new Stop("Не удалось согласовать время старта группы.");
+        while(true){
+            double ms=Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(),start).TotalMilliseconds;
+            if(ms<=0)break;
+            Thread.Sleep((int)Math.Clamp(ms,1,250));
+        }
+        var now=Stopwatch.GetTimestamp();
+        if(Stopwatch.GetElapsedTime(start,now).TotalSeconds>.5)
+            throw new Stop("Процесс не успел к общему старту группы.");
+        r.Results["proClockSec"]=Math.Round(Stopwatch.GetElapsedTime(epoch,now).TotalSeconds,6);
+        r.Results["proWarmupSec"]=warmup;
+    }
     Engine Engine(GpuThermals? gpuLimits=null,Action<Sample>? live=null)=>new(r,live??(s=>Send(new{type="sample",sample=s,counters=r.Results,r.Passes})),()=>{
         Power();
         if(r.Plan.Kind=="gpu") {
             var memory=SystemMemory.Read();
             GpuMemoryBudget.Observe(r,memory.AvailableMiB,memory.CommitMiB,r.Samples.LastOrDefault()?.Phase);
         }
-    },gpuLimits);
+    },gpuLimits,coordinated?Synchronize:null);
     public static void MainLoop() {
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
         // A worker won't touch hardware until the parent binds the Windows job and writes the plan.
@@ -45,6 +65,8 @@ internal sealed partial class Worker(Report r) {
             if(group.Length!=3||group[1].Length>64)return;
             groupTicket=group[1];line=group[2];
         }
+        bool coordinated=groupTicket!=null&&line.StartsWith("sync:",StringComparison.Ordinal);
+        if(coordinated)line=line[5..];
         BoardPorts? manual=null;
         if(line.StartsWith("ports:",StringComparison.Ordinal)){
             var pair=line.Split(':',3);
@@ -101,7 +123,7 @@ internal sealed partial class Worker(Report r) {
         try {
             using var awake=plan.Kind=="gpu"&&!probe?new GpuAwake():null;
             awake?.Record(report);
-            var w=new Worker(report){slot=scope,restoring=resume,online=online,pairedProbe=paired};
+            var w=new Worker(report){coordinated=coordinated,slot=scope,restoring=resume,online=online,pairedProbe=paired};
             if(plan.Kind!="mb") w.Power();
             w.Phase("detect");
             switch(plan.Kind) {

@@ -3,11 +3,38 @@ using System.Text.Json;
 
 namespace ByteBridge;
 
+// One gate per repetition. Each engine supplies the preparation time it
+// actually uses, including zero for CPU, RAM, VRAM and compute workloads.
+internal sealed class ProStart(IEnumerable<string> ids,long epoch) {
+    readonly HashSet<string> pending=new(ids);
+    readonly TaskCompletionSource<long> release=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    double longest;
+    public long Epoch=>epoch;
+    void ReleaseIfReady(){
+        if(pending.Count==0)
+            release.TrySetResult(Stopwatch.GetTimestamp()+(long)((longest+.35)*Stopwatch.Frequency));
+    }
+    public void Withdraw(string id){
+        lock(pending)if(pending.Remove(id))ReleaseIfReady();
+    }
+    public async Task<long> Ready(string id,double warmup,CancellationToken cancel){
+        lock(pending){
+            cancel.ThrowIfCancellationRequested();
+            if(!double.IsFinite(warmup)||warmup<0||warmup>GpuTiming.MaxWarmupSec||!pending.Remove(id))
+                throw new Stop("Некорректная подготовка к совместному запуску.");
+            longest=Math.Max(longest,warmup);
+            ReleaseIfReady();
+        }
+        var common=await release.Task.WaitAsync(TimeSpan.FromSeconds(45),cancel).ConfigureAwait(false);
+        return common-(long)(warmup*Stopwatch.Frequency);
+    }
+}
+
 internal interface IProRuntime {
     Task<IDisposable> Enter(CancellationToken cancel);
     SystemMemory Memory();
     Task<ProAdapter[]> Inventory(CancellationToken cancel);
-    Task<JsonElement> Run(ProTask task,Action<JsonElement> observe,CancellationToken cancel);
+    Task<JsonElement> Run(ProTask task,Action<JsonElement> observe,CancellationToken cancel,ProStart? start);
 }
 
 internal sealed partial class ProRunner {
@@ -30,6 +57,7 @@ internal sealed partial class ProRunner {
     CancellationTokenSource session=null!;
     string? interruption;
     bool fault,unconfirmedOverlap;
+    long epoch;
     int running;
     double Elapsed=>Math.Round(timer.Elapsed.TotalSeconds,3);
 
@@ -94,6 +122,10 @@ internal sealed partial class ProRunner {
     static readonly string[] Deviations=["localErrors","ramErrors","cpuErrors","vramErrors","computeErrors",
         "integerErrors","gpuPreflightErrors","dxErrors","glErrors","gfxErrors"];
     void Observe(ProEntry entry,RunJournal log,JsonElement msg){
+        if(msg.GetProperty("type").GetString()=="proReady"){
+            notify(new{type="proWaiting",entry.Task.Id,elapsedSeconds=Elapsed});
+            return;
+        }
         log.Observe(msg);
         var type=msg.GetProperty("type").GetString();
         if(type=="identified"){
@@ -107,20 +139,22 @@ internal sealed partial class ProRunner {
         double elapsedSeconds=Elapsed;
         lock(gate){
             entry.LastSample=sample;entry.Counters=counters;
+            if(counters.TryGetProperty("proClockSec",out var clock)&&counters.TryGetProperty("proWarmupSec",out var warm))
+                entry.Activity.Anchor(clock.GetDouble(),warm.GetDouble(),entry.Task.Plan.Seconds);
             entry.Activity.Observe(point,elapsedSeconds);
         }
         notify(new{type="proSample",entry.Task.Id,sample,counters,elapsedSeconds,activeSeconds=entry.Activity.Total});
         if(suite.StopOnError&&Deviations.Any(k=>Positive(counters,k)))
             Abort("Зафиксирована ошибка. Сработала остановка при ошибке.",true);
     }
-    async Task RunOne(ProEntry entry,CancellationTokenSource cancel){
+    async Task RunOne(ProEntry entry,CancellationTokenSource cancel,ProStart? start){
         var task=entry.Task;
         using var log=new RunJournal(directory,task.Plan);
         string state="incomplete",reason="Нет полного отчёта процесса.";
         JsonElement? report=null;
         try{
             notify(entry.Event(Elapsed));
-            var msg=await runtime.Run(task,m=>Observe(entry,log,m),cancel.Token).ConfigureAwait(false);
+            var msg=await runtime.Run(task,m=>Observe(entry,log,m),cancel.Token,start).ConfigureAwait(false);
             var result=msg.GetProperty("report");
             report=result;
             reason=result.GetProperty("reason").GetString()??reason;
@@ -145,6 +179,7 @@ internal sealed partial class ProRunner {
             if(log.Recover(reason,null) is Report partial)report=JsonSerializer.SerializeToElement(partial,Wire.Opt);
             log.Interrupt(reason);
         }finally{
+            start?.Withdraw(task.Id);
             lock(gate)active.Remove(task.Id);
             cancel.Dispose();
         }
@@ -178,11 +213,14 @@ internal sealed partial class ProRunner {
         }
         // Each task creates a separate process and kill-on-close Windows job.
         // Do not block a UI thread on Start(), I/O, report serialization or exit.
-        await Task.WhenAll(jobs.Select(j=>Task.Run(()=>RunOne(j.Entry,j.Cancel)))).ConfigureAwait(false);
+        var start=jobs.Count>1?new ProStart(jobs.Select(j=>j.Entry.Task.Id),epoch):null;
+        await Task.WhenAll(jobs.Select(j=>Task.Run(()=>RunOne(j.Entry,j.Cancel,start)))).ConfigureAwait(false);
         lock(gate){
             if(group.Tasks.Length>1){
                 double seconds=jobs.Count==group.Tasks.Length?ProActivity.Common(jobs.Select(j=>j.Entry.Activity.Intervals)):0;
-                overlaps.Add(new{group=number,cycle,repeat,seconds});
+                double? windowSeconds=jobs.Count==group.Tasks.Length&&jobs.All(j=>j.Entry.Activity.Windows.Length>0)
+                    ?ProActivity.Common(jobs.Select(j=>j.Entry.Activity.Windows)):null;
+                overlaps.Add(new{group=number,cycle,repeat,seconds,windowSeconds});
                 if(seconds<=0&&!unconfirmedOverlap){
                     unconfirmedOverlap=true;
                     limitations.Add("В одной или нескольких группах не подтверждено пересечение активных интервалов всех задач. Нулевое пересечение не подтверждает совместную нагрузку.");
@@ -213,6 +251,7 @@ internal sealed partial class ProRunner {
         session=lifetime;
         using var writes=new CancellationTokenSource();
         started=DateTimeOffset.UtcNow;
+        epoch=Stopwatch.GetTimestamp();
         timer.Start();
         await Flush().ConfigureAwait(false);
         notify(new{type="proStarted",sessionId,suite.Mode,suite.Name,started,plannedSeconds=suite.Duration,duration=suite.Duration});
